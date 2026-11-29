@@ -1,0 +1,376 @@
+package com.passvault.app.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.passvault.app.App
+import com.passvault.app.data.Prefs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.extra.SuperArrow
+import top.yukonga.miuix.kmp.extra.SuperDialog
+import top.yukonga.miuix.kmp.extra.SuperDropdown
+import top.yukonga.miuix.kmp.extra.SuperSwitch
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
+    val ctx = LocalContext.current
+
+    var davUrl by remember { mutableStateOf(Prefs.davUrl(ctx)) }
+    var davUser by remember { mutableStateOf(Prefs.davUser(ctx)) }
+    var davPass by remember { mutableStateOf(Prefs.davPass(ctx) ?: "") }
+    var davDir by remember { mutableStateOf(Prefs.davDir(ctx)) }
+    var autosync by remember { mutableStateOf(Prefs.autosync(ctx)) }
+    var biometric by remember { mutableStateOf(Prefs.biometric(ctx)) }
+    val lockOptions = listOf("不自动锁定", "1 分钟", "5 分钟", "10 分钟", "30 分钟")
+    val lockValues = listOf(0, 1, 5, 10, 30)
+    var lockSel by remember { mutableIntStateOf(lockValues.indexOf(Prefs.lockMin(ctx)).coerceAtLeast(0)) }
+
+    var testing by remember { mutableStateOf(false) }
+    var showChangePw by remember { mutableStateOf(false) }
+    var showWipe by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<ByteArray?>(null) }
+
+    // 修改主密码弹窗
+    var oldPw by remember { mutableStateOf("") }
+    var newPw by remember { mutableStateOf("") }
+    var newPw2 by remember { mutableStateOf("") }
+
+    // 导入密码弹窗
+    var importPw by remember { mutableStateOf("") }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            App.scope.launch(Dispatchers.IO) {
+                try {
+                    ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(App.cacheBytes() ?: byteArrayOf())
+                    }
+                    App.toast("已导出")
+                } catch (e: Exception) {
+                    App.toast("导出失败：" + e.message)
+                }
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                pendingImport = ctx.contentResolver.openInputStream(uri)?.readBytes()
+                importPw = ""
+            } catch (e: Exception) {
+                App.toast("读取文件失败：" + e.message)
+            }
+        }
+    }
+
+    fun saveDav() {
+        Prefs.setDav(ctx, davUrl, davUser, davPass, davDir)
+        if (App.davConfigured()) {
+            App.syncStatus = if (App.unlocked) "WebDAV 已配置，点「同步」立即生效" else App.syncStatus
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .padding(padding)
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
+    ) {
+        SmallTitle(text = "WebDAV 同步")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TextField(
+                    value = davUrl,
+                    onValueChange = { davUrl = it },
+                    label = "服务器地址",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                )
+                TextField(
+                    value = davUser,
+                    onValueChange = { davUser = it },
+                    label = "账号",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                )
+                TextField(
+                    value = davPass,
+                    onValueChange = { davPass = it },
+                    label = "密码 / 应用密码",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                TextField(
+                    value = davDir,
+                    onValueChange = { davDir = it },
+                    label = "目录名",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                )
+                Text(
+                    "支持坚果云（https://dav.jianguoyun.com/dav/）、Alist、Nextcloud、InfiniCloud 等。密码以 Android Keystore 加密保存。",
+                    fontSize = 11.5.sp,
+                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TextButton(
+                        text = if (testing) "测试中…" else "测试连接",
+                        enabled = !testing,
+                        onClick = {
+                            saveDav()
+                            testing = true
+                            App.scope.launch(Dispatchers.IO) {
+                                val msg = try {
+                                    val pass = Prefs.davPass(ctx) ?: "密码无法解密，请重新输入"
+                                    com.passvault.app.data.WebDavClient(
+                                        com.passvault.app.data.DavConfig(
+                                            Prefs.davUrl(ctx), Prefs.davUser(ctx), pass, Prefs.davDir(ctx)
+                                        )
+                                    ).test()
+                                    "连接成功 ✓"
+                                } catch (e: Exception) {
+                                    e.message ?: "失败"
+                                }
+                                App.toast(msg)
+                                testing = false
+                            }
+                        }
+                    )
+                    TextButton(
+                        text = "⟳ 立即同步",
+                        enabled = !App.syncing && App.davConfigured(),
+                        onClick = {
+                            saveDav()
+                            App.syncNow(false)
+                        }
+                    )
+                }
+            }
+        }
+        Card(modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+        ) {
+            SuperSwitch(
+                title = "自动同步",
+                summary = "修改数据后自动推送到 WebDAV",
+                checked = autosync,
+                onCheckedChange = {
+                    autosync = it
+                    Prefs.setAutosync(ctx, it)
+                    if (it) App.scheduleSync()
+                },
+            )
+        }
+
+        SmallTitle(text = "安全")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            SuperSwitch(
+                title = "生物识别解锁",
+                summary = if (biometric) "已开启，下次可用指纹 / 人脸快速解锁" else "开启后可用指纹 / 人脸解锁（需先解锁）",
+                checked = biometric,
+                onCheckedChange = {
+                    if (it) {
+                        if (!App.unlocked) {
+                            App.toast("请先解锁后再开启")
+                        } else if (App.enableBiometric()) {
+                            biometric = true
+                            App.toast("已开启生物识别解锁")
+                        }
+                    } else {
+                        App.disableBiometric()
+                        biometric = false
+                    }
+                },
+            )
+        }
+        Card(modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+        ) {
+            SuperDropdown(
+                title = "自动锁定",
+                summary = "无操作超过该时间后锁定保险库",
+                items = lockOptions,
+                selectedIndex = lockSel,
+                onSelectedIndexChange = {
+                    lockSel = it
+                    Prefs.setLockMin(ctx, lockValues[it])
+                },
+            )
+        }
+
+        SmallTitle(text = "备份")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column {
+                SuperArrow(
+                    title = "导出 .pvault 文件",
+                    summary = "导出加密文件，可存到任意位置或导入 Web 端",
+                    onClick = {
+                        val name = "passvault-" +
+                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".pvault"
+                        exportLauncher.launch(name)
+                    }
+                )
+                SuperArrow(
+                    title = "导入 / 恢复备份",
+                    summary = "选择 .pvault 文件，与当前数据合并",
+                    onClick = { importLauncher.launch(arrayOf("*/*")) }
+                )
+                SuperArrow(
+                    title = "修改主密码",
+                    summary = "重新加密数据并同步，需重新开启生物识别",
+                    onClick = {
+                        oldPw = ""; newPw = ""; newPw2 = ""
+                        showChangePw = true
+                    }
+                )
+            }
+        }
+
+        SmallTitle(text = "危险区")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            SuperArrow(
+                title = "清空本机数据",
+                summary = "删除本机缓存与设置，不影响 WebDAV 上的数据",
+                onClick = { showWipe = true }
+            )
+        }
+
+        SmallTitle(text = "关于")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp)) {
+                Text("PassVault v1.1", fontSize = 14.sp)
+                Text(
+                    "AES-256-GCM + PBKDF2(310000) · 支持 TOTP 两步验证 · 与 Web 端共用同一加密格式与 WebDAV 文件\n规范详见 docs/vault-format.md",
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
+    }
+
+    // 修改主密码
+    SuperDialog(show = showChangePw, title = "修改主密码", onDismissRequest = { showChangePw = false }) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextField(oldPw, { oldPw = it }, label = "当前主密码", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            TextField(newPw, { newPw = it }, label = "新主密码（至少 6 位）", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            TextField(newPw2, { newPw2 = it }, label = "确认新主密码", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { showChangePw = false }, modifier = Modifier.weight(1f)) { Text("取消") }
+                Button(
+                    onClick = {
+                        if (newPw.length < 6) {
+                            App.toast("新主密码至少 6 位")
+                            return@Button
+                        }
+                        if (newPw != newPw2) {
+                            App.toast("两次输入不一致")
+                            return@Button
+                        }
+                        App.changePassword(oldPw, newPw) { err ->
+                            if (err == null) {
+                                showChangePw = false
+                                App.toast("主密码已修改 ✓")
+                            } else {
+                                App.toast(err)
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) { Text("修改") }
+            }
+        }
+    }
+
+    // 导入输入密码
+    SuperDialog(
+        show = pendingImport != null,
+        title = "导入备份",
+        onDismissRequest = { pendingImport = null },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("输入该备份文件的主密码，数据将与本机合并。")
+            TextField(importPw, { importPw = it }, label = "主密码", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { pendingImport = null }, modifier = Modifier.weight(1f)) { Text("取消") }
+                Button(
+                    onClick = {
+                        val bytes = pendingImport ?: return@Button
+                        App.importBytes(bytes, importPw) { err ->
+                            if (err == null) {
+                                pendingImport = null
+                                App.toast("导入完成，已合并")
+                            } else {
+                                App.toast(err)
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) { Text("导入") }
+            }
+        }
+    }
+
+    // 清空确认
+    SuperDialog(show = showWipe, title = "清空本机数据", onDismissRequest = { showWipe = false }) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("将删除本机缓存与全部设置（WebDAV 数据不受影响）。清空后需用主密码重新拉取数据。")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { showWipe = false }, modifier = Modifier.weight(1f)) { Text("取消") }
+                Button(
+                    onClick = {
+                        showWipe = false
+                        App.wipeLocal()
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(color = Color(0xFFFA5151), contentColor = Color.White),
+                ) { Text("清空") }
+            }
+        }
+    }
+}
