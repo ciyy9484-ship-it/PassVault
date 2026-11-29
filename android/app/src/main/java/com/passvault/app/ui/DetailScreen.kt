@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,6 +79,7 @@ fun DetailScreen() {
         }
     }
     val totpSecret = item.fields["totpSecret"]
+    val dl = rows.firstOrNull { it.date && daysLeft(it.value) != null }?.let { daysLeft(it.value) }
 
     BackHandler(enabled = true) { App.screen = Screen.HOME }
 
@@ -122,7 +124,7 @@ fun DetailScreen() {
                                         code,
                                         fontSize = 22.sp,
                                         fontFamily = FontFamily.Monospace,
-                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        fontWeight = FontWeight.Bold,
                                         color = MiuixTheme.colorScheme.primary,
                                         modifier = Modifier.padding(vertical = 4.dp),
                                     )
