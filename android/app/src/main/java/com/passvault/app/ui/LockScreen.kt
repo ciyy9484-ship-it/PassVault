@@ -1,0 +1,202 @@
+package com.passvault.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.passvault.app.App
+import com.passvault.app.rememberActivity
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+fun LockScreen() {
+    var pw by remember { mutableStateOf("") }
+    var pw2 by remember { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    val hasCache = remember { App.hasLocalCache() }
+    val davSet = remember { App.davConfigured() }
+    val bioAvailable = remember { App.canBiometricUnlock() }
+    val activity = rememberActivity()
+
+    fun doUnlock() {
+        if (pw.isBlank() || loading) return
+        loading = true
+        msg = ""
+        App.unlockWithPassword(pw) { err ->
+            loading = false
+            when (err) {
+                null -> Unit
+                "EMPTY" -> {
+                    creating = true
+                    msg = ""
+                }
+                else -> msg = err
+            }
+        }
+    }
+
+    fun doCreate() {
+        if (loading) return
+        if (pw.length < 6) {
+            msg = "主密码至少 6 位"
+            return
+        }
+        if (pw != pw2) {
+            msg = "两次输入不一致"
+            return
+        }
+        loading = true
+        msg = ""
+        App.createVault(pw) { err ->
+            loading = false
+            if (err != null) msg = err
+        }
+    }
+
+    BackHandler(enabled = true) { /* 锁定界面屏蔽返回 */ }
+
+    Scaffold { padding ->
+        Box(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .background(MiuixTheme.colorScheme.background),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("🔐", fontSize = 52.sp)
+                Text(
+                    "PassVault",
+                    fontSize = 22.sp,
+                    color = MiuixTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                Text(
+                    if (!creating) "密码 / 面板 / VPS / 域名证书，一个保险库全记住"
+                    else "主密码用于加密全部数据，无法找回，请务必牢记",
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                Card(modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 22.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (!creating) {
+                            TextField(
+                                value = pw,
+                                onValueChange = { pw = it },
+                                label = "主密码",
+                                useLabelAsPlaceholder = true,
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                keyboardActions = KeyboardActions(onDone = { doUnlock() }),
+                            )
+                            if (bioAvailable) {
+                                TextButton(
+                                    text = " 生物识别解锁",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        App.biometricUnlock(activity) { err ->
+                                            if (err != null) msg = err
+                                        }
+                                    }
+                                )
+                            }
+                            Button(
+                                onClick = { doUnlock() },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !loading,
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                            ) {
+                                Text(if (loading) "解锁中…" else "解 锁")
+                            }
+                            if (msg.isNotBlank()) {
+                                Text(msg, fontSize = 13.sp, color = MiuixTheme.colorScheme.error)
+                            }
+                            if (!hasCache && !davSet) {
+                                TextButton(
+                                    text = "首次使用？创建新保险库",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { creating = true; msg = "" }
+                                )
+                            }
+                        } else {
+                            TextField(
+                                value = pw,
+                                onValueChange = { pw = it },
+                                label = "设置主密码",
+                                useLabelAsPlaceholder = true,
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            )
+                            TextField(
+                                value = pw2,
+                                onValueChange = { pw2 = it },
+                                label = "确认主密码",
+                                useLabelAsPlaceholder = true,
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                keyboardActions = KeyboardActions(onDone = { doCreate() }),
+                            )
+                            if (msg.isNotBlank()) {
+                                Text(msg, fontSize = 13.sp, color = MiuixTheme.colorScheme.error)
+                            }
+                            Button(
+                                onClick = { doCreate() },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !loading,
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                            ) {
+                                Text(if (loading) "创建中…" else "创建保险库")
+                            }
+                            TextButton(
+                                text = "返回解锁",
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { creating = false; msg = "" }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
