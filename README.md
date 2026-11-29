@@ -1,2 +1,139 @@
-# PassVault
-PassVault — 本地优先的密码保险库：Web + Android (Kotlin/Compose/miuix)，WebDAV 加密同步，内置 TOTP 2FA 与密码生成器。Local-first password vault with encrypted WebDAV sync.
+# PassVault · 密码保险库
+
+一个**自托管**的密码与资料保险库：Web 端 + Android 端（APK），通过你自己的 **WebDAV 网盘加密同步**。
+
+专门用来记那些散落各处的敏感信息：
+
+- **密码页**：网站账号密码，支持 **2FA 动态验证码（TOTP）**——列表和详情实时显示 6 位码 + 倒计时，一键复制
+- **笔记页**：记录 VPS（IP/SSH/密钥/到期）、宝塔 / 1Panel 面板、域名、证书、自由笔记与自定义键值对；＋ 号默认新建「笔记」
+- **生成器页**：随机密码生成（长度 / 字符集 / 去混淆）
+- 两端统一为**底部导航栏**布局（密码 / 笔记 / 生成器 / 设置）
+
+> 数据加密后存放在**你自己**的 WebDAV 网盘（坚果云 / Alist / Nextcloud / InfiniCloud…），本项目没有服务器、没有账号体系，主密码不经过任何第三方。
+
+## 目录结构
+
+```
+passvault/
+├── web/index.html          # Web 端（单文件，零依赖，任意静态托管可用）
+├── android/                # Android 端（Kotlin + Compose + miuix）
+├── docs/vault-format.md    # 两端共用的加密格式与同步规范
+├── tools/                  # 本地测试用：WebDAV 模拟服务器 / 跨端解密模拟脚本
+└── .github/workflows/      # GitHub Actions 自动构建 APK
+```
+
+## 加密方案
+
+- `PBKDF2-HMAC-SHA256`（16 字节随机盐，310000 次迭代）派生 256 位密钥
+- `AES-256-GCM` 加密整个保险库 JSON，每次保存重新生成盐与 nonce
+- Web 端用浏览器原生 WebCrypto；Android 端用 javax.crypto（同为标准算法，两端互解已实测）
+- 详细二进制格式与合并算法见 [docs/vault-format.md](docs/vault-format.md)
+
+## Web 端使用
+
+### 部署
+
+`web/index.html` 是**零构建、零依赖的单文件**，三种用法：
+
+1. **直接双击打开**（file:// 协议也支持 WebCrypto），仅本地使用时够用；
+2. **放到宝塔面板**：网站 → 添加站点（纯静态）→ 把 `index.html` 传到站点根目录 → 访问 `http(s)://你的域名/index.html`；
+3. 任何静态托管（GitHub Pages / Nginx / Alist 的本地挂载目录等）。
+
+> 建议用方式 2 并且**走 HTTPS**，这样浏览器剪贴板 API 才可用（不支持时会自动降级）。
+
+### 配置 WebDAV 同步
+
+1. 解锁后进 **设置** 标签页；
+2. 填写服务器地址、账号、密码（如坚果云请用「应用密码」）、目录名；
+3. 点「测试连接」→「立即同步」；开启「自动同步」后每次修改会自动推送。
+
+常用服务地址示例：
+
+| 服务 | 服务器地址 |
+|---|---|
+| 坚果云 | `https://dav.jianguoyun.com/dav/` |
+| Alist | `http(s)://你的Alist地址/dav/` |
+| Nextcloud | `http(s)://域名/remote.php/dav/files/用户名/` |
+| InfiniCloud | `https://dav.infinitidespace.cloud/` |
+
+### 浏览器 CORS 说明（重要）
+
+浏览器出于安全限制，跨域访问 WebDAV 需要服务器返回 CORS 头。若「测试连接」失败且控制台报 CORS：
+
+- **最简单**：把 `index.html` 部署到与 WebDAV **同域名**下（如宝塔站点 + Alist 反代到同一域名不同路径）；
+- 或给 WebDAV 路径加响应头（宝塔 Nginx 配置示例）：
+  ```nginx
+  location /dav/ {
+      add_header Access-Control-Allow-Origin * always;
+      add_header Access-Control-Allow-Methods 'GET, PUT, PROPFIND, MKCOL, OPTIONS' always;
+      add_header Access-Control-Allow-Headers 'Authorization, Content-Type, Depth, Accept' always;
+      proxy_pass http://127.0.0.1:5244/dav/;
+  }
+  ```
+- 坚果云 / Alist 等部分服务本身已放开 CORS，直接用即可。
+
+## Android 端（APK）
+
+UI 使用 [miuix](https://github.com/miuix-kotlin-multiplatform/miuix)（Compose Multiplatform 小米 HyperOS 风格组件库），数据层与 Web 端完全同构。
+
+### 方式一：GitHub Actions 云端构建（推荐，本机零环境）
+
+1. 本仓库已带 workflow：推上 main 后自动构建；也可在 Actions 页手动 Run workflow；
+2. 完成后在 Artifacts 下载 `PassVault-APK.zip`，得到 `app-release.apk`（debug 签名，可直接安装）。
+
+### 方式二：本机构建
+
+需要 JDK 17+ 和 Android SDK（platform 36 / build-tools 36），并把路径写进 `android/local.properties`：
+
+```bash
+cd android
+gradle assembleRelease          # 或用 Android Studio 打开 android/ 目录
+# 产物: app/build/outputs/apk/release/app-release.apk
+```
+
+### 功能说明
+
+- 主密码解锁，可选 **生物识别（指纹/人脸）快速解锁**（密钥经 Android Keystore 加密保管）
+- **底部导航栏**：密码 / 笔记 / 生成器 / 设置 四个标签
+- **TOTP 2FA**：密码与面板条目可绑定两步验证密钥，实时显示验证码
+- WebDAV 账号密码用 **Android Keystore** 加密保存，不落明文
+- 自动同步：修改后 1.5 秒自动推送（推送前先拉取合并，避免覆盖）
+- 自动锁定：无操作 1/5/10/30 分钟后锁定
+- 导出 / 导入 `.pvault` 加密备份文件（与 Web 端通用）
+
+## 常见问题
+
+**忘记主密码怎么办？**
+无法找回。加密是真实的：没有主密码就等于没有数据。请把主密码记在只有你知道的地方。
+
+**两台设备同时改会冲突吗？**
+同步按「条目级 updatedAt 新者胜」自动合并，常规使用不会丢数据；极短时间内的并发编辑以最后写入为准。
+
+**改了主密码之后？**
+新密码会随同步传播；其他设备下次同步会提示「WebDAV 上的文件主密码与本机不一致」，输入新主密码重新解锁即可。Android 端需重新开启生物识别。
+
+**Web 端在浏览器里存了什么？**
+只存加密后的保险库字节（localStorage）和 WebDAV 配置；主密码默认只在内存，勾选「本会话记住」也只进 sessionStorage（关标签页即清）。
+
+## 本地开发 / 测试
+
+```bash
+# 起一个 WebDAV 模拟服务（PUT/GET/MKCOL/PROPFIND）
+python -I tools/dav_mock_server.py 8322
+
+# 起一个静态服务器跑 Web 端
+python -m http.server 8321 --directory web
+
+# 用 Node 模拟「另一台设备」拉取 → 解密 → 改动 → 上传，验证跨端兼容与合并
+node tools/simulate_other_device.mjs http://127.0.0.1:8322/dav/passvault/vault.bin 主密码 "来自另一台设备的笔记"
+```
+
+## 技术栈（尽量不造轮子）
+
+| 部分 | 用了什么 |
+|---|---|
+| Android UI | [miuix](https://github.com/miuix-kotlin-multiplatform/miuix) 0.8.8 + Compose Multiplatform 1.10.3 |
+| Android 网络 | OkHttp 4.12 |
+| Android 序列化 | kotlinx-serialization-json |
+| 生物识别 | androidx.biometric + Android Keystore |
+| Web 端 | 原生 WebCrypto / fetch / 单文件 HTML，零 npm 依赖 |

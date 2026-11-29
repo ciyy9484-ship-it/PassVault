@@ -1,0 +1,14 @@
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+
+# 本地测试用 WebDAV 存储目录
+tools/dav_root/
+
+# 杂项
+*.log
+.DS_Store
