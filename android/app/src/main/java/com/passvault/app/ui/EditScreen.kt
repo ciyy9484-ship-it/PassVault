@@ -124,7 +124,8 @@ fun EditScreen() {
     var showTypeDialog by remember { mutableStateOf(false) }
 
     fun goBack() {
-        App.screen = if (!isNew && App.detailId != null) Screen.DETAIL else Screen.HOME
+        // 详情是底部弹层：回到主页时若 detailId 还在会自动重新弹出
+        App.screen = Screen.HOME
     }
 
     fun save() {
@@ -146,7 +147,7 @@ fun EditScreen() {
         item.tags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
         item.favorite = fav
         App.saveItem(item, isNew)
-        App.screen = if (!isNew) Screen.DETAIL else Screen.HOME
+        App.screen = Screen.HOME
         App.toast(if (isNew) "已添加" else "已保存")
     }
 

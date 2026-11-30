@@ -35,7 +35,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class Screen { LOCK, HOME, DETAIL, EDIT, BW_LOGIN, QR_SCAN }
+enum class Screen { LOCK, HOME, EDIT, BW_LOGIN, QR_SCAN }
 
 /** 主界面底部标签：0=密码 1=笔记 2=生成器 3=设置 */
 

@@ -1,23 +1,37 @@
 package com.passvault.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -25,7 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
-import com.passvault.app.Screen
 import com.passvault.app.data.VaultItem
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -34,33 +47,91 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.extra.SuperDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import kotlinx.coroutines.delay
 
 /** 详情页行类型 */
 private enum class RowKind { TEXT, SECRET, URL, DATE }
 
-/** 照「账号本子」详情页：标题+操作同一行，标签在上值在下，行序 账号→密码→网址→备注→动态密码→标签→最后修改日期 */
+/** 照「账号本子」：标签在上值在下，行序 账号→密码→网址→…→备注→动态密码→标签→最后修改日期 */
 private data class DetailRow(val label: String, val value: String, val kind: RowKind)
 
+/**
+ * 底部弹层详情（照「账号本子」）：列表压暗垫底，圆角面板从底部滑出。
+ * 在 MainScreen 最上层渲染；点遮罩/返回键/删除后关闭。
+ */
 @Composable
-fun DetailScreen() {
-    val item: VaultItem? = App.vault?.items?.find { it.id == App.detailId && !it.deleted }
+fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
+    val item: VaultItem? = App.vault?.items?.find { it.id == itemId && !it.deleted }
 
-    androidx.compose.runtime.LaunchedEffect(item) {
-        if (item == null) App.screen = Screen.HOME
+    var shown by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    fun close() {
+        if (!closing) {
+            closing = true
+            shown = false
+        }
+    }
+    LaunchedEffect(closing) {
+        if (closing) {
+            delay(240)
+            onDismiss()
+        }
+    }
+    LaunchedEffect(item) {
+        if (item == null) close() // 条目被外部删除等场景
     }
 
-    var showDelete by remember { mutableStateOf(false) }
+    BackHandler(enabled = !closing) { close() }
+
+    Box(Modifier.fillMaxSize()) {
+        // 遮罩
+        AnimatedVisibility(
+            visible = shown,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.matchParentSize(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x66000000))
+                    .clickable(indication = null, interactionSource = remember {
+                        androidx.compose.foundation.interaction.MutableInteractionSource()
+                    }) { close() },
+            )
+        }
+        // 底部圆角面板
+        AnimatedVisibility(
+            visible = shown,
+            enter = slideInVertically(initialOffsetY = { it }),
+            exit = slideOutVertically(targetOffsetY = { it }),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            if (item != null) {
+                SheetContent(
+                    item = item,
+                    onDismiss = { close() },
+                    onDelete = {
+                        close()
+                        App.deleteItem(item.id)
+                        App.toast("已删除")
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onDelete: () -> Unit) {
     val clipboard = LocalClipboardManager.current
+    var showDelete by remember { mutableStateOf(false) }
 
     fun copy(text: String) {
         clipboard.setText(AnnotatedString(text))
         App.toast("已复制")
     }
-
-    if (item == null) return
-
-    BackHandler(enabled = true) { App.screen = Screen.HOME }
 
     val rows: List<DetailRow> = buildList {
         val f = item.fields
@@ -90,125 +161,122 @@ fun DetailScreen() {
     val hasTotp = !item.fields["totpSecret"].isNullOrBlank()
     val dl = rows.firstOrNull { it.kind == RowKind.DATE && daysLeft(it.value) != null }?.let { daysLeft(it.value) }
 
+    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.82f).dp
+
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .overScrollVertical(),
+            .fillMaxWidth()
+            .heightIn(max = maxSheetHeight)
+            .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+            .background(MiuixTheme.colorScheme.surface)
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
     ) {
-        // 顶部小返回（账号本子的详情是浮层，这里保留一个轻量返回）
-        IconButton(onClick = { App.screen = Screen.HOME }, modifier = Modifier.padding(start = 6.dp, top = 18.dp)) {
-            Text("←", fontSize = 20.sp)
-        }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+        // 抓手条
+        Box(
+            modifier = Modifier
+                .padding(top = 8.dp, bottom = 4.dp)
+                .align(Alignment.CenterHorizontally)
+                .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.25f))
+                .padding(horizontal = 18.dp, vertical = 2.dp)
+                .align(Alignment.CenterHorizontally),
+        ) {}
+        // 标题 + 编辑/收藏/删除 同一行
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = 6.dp),
         ) {
-            // 标题 + 编辑/收藏/删除 同一行（账号本子样式）
-            item("head") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        item.title,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = {
-                        App.editingItem = item
-                        App.editingIsNew = false
-                        App.screen = Screen.EDIT
-                    }) { Text("✏️", fontSize = 17.sp) }
-                    IconButton(onClick = {
-                        App.toggleFavorite(item.id)
-                        App.toast(if (item.favorite) "已收藏，会排在最前" else "已取消收藏")
-                    }) {
-                        Text(
-                            if (item.favorite) "❤️" else "🤍",
-                            fontSize = 16.sp,
-                        )
-                    }
-                    IconButton(onClick = { showDelete = true }) { Text("🗑️", fontSize = 16.sp) }
-                }
-            }
-            // 字段行：账号 → 密码 → 网址 → 其他 → 备注（与账号本子顺序一致）
-            items(rows.size, key = { "row" + rows[it].label + it }) { i ->
-                val r = rows[i]
-                DetailFieldRow(
-                    row = r,
-                    onCopy = { copy(r.value) },
-                    onOpenUrl = {
-                        val u = if (!r.value.startsWith("http")) "https://${r.value}" else r.value
-                        runCatching {
-                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                .let { App.appContext.startActivity(it) }
-                        }.onFailure { App.toast("无法打开链接") }
-                    },
+            Text(
+                item.title,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = {
+                App.editingItem = item
+                App.editingIsNew = false
+                App.screen = com.passvault.app.Screen.EDIT
+            }) { Text("✏️", fontSize = 17.sp) }
+            IconButton(onClick = {
+                App.toggleFavorite(item.id)
+                App.toast(if (item.favorite) "已收藏，会排在最前" else "已取消收藏")
+            }) {
+                Text(
+                    if (item.favorite) "❤️" else "🤍",
+                    fontSize = 16.sp,
                 )
             }
-            if (item.type == "note" && !item.fields["content"].isNullOrBlank()) {
-                item("md") {
-                    DetailLabel("备注")
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 8.dp),
-                    ) {
-                        MdRich(
-                            item.fields["content"]!!,
-                            modifier = Modifier.padding(14.dp),
-                        )
-                    }
-                }
-            }
-            // 动态密码（绿色、点击复制）
-            if (hasTotp) {
-                item("totp") {
-                    TotpDetailRow(secret = item.fields["totpSecret"]!!, onCopy = { code ->
-                        clipboard.setText(AnnotatedString(code))
-                        App.toast("已复制验证码 $code")
-                    })
-                }
-            }
-            // 标签
-            if (item.tags.isNotEmpty()) {
-                item("tags") {
-                    DetailLabel("标签")
-                    Text(
-                        item.tags.joinToString("  ") { "#$it" },
-                        fontSize = 15.sp,
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 3.dp, bottom = 8.dp),
-                    )
-                }
-            }
-            if (dl != null && dl <= 30) {
-                item("expwarn") {
-                    Text(
-                        if (dl < 0) "⚠ 已过期 ${-dl} 天" else "⚠ ${dl} 天后到期",
-                        color = Color(0xFFE64A19),
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    )
-                }
-            }
-            if (rows.isEmpty() && !hasTotp && !(item.type == "note" && !item.fields["content"].isNullOrBlank())) {
-                item("empty") { EmptyView("此条目暂无内容") }
-            }
-            // 最后修改日期
-            item("date") {
-                DetailLabel("最后修改日期")
-                Text(
-                    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
-                        .format(java.util.Date(item.updatedAt)),
-                    fontSize = 15.sp,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 3.dp),
+            IconButton(onClick = { showDelete = true }) { Text("🗑️", fontSize = 16.sp) }
+        }
+        // 字段行
+        rows.forEach { r ->
+            DetailFieldRow(
+                row = r,
+                onCopy = { copy(r.value) },
+                onOpenUrl = {
+                    val u = if (!r.value.startsWith("http")) "https://${r.value}" else r.value
+                    runCatching {
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            .let { App.appContext.startActivity(it) }
+                    }.onFailure { App.toast("无法打开链接") }
+                },
+            )
+        }
+        if (item.type == "note" && !item.fields["content"].isNullOrBlank()) {
+            DetailLabel("备注")
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 8.dp),
+            ) {
+                MdRich(
+                    item.fields["content"]!!,
+                    modifier = Modifier.padding(14.dp),
                 )
             }
         }
+        // 动态密码（绿色、点击复制）
+        if (hasTotp) {
+            TotpDetailRow(secret = item.fields["totpSecret"]!!, onCopy = { code ->
+                clipboard.setText(AnnotatedString(code))
+                App.toast("已复制验证码 $code")
+            })
+        }
+        // 标签
+        if (item.tags.isNotEmpty()) {
+            DetailLabel("标签")
+            Text(
+                item.tags.joinToString("  ") { "#$it" },
+                fontSize = 15.sp,
+                color = MiuixTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 3.dp, bottom = 8.dp),
+            )
+        }
+        if (dl != null && dl <= 30) {
+            Text(
+                if (dl < 0) "⚠ 已过期 ${-dl} 天" else "⚠ ${dl} 天后到期",
+                color = Color(0xFFE64A19),
+                fontSize = 13.sp,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+        }
+        if (rows.isEmpty() && !hasTotp && !(item.type == "note" && !item.fields["content"].isNullOrBlank())) {
+            EmptyView("此条目暂无内容")
+        }
+        // 最后修改日期
+        DetailLabel("最后修改日期")
+        Text(
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
+                .format(java.util.Date(item.updatedAt)),
+            fontSize = 15.sp,
+            color = MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = 3.dp, bottom = 12.dp),
+        )
     }
 
     SuperDialog(
@@ -218,14 +286,12 @@ fun DetailScreen() {
     ) {
         Column {
             Text("确定删除「${item.title}」吗？删除会同步到其他设备。")
-            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { showDelete = false }, modifier = Modifier.weight(1f)) { Text("取消") }
                 Button(
                     onClick = {
                         showDelete = false
-                        App.deleteItem(item.id)
-                        App.screen = Screen.HOME
-                        App.toast("已删除")
+                        onDelete()
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(color = Color(0xFFFA5151), contentColor = Color.White),
@@ -291,7 +357,7 @@ private fun TotpDetailRow(secret: String, onCopy: (String) -> Unit) {
     val tick = TotpTicker.tick
     val window = remember(secret) { mutableStateOf(-1L) }
     var code by remember { mutableStateOf("······") }
-    androidx.compose.runtime.LaunchedEffect(secret, tick) {
+    LaunchedEffect(secret, tick) {
         if (tick < 0) return@LaunchedEffect
         val w = (System.currentTimeMillis() / 1000) / 30
         if (w != window.value || code == "······") {

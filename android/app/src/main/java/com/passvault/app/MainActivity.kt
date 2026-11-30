@@ -7,7 +7,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.fragment.app.FragmentActivity
 import com.passvault.app.ui.BwLoginScreen
-import com.passvault.app.ui.DetailScreen
 import com.passvault.app.ui.EditScreen
 import com.passvault.app.ui.MainScreen
 import com.passvault.app.ui.LockScreen
@@ -32,7 +31,6 @@ fun PassVaultApp() {
         when (App.screen) {
             Screen.LOCK -> LockScreen()
             Screen.HOME -> MainScreen()
-            Screen.DETAIL -> DetailScreen()
             Screen.EDIT -> EditScreen()
             Screen.BW_LOGIN -> BwLoginScreen()
             Screen.QR_SCAN -> QrScanScreen()

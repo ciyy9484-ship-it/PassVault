@@ -73,40 +73,46 @@ val CAT_LABEL = mapOf("all" to "全部", "panel" to "面板", "vps" to "VPS", "d
 @Composable
 fun MainScreen() {
     val tab = App.tab
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = when (tab) {
-                    0 -> "PassVault"
-                    // 笔记页自带大标题，顶栏留空避免重复
-                    1 -> ""
-                    2 -> "生成器"
-                    else -> "设置"
-                },
-                actions = {
-                    if (tab == 0) {
-                        TextButton(text = "＋ 新增", onClick = { openDefaultForTab() })
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = when (tab) {
+                        0 -> "PassVault"
+                        // 笔记页自带大标题，顶栏留空避免重复
+                        1 -> ""
+                        2 -> "生成器"
+                        else -> "设置"
+                    },
+                    actions = {
+                        if (tab == 0) {
+                            TextButton(text = "＋ 新增", onClick = { openDefaultForTab() })
+                        }
+                        if (tab == 0 || tab == 1) {
+                            TextButton(text = "⟳", enabled = !App.syncing && !App.bwPulling, onClick = { App.syncAll() })
+                        }
+                    },
+                )
+            },
+            bottomBar = { BottomNav(current = tab, onSelect = { App.tab = it }) },
+            floatingActionButton = {
+                if (tab == 0 || tab == 1) {
+                    FloatingActionButton(onClick = { openDefaultForTab() }) {
+                        Text("＋", color = MiuixTheme.colorScheme.onPrimary, fontSize = 22.sp)
                     }
-                    if (tab == 0 || tab == 1) {
-                        TextButton(text = "⟳", enabled = !App.syncing && !App.bwPulling, onClick = { App.syncAll() })
-                    }
-                },
-            )
-        },
-        bottomBar = { BottomNav(current = tab, onSelect = { App.tab = it }) },
-        floatingActionButton = {
-            if (tab == 0 || tab == 1) {
-                FloatingActionButton(onClick = { openDefaultForTab() }) {
-                    Text("＋", color = MiuixTheme.colorScheme.onPrimary, fontSize = 22.sp)
                 }
+            },
+        ) { padding ->
+            when (tab) {
+                0 -> PasswordsTab(padding)
+                1 -> NotesTab(padding)
+                2 -> GeneratorTab(padding)
+                else -> SettingsContent(padding)
             }
-        },
-    ) { padding ->
-        when (tab) {
-            0 -> PasswordsTab(padding)
-            1 -> NotesTab(padding)
-            2 -> GeneratorTab(padding)
-            else -> SettingsContent(padding)
+        }
+        // 底部弹层详情（照账号本子）：压暗列表，圆角面板从底部滑出
+        App.detailId?.let { id ->
+            DetailSheet(itemId = id, onDismiss = { App.detailId = null })
         }
     }
 }
@@ -408,7 +414,6 @@ private fun NoteCard(item: VaultItem) {
         modifier = Modifier.fillMaxWidth(),
         onClick = {
             App.detailId = item.id
-            App.screen = com.passvault.app.Screen.DETAIL
         },
     ) {
         Column(Modifier.padding(12.dp)) {
@@ -515,7 +520,6 @@ private fun ItemCard(item: VaultItem, scrolling: Boolean, onCopyUser: () -> Unit
             .padding(vertical = 5.dp),
         onClick = {
             App.detailId = item.id
-            App.screen = com.passvault.app.Screen.DETAIL
         },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
