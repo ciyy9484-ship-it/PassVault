@@ -135,24 +135,9 @@ fun EditScreen() {
             App.toast("请填写名称")
             return
         }
-        // 变更字段清单（必须在任何修改前计算，用于改动历史）
-        val changedKeys = mutableListOf<String>()
-        if (item.title != title) changedKeys.add("标题")
-        fields.forEach { (k, v) ->
-            if (item.fields[k] != v && k != "history") {
-                changedKeys.add(typeFields[type]?.firstOrNull { it.key == k }?.label ?: k)
-            }
-        }
-        if (type == "note" && item.fields["content"] != content.text) changedKeys.add("内容")
-        if (item.tags.joinToString(",") != tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")) changedKeys.add("标签")
-
-        // 敏感字段单独留痕（附旧值）
-        val sensitive = mutableListOf<Pair<String, String?>>()
-        if (fields["password"] != item.fields["password"]) sensitive += "修改密码" to item.fields["password"]
-        if (fields["username"] != item.fields["username"]) sensitive += "修改账号" to item.fields["username"]
-        if (fields["url"] != item.fields["url"]) sensitive += "修改网址" to item.fields["url"]
-        if (fields["totpSecret"] != item.fields["totpSecret"]) sensitive += "修改动态密码" to item.fields["totpSecret"]
-        if (changedKeys.remove("标签")) sensitive += "修改标签" to item.tags.joinToString("、")
+        // 改动历史只记录密码修改（附旧值）
+        val pwChanged = fields["password"] != item.fields["password"]
+        val oldPassword = item.fields["password"]
 
         item.type = type
         item.title = title
@@ -167,8 +152,10 @@ fun EditScreen() {
         }
         item.tags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
         item.favorite = fav
-        val note = if (changedKeys.isEmpty()) null else "编辑（修改：" + changedKeys.distinct().joinToString("、") + "）"
-        App.saveItem(item, isNew, note, sensitive)
+        if (!isNew && pwChanged) {
+            com.passvault.app.data.History.record(item.fields, "修改密码", oldPassword)
+        }
+        App.saveItem(item, isNew)
         App.screen = Screen.HOME
         App.toast(if (isNew) "已添加" else "已保存")
     }
