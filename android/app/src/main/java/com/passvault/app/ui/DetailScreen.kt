@@ -166,6 +166,7 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
 
 @Composable
 private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete: () -> Unit) {
+    val dataVersion = App.dataVersion // 收藏切换后驱动 ❤️/🤍 刷新
     val clipboard = LocalClipboardManager.current
 
     fun copy(text: String) {
@@ -266,6 +267,41 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                     }.onFailure { App.toast("无法打开链接") }
                 },
             )
+        }
+        // 附件（文件/图片/文档）
+        val atts = com.passvault.app.data.NoteAtts.parse(item.fields["atts"])
+        if (atts.isNotEmpty()) {
+            DetailLabel("附件")
+            atts.forEach { att ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            runCatching {
+                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                                intent.setDataAndType(
+                                    com.passvault.app.data.NoteFiles.providerUri(App.appContext, att.id, att.name),
+                                    com.passvault.app.data.NoteFiles.mimeOf(att.name),
+                                )
+                                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                App.appContext.startActivity(intent)
+                            }.onFailure { App.toast("无法打开此附件") }
+                        }
+                        .padding(vertical = 6.dp),
+                ) {
+                    Text("📄", fontSize = 14.sp)
+                    Text(
+                        att.name,
+                        fontSize = 14.sp,
+                        color = MiuixTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(start = 8.dp),
+                    )
+                }
+            }
         }
         if (item.type == "note" && !item.fields["content"].isNullOrBlank()) {
             DetailLabel("备注")

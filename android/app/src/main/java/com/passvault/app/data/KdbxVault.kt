@@ -50,6 +50,7 @@ object KdbxVault {
     const val ROOT_GROUP = "PassVault"
     const val IMAGE_REF_PREFIX = "monica-image://"
     const val IMAGE_BINARY_PREFIX = "img-"
+    const val ATT_BINARY_PREFIX = "att-"
 
     /** KDBX 文件头：03 D9 A2 9A + 版本号 */
     fun isKdbx(bytes: ByteArray): Boolean =
@@ -96,6 +97,13 @@ object KdbxVault {
                     val bs = bytes.toByteString()
                     binaries[bs] = BinaryData.Uncompressed(memoryProtection = false, rawContent = bytes)
                     imageRefs += BinaryReference(bs, "$IMAGE_BINARY_PREFIX$imageId")
+                }
+                // 附件（文件/文档）：att-<id>:<文件名>
+                for (att in NoteAtts.parse(f["atts"])) {
+                    val bytes = NoteFiles.read(com.passvault.app.App.appContext, att.id) ?: continue
+                    val bs = bytes.toByteString()
+                    binaries[bs] = BinaryData.Uncompressed(memoryProtection = false, rawContent = bytes)
+                    imageRefs += BinaryReference(bs, "$ATT_BINARY_PREFIX${att.id}:${att.name}")
                 }
             }
 
@@ -237,15 +245,33 @@ object KdbxVault {
             if (fields[k].isNullOrBlank()) fields.remove(k)
         }
 
-        // 笔记图片附件落盘（正文 monica-image:// 引用本地文件渲染）
+        // 笔记图片/附件落盘（正文 monica-image:// 引用本地文件渲染；附件记入 fields["atts"]）
         if (type == "note") {
+            val attList = mutableListOf<NoteAtts.Att>()
             for (ref in entry.binaries) {
-                if (ref.name.startsWith(IMAGE_BINARY_PREFIX)) {
-                    val imageId = ref.name.removePrefix(IMAGE_BINARY_PREFIX)
-                    binaries[ref.hash]?.let { data ->
-                        NoteImages.write(imageId, data.getContent())
+                when {
+                    ref.name.startsWith(IMAGE_BINARY_PREFIX) -> {
+                        val imageId = ref.name.removePrefix(IMAGE_BINARY_PREFIX)
+                        binaries[ref.hash]?.let { data ->
+                            NoteImages.write(imageId, data.getContent())
+                        }
+                    }
+                    ref.name.startsWith(ATT_BINARY_PREFIX) -> {
+                        val body = ref.name.removePrefix(ATT_BINARY_PREFIX)
+                        val sep = body.indexOf(':')
+                        if (sep > 0) {
+                            val attId = body.substring(0, sep)
+                            val attName = body.substring(sep + 1)
+                            binaries[ref.hash]?.let { data ->
+                                NoteFiles.write(com.passvault.app.App.appContext, attId, data.getContent())
+                                attList += NoteAtts.Att(attId, attName)
+                            }
+                        }
                     }
                 }
+            }
+            if (attList.isNotEmpty()) {
+                fields["atts"] = NoteAtts.encode(attList)
             }
         }
 

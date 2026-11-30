@@ -58,6 +58,9 @@ object App {
     var syncing by mutableStateOf(false)
     var lastSyncAt by mutableStateOf(0L)
 
+    /** 原地修改 items（删除/收藏/保存）后自增，驱动依赖它的列表立即刷新 */
+    var dataVersion by mutableIntStateOf(0)
+
     private var masterPassword: String? = null
     private var syncJob: Job? = null
 
@@ -168,6 +171,7 @@ object App {
         if (isNew) v.items.add(0, item)
         v.rev += 1
         v.updatedAt = System.currentTimeMillis()
+        dataVersion++
         persist()
     }
 
@@ -177,6 +181,7 @@ object App {
         it.deleted = true
         it.touch()
         v.rev += 1
+        dataVersion++
         persist()
     }
 
@@ -186,6 +191,7 @@ object App {
         it.favorite = !it.favorite
         it.touch()
         v.rev += 1
+        dataVersion++
         persist()
     }
 

@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -72,8 +73,7 @@ import kotlin.math.roundToInt
 private val NAV_ITEMS = listOf(
     Triple("🔑", "密码", 0),
     Triple("📝", "笔记", 1),
-    Triple("🎲", "生成器", 2),
-    Triple("⚙", "设置", 3),
+    Triple("⚙", "设置", 2),
 )
 
 /** 密码 tab 只显示 password 类型，其余归「笔记」tab */
@@ -91,7 +91,6 @@ fun MainScreen() {
                         0 -> "PassVault"
                         // 笔记页自带大标题，顶栏留空避免重复
                         1 -> ""
-                        2 -> "生成器"
                         else -> "设置"
                     },
                     actions = {
@@ -116,7 +115,6 @@ fun MainScreen() {
             when (tab) {
                 0 -> PasswordsTab(padding)
                 1 -> NotesTab(padding)
-                2 -> GeneratorTab(padding)
                 else -> SettingsContent(padding)
             }
         }
@@ -188,12 +186,13 @@ private fun SyncLine() {
 private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValues) {
     var search by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(CAT_ALL) }
-    val v = App.vault
-    val allItems = remember(v) { v?.items?.filter { !it.deleted && it.type == "password" } ?: emptyList() }
-    val tagList = remember(allItems) {
-        allItems.flatMap { it.tags }.filter { it.isNotBlank() }.distinct()
-            .sortedWith(compareBy(java.text.Collator.getInstance(java.util.Locale.CHINA)) { it })
-    }
+    var showGen by remember { mutableStateOf(false) }
+    // 读取 dataVersion：原地修改（删除/收藏/保存）后立即重算
+    val dataVersion = App.dataVersion
+    val allItems = App.vault?.items?.filter { !it.deleted && it.type == "password" } ?: emptyList()
+    val tagList = allItems
+        .flatMap { it.tags }.filter { it.isNotBlank() }.distinct()
+        .sortedWith(compareBy(java.text.Collator.getInstance(java.util.Locale.CHINA)) { it })
     val categories = buildList {
         add(CAT_2FA to "动态密码")
         add(CAT_ALL to "全部账号")
@@ -201,7 +200,7 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
         tagList.forEach { add("tag:$it" to it) }
     }
 
-    val filtered = remember(allItems, category, search) {
+    val filtered = remember(allItems, category, search, dataVersion) {
         val base = when (category) {
             CAT_2FA -> allItems.filter { !it.fields["totpSecret"].isNullOrBlank() }
             CAT_FAV -> allItems.filter { it.favorite }
@@ -260,6 +259,33 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
         // 右侧内容区
         Column(Modifier.weight(1f).fillMaxHeight()) {
             SyncLine()
+            // 生成器入口（可折叠面板，原生成器 tab 集成至此）
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { showGen = !showGen }
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+            ) {
+                Text("🎲", fontSize = 15.sp)
+                Text(
+                    "密码生成器",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (showGen) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+                Text(
+                    if (showGen) "▾" else "▸",
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+            if (showGen) {
+                GeneratorPanel()
+            }
             TextField(
                 value = search,
                 onValueChange = { search = it },
@@ -284,7 +310,7 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
                         contentPadding = PaddingValues(start = 0.dp, end = 24.dp, top = 2.dp, bottom = 12.dp),
                     ) {
                         items(filtered, key = { it.id }) { item ->
-                            AccountRow(item, scrolling = scrolling)
+                            AccountRow(item, scrolling = scrolling, dataVersion = dataVersion)
                         }
                     }
                     // A-Z 字母索引条
@@ -377,7 +403,7 @@ private fun AlphabetIndex(
 
 /** 账号本子风格的扁平账号行：图标 + 标题/账号 + 绿色动态码 + 收藏星 */
 @Composable
-private fun AccountRow(item: VaultItem, scrolling: Boolean) {
+private fun AccountRow(item: VaultItem, scrolling: Boolean, dataVersion: Int) {
     val meta = TypeDefs.of(item.type)
     val favicon = rememberFavicon(item.fields["url"], item.fields["address"], item.fields["host"], enabled = !scrolling)
     Row(
@@ -465,6 +491,7 @@ private fun TotpFlatCode(secret: String) {
 
 @Composable
 private fun NotesTab(padding: androidx.compose.foundation.layout.PaddingValues) {
+    val dataVersion = App.dataVersion // 原地修改后驱动刷新
     var searchOn by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("all") }
@@ -707,7 +734,7 @@ private fun NoteCard(item: VaultItem) {
 }
 
 @Composable
-private fun GeneratorTab(padding: androidx.compose.foundation.layout.PaddingValues) {
+private fun GeneratorPanel() {
     var len by remember { mutableIntStateOf(16) }
     var upper by remember { mutableStateOf(true) }
     var lower by remember { mutableStateOf(true) }
@@ -721,59 +748,53 @@ private fun GeneratorTab(padding: androidx.compose.foundation.layout.PaddingValu
         current = PwGen.gen(len, PwGen.Opt(upper, lower, digits, symbols, exclude))
     }
 
-    Column(
+    Card(
         modifier = Modifier
-            .padding(padding)
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-    ) {
-        Card(modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp)
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Text(
-                    current,
-                    fontSize = 18.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = MiuixTheme.colorScheme.primary,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(top = 10.dp)
-                ) {
-                    Button(onClick = { regen() }, modifier = Modifier.weight(1f)) { Text("⟳ 重新生成") }
-                    Button(
-                        onClick = {
-                            clipboard.setText(AnnotatedString(current))
-                            App.toast("已复制")
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) { Text("📋 复制") }
-                }
+            .padding(end = 22.dp, bottom = 6.dp)
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(
+                current,
+                fontSize = 17.sp,
+                fontFamily = FontFamily.Monospace,
+                color = MiuixTheme.colorScheme.primary,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(top = 10.dp)
+            ) {
+                Button(onClick = { regen() }, modifier = Modifier.weight(1f)) { Text("⟳ 重新生成") }
+                Button(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(current))
+                        App.toast("已复制")
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) { Text("📋 复制") }
             }
         }
-        Text("长度：$len", fontSize = 13.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, modifier = Modifier.padding(top = 14.dp))
-        Slider(
-            value = len.toFloat(),
-            onValueChange = { v ->
-                len = v.roundToInt().coerceIn(6, 64)
-                regen()
-            },
-            valueRange = 6f..64f,
-            steps = 57,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 4.dp)) {
-            GenOpt("大写 A-Z", upper) { upper = it; regen() }
-            GenOpt("小写 a-z", lower) { lower = it; regen() }
-            GenOpt("数字 0-9", digits) { digits = it; regen() }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 4.dp)) {
-            GenOpt("符号 !@#$", symbols) { symbols = it; regen() }
-            GenOpt("去掉易混淆", exclude) { exclude = it; regen() }
-        }
+    }
+    Text("长度：$len", fontSize = 12.5.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, modifier = Modifier.padding(top = 8.dp))
+    Slider(
+        value = len.toFloat(),
+        onValueChange = { v ->
+            len = v.roundToInt().coerceIn(6, 64)
+            regen()
+        },
+        valueRange = 6f..64f,
+        steps = 57,
+        modifier = Modifier.padding(end = 22.dp),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 4.dp)) {
+        GenOpt("大写 A-Z", upper) { upper = it; regen() }
+        GenOpt("小写 a-z", lower) { lower = it; regen() }
+        GenOpt("数字 0-9", digits) { digits = it; regen() }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 4.dp)) {
+        GenOpt("符号 !@#$", symbols) { symbols = it; regen() }
+        GenOpt("去掉易混淆", exclude) { exclude = it; regen() }
     }
 }
 

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
@@ -167,6 +168,23 @@ fun EditScreen() {
         mode = 0
     }
 
+    // 笔记附件：文件/图片/文档 → 存本地 → 记入 fields["atts"]（KDBX 同步时作为附件带走）
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val attPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val saved = com.passvault.app.data.NoteFiles.save(ctx, uri)
+            if (saved == null) {
+                App.toast("附件读取失败")
+            } else {
+                val (id, name) = saved
+                fields["atts"] = com.passvault.app.data.NoteAtts.add(fields["atts"], com.passvault.app.data.NoteAtts.Att(id, name))
+                App.toast("已添加附件 $name")
+            }
+        }
+    }
+
     // 笔记插图：选图 → 存本地 → 光标处插入 monica-image:// 引用（KDBX 同步时作为附件带走）
     val imagePicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
@@ -244,7 +262,7 @@ fun EditScreen() {
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .then(if (type == "note") Modifier else Modifier.verticalScroll(rememberScrollState()))
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             // 类型选择胶囊（参照截图2顶部的数据库选择卡）
@@ -290,6 +308,9 @@ fun EditScreen() {
                 label = "标题（必填）",
                 useLabelAsPlaceholder = true,
                 singleLine = true,
+                textStyle = if (type == "note")
+                    androidx.compose.ui.text.TextStyle(fontSize = 19.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                else androidx.compose.ui.text.TextStyle(fontSize = 15.sp),
             )
 
             if (type == "note") {
@@ -320,6 +341,7 @@ fun EditScreen() {
                         onValueChange = { content = it },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .weight(1f)
                             .padding(top = 4.dp),
                         label = "记点什么…（支持 Markdown）",
                         useLabelAsPlaceholder = true,
@@ -328,6 +350,7 @@ fun EditScreen() {
                 } else {
                     Card(modifier = Modifier
                         .fillMaxWidth()
+                        .weight(1f)
                         .padding(top = 8.dp)
                     ) {
                         if (content.text.isBlank()) {
@@ -345,6 +368,37 @@ fun EditScreen() {
                         }
                     }
                 }
+                // 附件列表（文件/图片/文档）
+                val atts = com.passvault.app.data.NoteAtts.parse(fields["atts"])
+                if (atts.isNotEmpty()) {
+                    atts.forEach { att ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp),
+                        ) {
+                            Text("📄", fontSize = 14.sp)
+                            Text(
+                                att.name,
+                                fontSize = 13.sp,
+                                color = MiuixTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(start = 8.dp),
+                            )
+                            IconButton(onClick = {
+                                com.passvault.app.data.NoteFiles.remove(ctx, att.id)
+                                fields["atts"] = com.passvault.app.data.NoteAtts.remove(fields["atts"], att.id)
+                            }) { Text("✕", fontSize = 14.sp) }
+                        }
+                    }
+                }
+                TextButton(
+                    text = "📎 添加附件",
+                    onClick = { attPicker.launch("*/*") },
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             } else {
                 typeFields[type]?.forEach { def ->
                     val isPw = def.kind == Kind.PASSWORD
