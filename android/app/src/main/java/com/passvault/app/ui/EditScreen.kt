@@ -137,6 +137,18 @@ fun EditScreen() {
         }
         item.type = type
         item.title = title
+        // 变更字段清单（在覆盖前计算，用于改动历史）
+        val changedKeys = mutableListOf<String>()
+        if (item.title != title) changedKeys.add("标题")
+        fields.forEach { (k, v) ->
+            if (item.fields[k] != v && k != "history") {
+                changedKeys.add(typeFields[type]?.firstOrNull { it.key == k }?.label ?: k)
+            }
+        }
+        if (type == "note" && item.fields["content"] != content.text) changedKeys.add("内容")
+        if (item.tags.joinToString(",") != tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")) changedKeys.add("标签")
+        if (item.favorite != fav) changedKeys.add("收藏")
+
         item.fields.clear()
         if (type == "note") {
             fields["content"] = content.text
@@ -148,7 +160,8 @@ fun EditScreen() {
         }
         item.tags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
         item.favorite = fav
-        App.saveItem(item, isNew)
+        val note = if (changedKeys.isEmpty()) "编辑" else "编辑（修改：" + changedKeys.distinct().joinToString("、") + "）"
+        App.saveItem(item, isNew, note)
         App.screen = Screen.HOME
         App.toast(if (isNew) "已添加" else "已保存")
     }

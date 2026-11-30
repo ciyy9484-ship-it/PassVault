@@ -203,9 +203,10 @@ object App {
         touch()
     }
 
-    fun saveItem(item: VaultItem, isNew: Boolean) {
+    fun saveItem(item: VaultItem, isNew: Boolean, note: String = "编辑") {
         val v = vault ?: return
         item.touch()
+        com.passvault.app.data.History.record(item.fields, if (isNew) "创建" else note)
         if (isNew) v.items.add(0, item)
         v.rev += 1
         v.updatedAt = System.currentTimeMillis()
@@ -218,6 +219,7 @@ object App {
         val it = v.items.find { it.id == id } ?: return
         it.deleted = true
         it.touch()
+        com.passvault.app.data.History.record(it.fields, "删除")
         v.rev += 1
         dataVersion++
         persist()
@@ -228,6 +230,7 @@ object App {
         val it = v.items.find { it.id == id } ?: return
         it.favorite = !it.favorite
         it.touch()
+        com.passvault.app.data.History.record(it.fields, if (it.favorite) "收藏" else "取消收藏")
         v.rev += 1
         dataVersion++
         persist()
@@ -689,6 +692,7 @@ object App {
         for (item in result.mapped) {
             val cur = existing[item.fields["bwId"]]
             if (cur == null) {
+                com.passvault.app.data.History.record(item.fields, "Bitwarden 导入")
                 v.items.add(0, item)
                 created++
             } else if (bwContentDiffers(cur, item)) {
@@ -701,6 +705,7 @@ object App {
                 cur.entries.clear()
                 cur.entries.addAll(item.entries)
                 cur.touch()
+                com.passvault.app.data.History.record(cur.fields, "Bitwarden 拉取更新")
                 updated++
             } else {
                 unchanged++

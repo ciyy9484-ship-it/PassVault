@@ -37,6 +37,33 @@ data class FieldEntry(
     var secret: Boolean = false,
 )
 
+/** 条目改动历史（存 fields["history"] JSON，随 KDBX PV_Data 同步） */
+@Serializable
+data class HistoryEntry(
+    val t: Long,
+    val a: String,
+)
+
+object History {
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    const val MAX = 20
+
+    fun parse(raw: String?): List<HistoryEntry> = try {
+        if (raw.isNullOrBlank()) emptyList() else json.decodeFromString<List<HistoryEntry>>(raw)
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    fun encode(list: List<HistoryEntry>): String = json.encodeToString(list)
+
+    /** 追加一条记录（最新在前，最多保留 MAX 条），写回 fields["history"] */
+    fun record(fields: MutableMap<String, String>, action: String) {
+        val list = parse(fields["history"]).toMutableList()
+        list.add(0, HistoryEntry(System.currentTimeMillis(), action))
+        fields["history"] = encode(list.take(MAX))
+    }
+}
+
 val vaultJson: Json = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true

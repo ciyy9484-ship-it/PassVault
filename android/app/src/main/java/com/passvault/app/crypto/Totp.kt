@@ -4,12 +4,16 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.pow
 
-/** RFC 6238 TOTP：Base32 密钥 + HMAC-SHA1 / 30s 周期 / 6 位数字（与 Web 端一致） */
+/** RFC 6238 TOTP：Base32 密钥 + HMAC-SHA1 / 30s 周期 / 6 位数字（与 Web 端一致）；
+ *  支持 Steam 令牌：密钥带 steam:// 前缀时用 Steam 字母表输出 5 位（Steam Guard 同款） */
 object Totp {
 
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
     private const val PERIOD = 30
     private const val DIGITS = 6
+    private const val STEAM_PREFIX = "steam://"
+    private const val STEAM_ALPHABET = "23456789BCDFGHJKMNPQRTVWXY"
+    private const val STEAM_DIGITS = 5
 
     fun base32Decode(s: String): ByteArray {
         val clean = s.uppercase().replace("=", "").replace(Regex("\\s+"), "")
@@ -30,7 +34,9 @@ object Totp {
     }
 
     fun code(secret: String, atSeconds: Long = System.currentTimeMillis() / 1000): String? {
-        val key = base32Decode(secret)
+        val isSteam = secret.startsWith(STEAM_PREFIX, true)
+        val raw = if (isSteam) secret.substring(STEAM_PREFIX.length).trim() else secret
+        val key = base32Decode(raw)
         if (key.isEmpty()) return null
         val counter = atSeconds / PERIOD
         val msg = ByteArray(8)
@@ -49,6 +55,15 @@ object Totp {
             ((mac[off + 1].toInt() and 0xff) shl 16) or
             ((mac[off + 2].toInt() and 0xff) shl 8) or
             (mac[off + 3].toInt() and 0xff)
+        if (isSteam) {
+            var v = num.toLong() and 0x7FFFFFFFL
+            val out = StringBuilder()
+            repeat(STEAM_DIGITS) {
+                out.append(STEAM_ALPHABET[(v % STEAM_ALPHABET.length).toInt()])
+                v /= STEAM_ALPHABET.length
+            }
+            return out.toString()
+        }
         val mod = (10.0.pow(DIGITS.toDouble())).toInt()
         return (num % mod).toString().padStart(DIGITS, '0')
     }

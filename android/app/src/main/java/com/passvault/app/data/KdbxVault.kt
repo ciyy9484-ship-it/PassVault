@@ -116,7 +116,10 @@ object KdbxVault {
             fields[basicKey(BasicField.Url)] = EntryValue.Plain(f["url"].orEmpty())
             fields[basicKey(BasicField.Notes)] = EntryValue.Plain(notes)
             if (totpSecret.isNotBlank()) {
-                fields[FIELD_TOTP] = EntryValue.Plain(totpToOtpauth(totpSecret, item.title))
+                fields[FIELD_TOTP] = EntryValue.Plain(
+                    if (totpSecret.startsWith("steam://", true)) totpSecret
+                    else totpToOtpauth(totpSecret, item.title)
+                )
             }
             fields[FIELD_ID] = EntryValue.Plain(item.id)
             fields[FIELD_TYPE] = EntryValue.Plain(item.type)
@@ -309,16 +312,27 @@ object KdbxVault {
     }
 
     fun otpauthToSecret(v: String): String {
-        if (!v.startsWith("otpauth://", true)) return v.replace(" ", "")
-        return try {
-            val uri = java.net.URI(v)
-            uri.query.split("&").mapNotNull {
-                val i = it.indexOf('=')
-                if (i <= 0) null else it.substring(0, i) to it.substring(i + 1)
-            }.toMap()["secret"] ?: v
-        } catch (_: Exception) {
-            v
+        val t = v.trim()
+        // Steam Guard：Bitwarden/KeePassXC 用 steam://<base32> 存储令牌
+        if (t.startsWith("steam://", true)) return t.replace(" ", "")
+        if (t.startsWith("otpauth://", true)) {
+            return try {
+                val uri = java.net.URI(t)
+                val q = uri.query.split("&").mapNotNull {
+                    val i = it.indexOf('=')
+                    if (i <= 0) null else it.substring(0, i) to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
+                }.toMap()
+                val secret = q["secret"] ?: return t
+                val issuer = q["issuer"].orEmpty()
+                // issuer=Steam 的 otpauth 码同样按 Steam 令牌处理
+                if (issuer.equals("Steam", true) || java.net.URLDecoder.decode(uri.path.removePrefix("/"), "UTF-8").contains("Steam", true)) {
+                    "steam://" + secret.replace(" ", "")
+                } else secret
+            } catch (_: Exception) {
+                t
+            }
         }
+        return t.replace(" ", "")
     }
 
     /** 笔记正文里的图片引用 id */

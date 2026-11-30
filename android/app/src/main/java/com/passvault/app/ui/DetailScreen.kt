@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -351,10 +352,44 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                 .format(java.util.Date(item.updatedAt)),
             fontSize = 15.sp,
             color = MiuixTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(top = 3.dp, bottom = 12.dp),
+            modifier = Modifier.padding(top = 3.dp),
         )
+        // 改动历史（最近 8 条）
+        val hist = com.passvault.app.data.History.parse(item.fields["history"])
+        if (hist.isNotEmpty()) {
+            DetailLabel("改动历史")
+            Column(Modifier.padding(top = 3.dp)) {
+                hist.take(8).forEach { h ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    ) {
+                        Text(
+                            java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+                                .format(java.util.Date(h.t)),
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Text(
+                            "  " + h.a,
+                            fontSize = 13.sp,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        SpacerHeight(12.dp)
     }
 
+}
+
+@Composable
+private fun SpacerHeight(dp: androidx.compose.ui.unit.Dp) {
+    androidx.compose.foundation.layout.Spacer(Modifier.height(dp))
 }
 
 @Composable
