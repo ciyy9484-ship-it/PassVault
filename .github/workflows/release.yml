@@ -1,0 +1,47 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Build release APK
+        run: gradle -p android assembleRelease --stacktrace --no-daemon
+
+      - name: Rename APK
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          cp android/app/build/outputs/apk/release/app-release.apk "PassVault-${VERSION}.apk"
+
+      - name: Create Release and upload APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: PassVault ${{ github.ref_name }}
+          body: |
+            PassVault ${{ github.ref_name }} 安装包（release 构建，debug 签名可直接安装）。
+
+            下载下方 PassVault-${{ github.ref_name }}.apk 安装即可。
+          draft: false
+          prerelease: false
+          files: PassVault-*.apk
