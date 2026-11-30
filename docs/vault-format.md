@@ -75,6 +75,18 @@ WebDAV 上的默认路径：`/passvault/vault.bin`（可在两端各自配置目
 **TOTP 约定**：RFC 6238，HMAC-SHA1，周期 30s，6 位数字；`totpSecret` 为 Base32 编码（RFC 4648，无空格）。
 **UI 分组约定**（两端一致）：「密码」页只显示 `password` 类型；「笔记」页显示 panel / vps / domain / cert / note / custom。
 
+## Bitwarden 导入约定（Android 端）
+
+Android 端「Bitwarden 登录拉取」把 Bitwarden / Vaultwarden 条目解密后按以下约定写入保险库，之后照常经 WebDAV 同步：
+
+- `fields["bwId"]`：记录 Bitwarden 条目 id。重复拉取按它增量更新（内容一致跳过、变化就地更新），不会重复建条
+- 类型映射：Login → `password`；SecureNote → `note`（`content` = 解密后的备注）；Card / Identity → `custom`（用 `entries`）
+- Bitwarden 自定义字段 → `entries`（Hidden 字段 `secret=true`；Boolean 字段存 `"true"`/`"false"`）。注意：`entries` 规范上仅 `custom` 类型使用，其他类型写入 `entries` 属于前向兼容扩展——Web 端当前不展示这些字段（数据保留不丢），Android 详情页会展示
+- Bitwarden 文件夹名 → 条目 `tags`（单标签）
+- 组织共享条目（organizationId 非空）与回收站条目跳过不导入；Bitwarden 侧的删除不会传播（已拉取的副本保留）
+- 仅支持 PBKDF2 KDF 账户（kdf=0/1）；Argon2id 暂不支持
+- Bitwarden 协议实现对齐官方 Rust SDK：主密钥 PBKDF2(主密码, 邮箱小写, iterations, 256bit)；登录哈希 PBKDF2(主密钥, 主密码, 1 轮)；拉伸 HKDF-Expand-SHA256（仅 expand，info="enc"/"mac" 各 32B）；cipherstring type 2 为 AES-256-CBC + HMAC-SHA256（MAC 覆盖 iv‖ct），兼容旧式 type 0/1
+
 ## 合并与同步策略
 
 1. 拉取远端 `vault.bin` → 用主密码解密

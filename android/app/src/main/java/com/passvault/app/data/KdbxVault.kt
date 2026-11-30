@@ -1,0 +1,294 @@
+package com.passvault.app.data
+
+import app.keemobile.kotpass.constants.BasicField
+import app.keemobile.kotpass.constants.PredefinedIcon
+import app.keemobile.kotpass.database.Credentials
+import app.keemobile.kotpass.database.KeePassDatabase
+import app.keemobile.kotpass.database.decode
+import app.keemobile.kotpass.database.encode
+import app.keemobile.kotpass.database.modifiers.binaries
+import app.keemobile.kotpass.database.modifiers.modifyBinaries
+import app.keemobile.kotpass.database.modifiers.modifyContent
+import app.keemobile.kotpass.cryptography.EncryptedValue
+import app.keemobile.kotpass.models.BinaryData
+import app.keemobile.kotpass.models.BinaryReference
+import app.keemobile.kotpass.models.Entry
+import app.keemobile.kotpass.models.EntryFields
+import app.keemobile.kotpass.models.EntryValue
+import app.keemobile.kotpass.models.Group
+import app.keemobile.kotpass.models.Meta
+import app.keemobile.kotpass.models.TimeData
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.security.SecureRandom
+import java.time.Instant
+import java.util.Locale
+import java.util.UUID
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+
+/**
+ * Vault ↔ KDBX（KeePass 2.x / KDBX4 + Argon2d）双向转换。
+ *
+ * 字段约定（对齐 Monica/Keyguard 的兼容思路）：
+ * - 标准字段：Title / UserName / Password(加密) / URL / Notes / TOTP(otpauth:// URI)
+ * - 保留字段：PV_Id / PV_Type / PV_Favorite / PV_CreatedAt / PV_UpdatedAt / PV_Data(其余字段 JSON)
+ * - 笔记图片：正文 ![](monica-image://<id>) 引用，图片本体作为 KDBX 附件（img-<id>）随文件同步
+ * - 分组：根组 PassVault 下按类型分 密码 / 笔记 / 其他
+ */
+object KdbxVault {
+
+    const val FIELD_ID = "PV_Id"
+    const val FIELD_TYPE = "PV_Type"
+    const val FIELD_FAVORITE = "PV_Favorite"
+    const val FIELD_CREATED_AT = "PV_CreatedAt"
+    const val FIELD_UPDATED_AT = "PV_UpdatedAt"
+    const val FIELD_DATA = "PV_Data"
+    const val FIELD_TOTP = "TOTP"
+    const val ROOT_GROUP = "PassVault"
+    const val IMAGE_REF_PREFIX = "monica-image://"
+    const val IMAGE_BINARY_PREFIX = "img-"
+
+    /** KDBX 文件头：03 D9 A2 9A + 版本号 */
+    fun isKdbx(bytes: ByteArray): Boolean =
+        bytes.size > 8 && bytes[0] == 0x03.toByte() && bytes[1] == 0xD9.toByte() &&
+            bytes[2] == 0xA2.toByte() && bytes[3] == 0x9A.toByte()
+
+    open class KdbxException(message: String, cause: Throwable? = null) : Exception(message, cause)
+    class KdbxBadPassword(message: String = "KDBX 主密码不正确") : KdbxException(message)
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private fun basicKey(f: BasicField): String = f()
+
+    // ---------- 导出：Vault → KDBX ----------
+
+    fun encode(vault: Vault, password: String): ByteArray {
+        val creds = Credentials.from(EncryptedValue.fromString(password))
+        val db = KeePassDatabase.Ver4x.create(
+            rootName = ROOT_GROUP,
+            meta = Meta(),
+            credentials = creds,
+        )
+
+        val binaries = linkedMapOf<ByteString, BinaryData>()
+        val imgStore = NoteImages
+
+        fun entryUuid(item: VaultItem): UUID = try {
+            UUID.fromString(item.id)
+        } catch (_: Exception) {
+            UUID.nameUUIDFromBytes(item.id.toByteArray())
+        }
+
+        fun buildEntryFor(item: VaultItem): Entry {
+            val f = item.fields
+            val notes = if (item.type == "note") f["content"].orEmpty() else f["notes"].orEmpty()
+            val standard = setOf("username", "password", "url", "notes", "content", "totpSecret")
+            val extra = f.filterKeys { it !in standard }.filterValues { it.isNotBlank() }
+            val totpSecret = f["totpSecret"].orEmpty()
+
+            val imageRefs = mutableListOf<BinaryReference>()
+            if (item.type == "note") {
+                for (imageId in extractImageIds(notes)) {
+                    val bytes = imgStore.read(imageId) ?: continue
+                    val bs = bytes.toByteString()
+                    binaries[bs] = BinaryData.Uncompressed(memoryProtection = false, rawContent = bytes)
+                    imageRefs += BinaryReference(bs, "$IMAGE_BINARY_PREFIX$imageId")
+                }
+            }
+
+            val fields = linkedMapOf<String, EntryValue>()
+            fields[basicKey(BasicField.Title)] = EntryValue.Plain(item.title)
+            fields[basicKey(BasicField.UserName)] = EntryValue.Plain(f["username"].orEmpty())
+            fields[basicKey(BasicField.Password)] = EntryValue.Encrypted(EncryptedValue.fromString(f["password"].orEmpty()))
+            fields[basicKey(BasicField.Url)] = EntryValue.Plain(f["url"].orEmpty())
+            fields[basicKey(BasicField.Notes)] = EntryValue.Plain(notes)
+            if (totpSecret.isNotBlank()) {
+                fields[FIELD_TOTP] = EntryValue.Plain(totpToOtpauth(totpSecret, item.title))
+            }
+            fields[FIELD_ID] = EntryValue.Plain(item.id)
+            fields[FIELD_TYPE] = EntryValue.Plain(item.type)
+            fields[FIELD_FAVORITE] = EntryValue.Plain(if (item.favorite) "1" else "0")
+            fields[FIELD_CREATED_AT] = EntryValue.Plain(item.createdAt.toString())
+            fields[FIELD_UPDATED_AT] = EntryValue.Plain(item.updatedAt.toString())
+            if (extra.isNotEmpty()) {
+                fields[FIELD_DATA] = EntryValue.Plain(json.encodeToString(extra))
+            }
+
+            return Entry(
+                uuid = entryUuid(item),
+                icon = if (item.type == "note") PredefinedIcon.Note else PredefinedIcon.Key,
+                times = TimeData(
+                    creationTime = Instant.ofEpochMilli(if (item.createdAt > 0) item.createdAt else item.updatedAt),
+                    lastModificationTime = Instant.ofEpochMilli(item.updatedAt),
+                    lastAccessTime = Instant.ofEpochMilli(item.updatedAt),
+                    locationChanged = Instant.ofEpochMilli(item.updatedAt),
+                    expiryTime = null,
+                ),
+                fields = EntryFields(fields),
+                tags = item.tags,
+                binaries = imageRefs,
+            )
+        }
+
+        fun groupOf(name: String, icon: PredefinedIcon, types: List<String>): Group {
+            val entries = vault.items.filter { !it.deleted && it.type in types }.map { buildEntryFor(it) }
+            return Group(
+                uuid = UUID.randomUUID(),
+                name = name,
+                icon = icon,
+                entries = entries,
+            )
+        }
+
+        val root = Group(
+            uuid = UUID.randomUUID(),
+            name = ROOT_GROUP,
+            icon = PredefinedIcon.Archive,
+            groups = listOf(
+                groupOf("密码", PredefinedIcon.Key, listOf("password")),
+                groupOf("笔记", PredefinedIcon.Note, listOf("note")),
+                groupOf("其他", PredefinedIcon.Package, listOf("panel", "vps", "domain", "cert", "custom")),
+            ),
+        )
+
+        var modified = db.modifyContent { copy(group = root) }
+        if (binaries.isNotEmpty()) {
+            modified = modified.modifyBinaries { current ->
+                val merged = linkedMapOf<ByteString, BinaryData>()
+                merged.putAll(current)
+                merged.putAll(binaries)
+                merged
+            }
+        }
+        val out = ByteArrayOutputStream()
+        modified.encode(out)
+        return out.toByteArray()
+    }
+
+    // ---------- 导入：KDBX → Vault ----------
+
+    fun decode(bytes: ByteArray, password: String): Vault {
+        val db = try {
+            KeePassDatabase.decode(ByteArrayInputStream(bytes), Credentials.from(EncryptedValue.fromString(password)))
+        } catch (e: Exception) {
+            val msg = e.message ?: e.javaClass.simpleName
+            if (msg.contains("password", true) || msg.contains("credentials", true) ||
+                msg.contains("MAC", true) || msg.contains("cipher", true) ||
+                msg.contains("integrity", true) || msg.contains("padding", true) || msg.contains("key", true)
+            ) {
+                throw KdbxBadPassword()
+            }
+            throw KdbxException("KDBX 解析失败：$msg", e)
+        }
+        val allBinaries = db.binaries
+        val items = mutableListOf<VaultItem>()
+
+        fun walk(group: Group) {
+            for (entry in group.entries) {
+                try {
+                    items += entryToItem(entry, allBinaries)
+                } catch (_: Exception) {
+                    // 单条损坏不阻塞整体
+                }
+            }
+            for (child in group.groups) walk(child)
+        }
+        walk(db.content.group)
+
+
+        return Vault(rev = 1, updatedAt = System.currentTimeMillis(), items = items.toMutableList())
+    }
+
+    private fun entryToItem(entry: Entry, binaries: Map<ByteString, BinaryData>): VaultItem {
+        fun text(key: String): String = entry.fields[key]?.content.orEmpty()
+
+        val id = text(FIELD_ID).ifBlank { entry.uuid.toString() }
+        val title = text(basicKey(BasicField.Title))
+        val notes = text(basicKey(BasicField.Notes))
+        val type = text(FIELD_TYPE).ifBlank {
+            when {
+                notes.isNotBlank() && text(basicKey(BasicField.Password)).isBlank() -> "note"
+                else -> "password"
+            }
+        }
+        val dataExtra: Map<String, String> = try {
+            if (text(FIELD_DATA).isNotBlank()) json.decodeFromString<Map<String, String>>(text(FIELD_DATA)) else emptyMap()
+        } catch (_: Exception) {
+            emptyMap()
+        }
+
+        val fields = linkedMapOf<String, String>()
+        fields["username"] = text(basicKey(BasicField.UserName))
+        fields["password"] = text(basicKey(BasicField.Password))
+        fields["url"] = text(basicKey(BasicField.Url))
+        if (type == "note") {
+            fields["content"] = notes
+            fields["isMarkdown"] = "1"
+        } else if (notes.isNotBlank()) {
+            fields["notes"] = notes
+        }
+        val totpField = text(FIELD_TOTP)
+        if (totpField.isNotBlank()) fields["totpSecret"] = otpauthToSecret(totpField)
+        for ((k, v) in dataExtra) fields[k] = v
+        for (k in fields.keys.toList()) {
+            if (fields[k].isNullOrBlank()) fields.remove(k)
+        }
+
+        // 笔记图片附件落盘（正文 monica-image:// 引用本地文件渲染）
+        if (type == "note") {
+            for (ref in entry.binaries) {
+                if (ref.name.startsWith(IMAGE_BINARY_PREFIX)) {
+                    val imageId = ref.name.removePrefix(IMAGE_BINARY_PREFIX)
+                    binaries[ref.hash]?.let { data ->
+                        NoteImages.write(imageId, data.getContent())
+                    }
+                }
+            }
+        }
+
+        val item = VaultItem(id = id)
+        item.type = type
+        item.title = title.ifBlank { "未命名" }
+        item.favorite = text(FIELD_FAVORITE) == "1"
+        item.tags = entry.tags
+        item.createdAt = text(FIELD_CREATED_AT).toLongOrNull()
+            ?: (entry.times?.creationTime?.toEpochMilli() ?: System.currentTimeMillis())
+        item.updatedAt = text(FIELD_UPDATED_AT).toLongOrNull()
+            ?: (entry.times?.lastModificationTime?.toEpochMilli() ?: System.currentTimeMillis())
+        item.fields.putAll(fields)
+        return item
+    }
+
+    // ---------- TOTP 互转：PassVault 存裸 Base32 种子，KeePass 惯例 otpauth:// URI ----------
+
+    fun totpToOtpauth(secret: String, title: String): String {
+        if (secret.startsWith("otpauth://", true)) return secret
+        val label = java.net.URLEncoder.encode(title.ifBlank { "PassVault" }, "UTF-8")
+        return "otpauth://totp/$label?secret=${secret.replace(" ", "").uppercase(Locale.ROOT)}"
+    }
+
+    fun otpauthToSecret(v: String): String {
+        if (!v.startsWith("otpauth://", true)) return v.replace(" ", "")
+        return try {
+            val uri = java.net.URI(v)
+            uri.query.split("&").mapNotNull {
+                val i = it.indexOf('=')
+                if (i <= 0) null else it.substring(0, i) to it.substring(i + 1)
+            }.toMap()["secret"] ?: v
+        } catch (_: Exception) {
+            v
+        }
+    }
+
+    /** 笔记正文里的图片引用 id */
+    fun extractImageIds(content: String): List<String> =
+        Regex("!\\[[^\\]]*\\]\\($IMAGE_REF_PREFIX([^\\)\\s]+)\\)").findAll(content)
+            .mapNotNull { it.groupValues.getOrNull(1) }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .toList()
+}

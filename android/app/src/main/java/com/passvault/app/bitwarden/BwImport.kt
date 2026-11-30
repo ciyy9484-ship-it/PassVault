@@ -1,0 +1,226 @@
+package com.passvault.app.bitwarden
+
+import com.passvault.app.data.FieldEntry
+import com.passvault.app.data.VaultItem
+import java.util.UUID
+
+/**
+ * Bitwarden 拉取编排：登录 → /api/sync → 解密 → 映射为 PassVault 条目。
+ *
+ * 映射约定（与 docs/vault-format.md 的 Bitwarden 扩展一致）：
+ * - Login → password；SecureNote → note（content=notes）；Card / Identity → custom（entries）
+ * - Bitwarden 自定义字段 → entries（Hidden 字段勾「密」）；文件夹名 → 标签
+ * - fields["bwId"] 记录 Bitwarden 条目 id，重复拉取时据此增量更新，不重复建条
+ */
+object BwImport {
+
+    class BwImportException(message: String) : Exception(message)
+
+    data class BwPullResult(
+        val mapped: List<VaultItem>,
+        val skippedOrg: Int,
+        val skippedTrash: Int,
+        val skippedErr: Int,
+        val userKey: ByteArray?,      // 登录路径返回（64B），供保存会话
+        val refreshToken: String?,    // 登录路径返回
+    )
+
+    /** 首次登录并拉取（需要主密码，可选 2FA 验证码） */
+    fun loginPull(server: String, email: String, password: String, totp: String?, deviceId: String): BwPullResult {
+        val client = BwClient(server)
+        val pre = client.prelogin(email)
+        if (pre.kdf == 2) {
+            throw BwImportException("该账户使用 Argon2id KDF，暂不支持；请到 Bitwarden「设置 → 安全 → 密钥」把 KDF 算法改为 PBKDF2 后重试")
+        }
+        if (pre.kdfIterations < 1000 || pre.kdfIterations > 10_000_000) {
+            throw BwImportException("KDF 迭代数异常：${pre.kdfIterations}")
+        }
+        val masterKey = BwCrypto.deriveMasterKey(password, email, pre.kdfIterations, pre.kdf)
+        val hash = BwCrypto.masterPasswordHash(masterKey, password, pre.kdf)
+        val (token, refresh) = client.tokenPassword(email, hash, deviceId, totp)
+        val sync = client.sync(token)
+        val userKey = unwrapUserKey(sync.profile.key, masterKey)
+        return mapSync(sync, userKey, refresh)
+    }
+
+    /** 触发向账户邮箱发送两步验证码（供无验证器 App 的用户走邮箱验证） */
+    fun requestEmailCode(server: String, email: String, password: String, deviceId: String) {
+        val client = BwClient(server)
+        val pre = client.prelogin(email)
+        if (pre.kdf == 2) {
+            throw BwImportException("该账户使用 Argon2id KDF，暂不支持")
+        }
+        val masterKey = BwCrypto.deriveMasterKey(password, email, pre.kdfIterations, pre.kdf)
+        val hash = BwCrypto.masterPasswordHash(masterKey, password, pre.kdf)
+        client.requestEmailTwoFactorCode(email, hash, deviceId)
+    }
+    /** 用已保存的用户密钥 + refresh_token 重新拉取（免主密码） */
+    fun refreshPull(server: String, deviceId: String, userKey: ByteArray, refreshToken: String): BwPullResult {
+        if (userKey.size != 64) throw BwImportException("本地会话数据失效，请重新登录")
+        val client = BwClient(server)
+        val (token, newRefresh) = client.tokenRefresh(refreshToken, deviceId)
+        val sync = client.sync(token)
+        return mapSync(sync, userKey, newRefresh ?: refreshToken)
+    }
+
+    // ---------- 用户密钥解包 ----------
+
+    fun unwrapUserKey(keyCipher: String?, masterKey: ByteArray): ByteArray {
+        if (keyCipher.isNullOrBlank()) throw BwImportException("账户缺少用户密钥（profile.key）")
+        val cs = BwCrypto.parseCipherString(keyCipher)
+        val out = try {
+            when (cs.type) {
+                2 -> {
+                    val (enc, mac) = BwCrypto.stretchKey(masterKey)
+                    BwCrypto.decrypt(cs, enc, mac)
+                }
+                0, 1 -> BwCrypto.decrypt(cs, masterKey, null)
+                else -> throw BwImportException("不支持的用户密钥格式 ${cs.type}")
+            }
+        } catch (e: BwCrypto.BwCryptoException) {
+            throw BwImportException("解包用户密钥失败：${e.message}")
+        }
+        if (out.size != 64) throw BwImportException("用户密钥长度异常（${out.size}B）")
+        return out
+    }
+
+    // ---------- 条目解密与映射 ----------
+
+    /** sync 响应 → 映射为 PassVault 条目（登录路径与刷新路径共用） */
+    fun mapSync(sync: BwSync, userKey: ByteArray, refresh: String?): BwPullResult {
+        val uEnc = userKey.copyOfRange(0, 32)
+        val uMac = userKey.copyOfRange(32, 64)
+
+        fun ds(csText: String?, enc: ByteArray = uEnc, mac: ByteArray = uMac): String? {
+            if (csText.isNullOrBlank()) return null
+            return try {
+                BwCrypto.decryptToString(BwCrypto.parseCipherString(csText), enc, mac)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        val folderNames = mutableMapOf<String, String>()
+        for (f in sync.folders) {
+            val id = f.id ?: continue
+            val name = ds(f.name)
+            if (!name.isNullOrBlank()) folderNames[id] = name
+        }
+
+        val mapped = mutableListOf<VaultItem>()
+        var org = 0
+        var trash = 0
+        var err = 0
+
+        for (c in sync.ciphers) {
+            if (c.organizationId != null) { org++; continue }
+            if (c.deletedDate != null) { trash++; continue }
+            val id = c.id ?: continue
+
+            // 条目密钥：未单独提供时使用用户密钥
+            var kEnc = uEnc
+            var kMac = uMac
+            if (!c.key.isNullOrBlank()) {
+                try {
+                    val bytes = BwCrypto.decrypt(BwCrypto.parseCipherString(c.key), uEnc, uMac)
+                    if (bytes.size != 64) throw BwCrypto.BwCryptoException("条目密钥长度异常")
+                    kEnc = bytes.copyOfRange(0, 32)
+                    kMac = bytes.copyOfRange(32, 64)
+                } catch (_: Exception) {
+                    err++; continue
+                }
+            }
+
+            val name = ds(c.name, kEnc, kMac) ?: run { err++; continue }
+
+            val item = VaultItem(id = UUID.randomUUID().toString())
+            item.type = when (c.type) {
+                2 -> "note"
+                3, 4 -> "custom"
+                else -> "password"
+            }
+            item.title = name
+            item.favorite = c.favorite
+            item.createdAt = System.currentTimeMillis()
+            item.updatedAt = System.currentTimeMillis()
+            item.fields["bwId"] = id
+
+            when (c.type) {
+                1 -> {
+                    val l = c.login
+                    item.fields["username"] = ds(l?.username, kEnc, kMac).orEmpty()
+                    item.fields["password"] = ds(l?.password, kEnc, kMac).orEmpty()
+                    item.fields["url"] = l?.uris?.firstNotNullOfOrNull { ds(it.uri, kEnc, kMac) } ?: ""
+                    val totp = ds(l?.totp, kEnc, kMac)
+                    item.fields["totpSecret"] = totp?.let { BwCrypto.extractTotpSecret(it) } ?: ""
+                    item.fields["notes"] = ds(c.notes, kEnc, kMac).orEmpty()
+                }
+                2 -> {
+                    item.fields["content"] = ds(c.notes, kEnc, kMac).orEmpty()
+                }
+                3 -> {
+                    val card = c.card
+                    addEntry(item, "持卡人", ds(card?.cardholderName, kEnc, kMac), false)
+                    addEntry(item, "卡组织", ds(card?.brand, kEnc, kMac), false)
+                    addEntry(item, "卡号", ds(card?.number, kEnc, kMac), true)
+                    val y = ds(card?.expYear, kEnc, kMac)
+                    val m = ds(card?.expMonth, kEnc, kMac)
+                    if (!y.isNullOrBlank() || !m.isNullOrBlank()) {
+                        item.entries.add(FieldEntry("有效期", "${y.orEmpty()}/${m.orEmpty()}", false))
+                    }
+                    addEntry(item, "安全码", ds(card?.code, kEnc, kMac), true)
+                }
+                4 -> {
+                    val idn = c.identity
+                    val first = ds(idn?.firstName, kEnc, kMac).orEmpty()
+                    val last = ds(idn?.lastName, kEnc, kMac).orEmpty()
+                    addEntry(item, "姓名", (first + " " + last).trim(), false)
+                    addEntry(item, "邮箱", ds(idn?.email, kEnc, kMac), false)
+                    addEntry(item, "电话", ds(idn?.phone, kEnc, kMac), false)
+                    addEntry(item, "公司", ds(idn?.company, kEnc, kMac), false)
+                    val addr = listOfNotNull(
+                        ds(idn?.address1, kEnc, kMac),
+                        ds(idn?.address2, kEnc, kMac),
+                        ds(idn?.address3, kEnc, kMac),
+                        ds(idn?.city, kEnc, kMac),
+                        ds(idn?.state, kEnc, kMac),
+                        ds(idn?.postalCode, kEnc, kMac),
+                        ds(idn?.country, kEnc, kMac),
+                    ).filter { it.isNotBlank() }.joinToString(" ")
+                    addEntry(item, "地址", addr, false)
+                    addEntry(item, "证件号", ds(idn?.ssn, kEnc, kMac), true)
+                    addEntry(item, "护照号", ds(idn?.passportNumber, kEnc, kMac), true)
+                    addEntry(item, "执照号", ds(idn?.licenseNumber, kEnc, kMac), true)
+                }
+            }
+
+            // Bitwarden 自定义字段 → entries（0=文本 1=隐藏 2=布尔）
+            for (f in c.fields) {
+                val k = ds(f.name, kEnc, kMac).orEmpty().trim()
+                if (k.isBlank()) continue
+                val v = ds(f.value, kEnc, kMac).orEmpty()
+                when (f.type) {
+                    1 -> item.entries.add(FieldEntry(k, v, true))
+                    2 -> item.entries.add(FieldEntry(k, v.equals("true", true).toString(), false))
+                    else -> item.entries.add(FieldEntry(k, v, false))
+                }
+            }
+
+            val folder = folderNames[c.folderId]
+            if (!folder.isNullOrBlank()) item.tags = listOf(folder)
+
+            mapped.add(item)
+        }
+
+        return BwPullResult(
+            mapped = mapped,
+            skippedOrg = org, skippedTrash = trash, skippedErr = err,
+            userKey = userKey, refreshToken = refresh,
+        )
+    }
+
+    private fun addEntry(item: VaultItem, key: String, value: String?, secret: Boolean) {
+        if (value.isNullOrBlank()) return
+        item.entries.add(FieldEntry(key, value, secret))
+    }
+}

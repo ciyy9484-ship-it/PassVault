@@ -1,20 +1,20 @@
 pluginManagement {
     repositories {
+        maven("https://maven.aliyun.com/repository/google") // 国内网络优先，失败自动回退官方源
+        maven("https://maven.aliyun.com/repository/central")
+        maven("https://maven.aliyun.com/repository/gradle-plugin")
         google()
         mavenCentral()
         gradlePluginPortal()
-        maven("https://maven.aliyun.com/repository/google") // 国内网络备用
-        maven("https://maven.aliyun.com/repository/central")
-        maven("https://maven.aliyun.com/repository/gradle-plugin")
     }
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
     repositories {
+        maven("https://maven.aliyun.com/repository/google") // 国内网络优先，失败自动回退官方源
+        maven("https://maven.aliyun.com/repository/central")
         google()
         mavenCentral()
-        maven("https://maven.aliyun.com/repository/google") // 国内网络备用
-        maven("https://maven.aliyun.com/repository/central")
     }
 }
 rootProject.name = "PassVault"

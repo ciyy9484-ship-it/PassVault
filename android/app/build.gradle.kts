@@ -16,8 +16,8 @@ android {
         applicationId = "com.passvault.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
 
     buildTypes {
@@ -55,4 +55,12 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // KDBX（KeePass）读写：WebDAV 同步文件与多格式导入导出
+    implementation("app.keemobile:kotpass:0.13.0")
+    implementation("com.squareup.okio:okio:3.15.0")
+
+    // 单元测试：BwCrypto 向量对拍 + Bitwarden 拉取流程（MockWebServer）
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

@@ -15,6 +15,11 @@ object Prefs {
     private const val K_BIOMETRIC = "biometric"
     private const val K_BIO_BLOB = "bio_blob" // 主密码 Keystore wrap 后的 Base64
     private const val K_LOCK_MIN = "lock_min"
+    private const val K_BW_SERVER = "bw_server"
+    private const val K_BW_EMAIL = "bw_email"
+    private const val K_BW_DEVICE = "bw_device"
+    private const val K_BW_USERKEY = "bw_userkey" // Keystore wrap 后的 Base64
+    private const val K_BW_REFRESH = "bw_refresh" // Keystore wrap 后的 Base64
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
@@ -64,6 +69,68 @@ object Prefs {
     }
 
     fun setLockMin(ctx: Context, v: Int) = sp(ctx).edit().putInt(K_LOCK_MIN, v).apply()
+
+    // ---------- Bitwarden 会话 ----------
+    // 只保存服务器/邮箱/设备号与经 Keystore 包裹的会话材料；主密码永不落盘。
+
+    fun bwServer(ctx: Context) = sp(ctx).getString(K_BW_SERVER, "") ?: ""
+    fun bwEmail(ctx: Context) = sp(ctx).getString(K_BW_EMAIL, "") ?: ""
+
+    /** 设备号：首次读取时生成并持久化，用于 Bitwarden 识别同一设备 */
+    fun bwDevice(ctx: Context): String {
+        val existing = sp(ctx).getString(K_BW_DEVICE, null)
+        if (!existing.isNullOrBlank()) return existing
+        val id = java.util.UUID.randomUUID().toString()
+        sp(ctx).edit().putString(K_BW_DEVICE, id).apply()
+        return id
+    }
+
+    fun setBwAccount(ctx: Context, server: String, email: String) {
+        sp(ctx).edit()
+            .putString(K_BW_SERVER, server.trim())
+            .putString(K_BW_EMAIL, email.trim())
+            .apply()
+    }
+
+    /** 用户密钥（64B：enc32+mac32），Keystore 包裹保存；保存后可免主密码重新拉取 */
+    fun bwUserKey(ctx: Context): ByteArray? {
+        val b64 = sp(ctx).getString(K_BW_USERKEY, null) ?: return null
+        return try {
+            KeystoreBox.unwrap(Base64.decode(b64, Base64.DEFAULT))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun setBwUserKey(ctx: Context, key: ByteArray) {
+        sp(ctx).edit().putString(
+            K_BW_USERKEY,
+            Base64.encodeToString(KeystoreBox.wrap(key), Base64.NO_WRAP),
+        ).apply()
+    }
+
+    fun bwRefresh(ctx: Context): String? {
+        val b64 = sp(ctx).getString(K_BW_REFRESH, null) ?: return null
+        return try {
+            String(KeystoreBox.unwrap(Base64.decode(b64, Base64.DEFAULT)), Charsets.UTF_8)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun setBwRefresh(ctx: Context, token: String) {
+        sp(ctx).edit().putString(
+            K_BW_REFRESH,
+            Base64.encodeToString(KeystoreBox.wrap(token.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP),
+        ).apply()
+    }
+
+    fun clearBw(ctx: Context) {
+        sp(ctx).edit()
+            .remove(K_BW_USERKEY)
+            .remove(K_BW_REFRESH)
+            .apply()
+    }
 
     fun wipe(ctx: Context) {
         sp(ctx).edit().clear().apply()

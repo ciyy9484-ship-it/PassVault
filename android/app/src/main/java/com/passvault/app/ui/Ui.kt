@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,6 +50,51 @@ fun itemSummary(it: VaultItem): String {
         "note" -> (f["content"] ?: "").take(60)
         "custom" -> it.entries.map { it.key }.filter { it.isNotBlank() }.joinToString(" / ")
         else -> f.values.joinToString(" · ").take(60)
+    }
+}
+
+/** 笔记页卡片上的字段预览行（「键: 值」，超长截断；笔记类型显示 Markdown 去标记后的正文） */
+fun previewLines(it: VaultItem): List<String> {
+    val f = it.fields
+    fun cut(v: String): String = if (v.length > 26) v.take(26) + "…" else v
+    fun line(label: String, value: String?): String? {
+        val v = value?.takeIf { it.isNotBlank() } ?: return null
+        return "$label: ${cut(v)}"
+    }
+    return when (it.type) {
+        "password" -> listOfNotNull(
+            line("用户名", f["username"]),
+            line("密码", f["password"]),
+            line("网址", f["url"]),
+        )
+        "panel" -> listOfNotNull(
+            line("网址", f["url"]),
+            line("用户名", f["username"]),
+            line("密码", f["password"]),
+        )
+        "vps" -> listOfNotNull(
+            line("主机", f["host"]),
+            line("用户名", f["username"]),
+            line("端口", f["port"]),
+            line("到期", f["expiresAt"]),
+            line("服务商", f["provider"]),
+        )
+        "domain" -> listOfNotNull(
+            line("域名", f["domain"]),
+            line("注册商", f["registrar"]),
+            line("到期", f["expiresAt"]),
+            line("DNS", f["dnsProvider"]),
+        )
+        "cert" -> listOfNotNull(
+            line("域名", f["domain"]),
+            line("签发", f["issuer"]),
+            line("到期", f["expiresAt"]),
+        )
+        "note" -> Md.plain(f["content"] ?: "").lines().take(6)
+        "custom" -> it.entries.filter { e -> e.key.isNotBlank() }.map { e ->
+            "${e.key}: ${if (e.secret) "••••••" else cut(e.value)}"
+        }
+        else -> emptyList()
     }
 }
 

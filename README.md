@@ -24,10 +24,9 @@ passvault/
 
 ## 加密方案
 
-- `PBKDF2-HMAC-SHA256`（16 字节随机盐，310000 次迭代）派生 256 位密钥
-- `AES-256-GCM` 加密整个保险库 JSON，每次保存重新生成盐与 nonce
-- Web 端用浏览器原生 WebCrypto；Android 端用 javax.crypto（同为标准算法，两端互解已实测）
-- 详细二进制格式与合并算法见 [docs/vault-format.md](docs/vault-format.md)
+- **Android 端 WebDAV 同步文件：标准 KDBX4（KeePass 兼容）**——`passvault.kdbx`，Argon2d + AES-256，KeePass / Monica / Strongbox / KeePassium 可直接打开（已用独立实现 kdbxweb 实测互解）。字段映射：Title/UserName/Password/URL/Notes/TOTP 标准字段 + PV_Id/PV_Type/PV_Favorite/PV_Data 保留字段；旧 `vault.bin` 首次同步自动迁移为 KDBX（旧文件保留作备份）
+- 本机缓存与 Web 端仍用 `PBKDF2-HMAC-SHA256`（310000 次）+ `AES-256-GCM` 的自有格式（详细规范见 [docs/vault-format.md](docs/vault-format.md)）；Web 端 KDBX 同步在后续版本跟进
+- **多格式导入导出（Android）**：KDBX / Bitwarden JSON / Bitwarden CSV（兼容 Chrome、Edge 导出）/ .pvault，导入自动识别格式
 
 ## Web 端使用
 
@@ -95,11 +94,15 @@ gradle assembleRelease          # 或用 Android Studio 打开 android/ 目录
 
 - 主密码解锁，可选 **生物识别（指纹/人脸）快速解锁**（密钥经 Android Keystore 加密保管）
 - **底部导航栏**：密码 / 笔记 / 生成器 / 设置 四个标签
+- **Bitwarden 登录拉取**：填官方云端或自建 Vaultwarden 地址 + 邮箱 + 主密码（可选 2FA 验证码），把 Bitwarden 条目解密后增量并入保险库（Login→密码、SecureNote→笔记、Card/Identity→自定义；文件夹名变标签；按条目 id 增量更新，可重复执行）。登录后保存会话（Keystore 包裹），之后可免主密码「重新拉取」；主密码永不落盘。仅支持 PBKDF2 KDF 账户（Argon2id 暂不支持）。登录交互照抄 Monica：主密码登录 → 服务器要求两步验证 → 自动弹验证码对话框 → 一键发码
+- **密码页**：顶部「全部 / 2FA」分类，2FA 视图一键平铺所有动态验证码；条目图标自动按网址抓取网站 favicon（Bitwarden 图标服务器 → Google S2 → DuckDuckGo 三级回退，磁盘缓存）
+- **笔记页**：双列瀑布流卡片（图标 + 字段预览 + 日期/收藏角标）、分类筛选 / 只看收藏 / 排序；笔记编辑页支持 **Markdown 编辑/预览**（列表、任务、粗体、斜体、删除线、代码、分隔线、链接）与 **正文内嵌图片**（📷 按钮插图，图片随 KDBX 附件同步）
 - **TOTP 2FA**：密码与面板条目可绑定两步验证密钥，实时显示验证码
+- **主页 ⟳ 一键双拉**：同时执行 WebDAV 同步与 Bitwarden 增量拉取
 - WebDAV 账号密码用 **Android Keystore** 加密保存，不落明文
 - 自动同步：修改后 1.5 秒自动推送（推送前先拉取合并，避免覆盖）
 - 自动锁定：无操作 1/5/10/30 分钟后锁定
-- 导出 / 导入 `.pvault` 加密备份文件（与 Web 端通用）
+- **多格式导入导出**：KDBX（KeePass 通用）/ Bitwarden JSON / Bitwarden CSV（兼容 Chrome、Edge）/ .pvault，导入自动识别
 
 ## 常见问题
 
@@ -126,6 +129,14 @@ python -m http.server 8321 --directory web
 
 # 用 Node 模拟「另一台设备」拉取 → 解密 → 改动 → 上传，验证跨端兼容与合并
 node tools/simulate_other_device.mjs http://127.0.0.1:8322/dav/passvault/vault.bin 主密码 "来自另一台设备的笔记"
+
+# 起一个 Bitwarden 模拟服务（prelogin / token / sync，测试账号 test@example.com / pv-test-1234）
+node tools/bw_mock_server.mjs 8331
+# 或打印 Bitwarden 加密测试向量（单元测试用，密钥固定可复现）
+node tools/bw_mock_server.mjs --vectors
+
+# 跑 Android 单元测试（BwCrypto 向量对拍 + Bitwarden 拉取全流程，无需设备）
+gradle -p android :app:testDebugUnitTest
 ```
 
 ## 技术栈（尽量不造轮子）

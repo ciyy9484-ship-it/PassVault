@@ -23,6 +23,7 @@ class WebDavClient(private val cfg: DavConfig) {
         .build()
 
     private fun fileUrl() = cfg.url.trimEnd('/') + "/" + cfg.dir.trim('/') + "/vault.bin"
+    private fun kdbxUrl() = cfg.url.trimEnd('/') + "/" + cfg.dir.trim('/') + "/passvault.kdbx"
     private fun dirUrl() = cfg.url.trimEnd('/') + "/" + cfg.dir.trim('/')
 
     private fun auth(): String? {
@@ -52,6 +53,24 @@ class WebDavClient(private val cfg: DavConfig) {
     fun put(bytes: ByteArray) {
         val body = bytes.toRequestBody("application/octet-stream".toMediaType())
         client.newCall(req(fileUrl(), "PUT", body)).execute().use { resp ->
+            if (!resp.isSuccessful) throw Exception("上传失败 HTTP ${resp.code}")
+        }
+    }
+
+    /** KDBX 主格式：远端不存在返回 null */
+    fun getKdbx(): ByteArray? {
+        client.newCall(req(kdbxUrl(), "GET", headers = listOf("Accept" to "application/octet-stream"))).execute().use { resp ->
+            when {
+                resp.code == 404 -> return null
+                resp.isSuccessful -> return resp.body?.bytes() ?: throw Exception("响应为空")
+                else -> throw Exception("下载失败 HTTP ${resp.code}")
+            }
+        }
+    }
+
+    fun putKdbx(bytes: ByteArray) {
+        val body = bytes.toRequestBody("application/x-kdbx".toMediaType())
+        client.newCall(req(kdbxUrl(), "PUT", body)).execute().use { resp ->
             if (!resp.isSuccessful) throw Exception("上传失败 HTTP ${resp.code}")
         }
     }

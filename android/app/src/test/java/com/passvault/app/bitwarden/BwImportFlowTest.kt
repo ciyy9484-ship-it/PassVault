@@ -1,0 +1,224 @@
+package com.passvault.app.bitwarden
+
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.TimeUnit
+
+/**
+ * Bitwarden 拉取全流程测试：MockWebServer 模拟 prelogin / token / sync 三段响应，
+ * 响应体中的 cipherstring 由 tools/bw_mock_server.mjs（独立实现）生成。
+ */
+class BwImportFlowTest {
+
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun enqueueFlow() {
+        server.enqueue(
+            MockResponse().setBody("""{"kdf":0,"kdfIterations":100000}""").setHeader("Content-Type", "application/json"),
+        )
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"access_token":"mock-token-abc","token_type":"Bearer","refresh_token":"mock-refresh-xyz","expires_in":3600}""")
+                .setHeader("Content-Type", "application/json"),
+        )
+        server.enqueue(MockResponse().setBody(SYNC_JSON).setHeader("Content-Type", "application/json"))
+    }
+
+    @Test
+    fun `loginPull decrypts and maps ciphers`() {
+        enqueueFlow()
+        val result = BwImport.loginPull(
+            server.url("/").toString(),
+            "test@example.com",
+            "pv-test-1234",
+            null,
+            "device-1",
+        )
+
+        // c1 登录条目 + c2 安全笔记 + c5 旧式条目 = 3 条；组织和回收站条目被跳过
+        assertEquals(3, result.mapped.size)
+        assertEquals(1, result.skippedOrg)
+        assertEquals(1, result.skippedTrash)
+        assertEquals(0, result.skippedErr)
+
+        // 会话材料
+        assertEquals(
+            "11111111111111111111111111111111111111111111111111111111111111112222222222222222222222222222222222222222222222222222222222222222",
+            result.userKey!!.joinToString("") { "%02x".format(it) },
+        )
+        assertEquals("mock-refresh-xyz", result.refreshToken)
+
+        // c1：登录条目映射
+        val login = result.mapped.first { it.fields["bwId"] == "c1" }
+        assertEquals("password", login.type)
+        assertEquals("测试网站", login.title)
+        assertEquals("root", login.fields["username"])
+        assertEquals("P@ss 高兴 🎉", login.fields["password"])
+        assertEquals("https://example.com/login", login.fields["url"])
+        assertEquals("JBSWY3DPEHPK3PXP", login.fields["totpSecret"])
+        assertEquals("这是备注，含中文与 emoji 🎉", login.fields["notes"])
+        assertTrue(login.favorite)
+        assertEquals(listOf("生产环境"), login.tags)
+        assertEquals(3, login.entries.size)
+        assertEquals("文本字段", login.entries[0].key)
+        assertEquals("值 1", login.entries[0].value)
+        assertEquals(false, login.entries[0].secret)
+        assertEquals("API Key", login.entries[1].key)
+        assertEquals("sk-123456", login.entries[1].value)
+        assertEquals(true, login.entries[1].secret)
+        assertEquals("已开启", login.entries[2].key)
+        assertEquals("true", login.entries[2].value)
+        assertEquals(false, login.entries[2].secret)
+
+        // c2：安全笔记
+        val note = result.mapped.first { it.fields["bwId"] == "c2" }
+        assertEquals("note", note.type)
+        assertEquals("服务器笔记", note.title)
+        assertTrue(note.fields["content"]!!.contains("# 服务器笔记"))
+        assertTrue(note.fields["content"]!!.contains("- [x] 已装宝塔"))
+
+        // c5：旧式 type 1 cipherstring 也能解
+        val legacy = result.mapped.first { it.fields["bwId"] == "c5" }
+        assertEquals("旧式条目（type 1）", legacy.title)
+        assertEquals("legacy-user", legacy.fields["username"])
+        assertEquals("legacy-pw", legacy.fields["password"])
+
+        // 请求路径与鉴权
+        val pre = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("/identity/accounts/prelogin", pre.path)
+        val token = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("/identity/connect/token", token.path)
+        val form = token.body.readUtf8()
+        assertTrue(form.contains("grant_type=password"))
+        assertTrue(form.contains("username=test%40example.com"))
+        assertTrue(form.contains("client_id=desktop"))
+        assertTrue(form.contains("deviceType=8"))
+        val sync = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("/api/sync", sync.path)
+        assertEquals("Bearer mock-token-abc", sync.getHeader("Authorization"))
+    }
+
+    @Test
+    fun `refreshPull works without master password`() {
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"access_token":"mock-token-refreshed","token_type":"Bearer","refresh_token":"mock-refresh-2","expires_in":3600}""")
+                .setHeader("Content-Type", "application/json"),
+        )
+        server.enqueue(MockResponse().setBody(SYNC_JSON).setHeader("Content-Type", "application/json"))
+
+        val userKey = ("1111111111111111111111111111111111111111111111111111111111111111" +
+            "2222222222222222222222222222222222222222222222222222222222222222")
+            .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val result = BwImport.refreshPull(server.url("/").toString(), "device-1", userKey, "mock-refresh-xyz")
+
+        assertEquals(3, result.mapped.size)
+        assertEquals("mock-refresh-2", result.refreshToken)
+
+        val token = server.takeRequest(1, TimeUnit.SECONDS)!!
+        val form = token.body.readUtf8()
+        assertTrue(form.contains("grant_type=refresh_token"))
+        assertTrue(form.contains("refresh_token=mock-refresh-xyz"))
+    }
+
+    @Test
+    fun `wrong password surfaces friendly error`() {
+        server.enqueue(
+            MockResponse().setBody("""{"kdf":0,"kdfIterations":100000}""").setHeader("Content-Type", "application/json"),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(400)
+                .setBody("""{"error":"invalid_grant","error_description":"Username or password incorrect."}"""),
+        )
+        try {
+            BwImport.loginPull(server.url("/").toString(), "test@example.com", "wrong-pw", null, "device-1")
+            throw IllegalStateException("应当抛出错误")
+        } catch (e: BwClient.BwApiException) {
+            assertTrue(e.message!!.contains("邮箱或主密码错误"))
+        }
+    }
+
+    private companion object {
+        // 以下 cipherstring 全部由 tools/bw_mock_server.mjs --vectors 生成（密钥固定）
+        const val USER_KEY_CIPHER =
+            "2.mTn7jfjuDrJkt+ZI2rdg/A==|ezmLYfzK7A1jKBuTqEdVBtQHnbGhpNpDlfhJrGfgzVeZYKdHHi3U/gHP+0XbwgzhxVfEMB4TWBcW2ywGWsUEdaT/ixOM1wKPXNxk7u8OQ0o=|5ISoxU9hTkoywAJazwy6zNEvJTV4Uc47J8UopH5/woE="
+        const val ITEM_KEY_CIPHER =
+            "2.bCAQToOqHm0QmDmpjP+mRA==|7wMaoeu7wrspS/JSSPb9hgRv6KImUI+EHa4jsTXeEOnZdVhS0WmNML1sysNrV1bbUwE4dUOyCY3KhC/UPGiLzEekN4OIYwho0A9ACIF+L/c=|urV6gNlLgFAQk0wPP3NvMQAsjbIy+Izx6ZZzY161Bww="
+        const val FOLDER_CIPHER =
+            "2.8yXNh7L3bWj1XtWjhycqlw==|md1r3gtdn+9IJznanMVJRQ==|uduj27dsqedjLsTgFGADEWwMNthMXijOYo94Lj4jbqs="
+
+        val SYNC_JSON = """
+        {
+          "profile": {"key": "$USER_KEY_CIPHER"},
+          "folders": [{"id": "f1", "name": "$FOLDER_CIPHER"}],
+          "ciphers": [
+            {
+              "id": "c1", "organizationId": null, "folderId": "f1", "type": 1,
+              "name": "2.d8Zipz8OO5ubY4Ojn9LOQg==|t6DebFeW+bwVE+xlysS/4Q==|U1FcuPStbTOsaPTMVFeS1dIh4aTfyDeB4DBeS3GYH7E=",
+              "notes": "2.KcHQKWUeQUK3EbQ282gpbg==|QoT0fx4yRYyioJnyclVKyQGZimYp8WEUMLIPN1rKTRTirCk0rRmuhVhO1xDTL/dt|bbxTQvde1lcNkARXzQUGLJajx6ObEBxR0N+KWtu/DrI=",
+              "key": "$ITEM_KEY_CIPHER",
+              "favorite": true, "deletedDate": null,
+              "login": {
+                "username": "2.faff7WH8E17Wr/EnxHAwSQ==|pcVJU3FUwlfZ6uP8KePdQQ==|Hxl/qqRNx+m6GQ0IpJrDWM3lV2uhdiDl48aeKjOZbzA=",
+                "password": "2.zuK7ZZKPkKq9aq0OWEW8VQ==|HqaKIp9/w0EmtpNaj3aMoUfprati/7kn/O19t/64hBs=|7/n80Rr7E2T+GBXkSG045RSQ/LbUtkmu4Y5Nfob6y4s=",
+                "totp": "2.TgsYOPkgUGaZjIB7c+L7mQ==|wL4PMTt7+qia7gx95VRqhsU3JZ7O1pMpQ11AUZBAIsLlRQpTYZAKYDKgcZ70kCrxrKXSC87dgAZE6QvP14Hy5KCoVjEJEJC5qZAlQQKy15+mtdUGBtJvuiLRbCtHZ/CL|oEB3/WNe+QnM7u6nUSSAwEpbPSMtle6917x/KuhePY0=",
+                "uris": [{"uri": "2.cUKT85AREmEqzy5DXPiq6Q==|j0xvbxfjkRtEXPsWBkdmPgcK8CdL9JBImaEnA53zCGg=|0CADikTDMI/A6YETdUqBBZxQQqnq+exnG4YphUDfBpE=", "match": null}]
+              },
+              "card": null, "identity": null,
+              "fields": [
+                {"type": 0, "name": "2.Ftz3t6Kj9W5sycuele+PjQ==|EV8rsln/vBiMrElECcrVgw==|S+Ij4F77ZUUtryT64iyRNrE/F5vF6Dr8u0OJWZlqHlc=", "value": "2.J8qSjAyhQG07llMQWC3jlQ==|GRSpsfIsV1Olkhn+DXBzgA==|rtKQFiaYv7Xh5Jg3F1u0PEjVuxrzD5gcdReJTLIqbFs="},
+                {"type": 1, "name": "2.8AZdmETQPCxKmyYsxuI76w==|3GdzHa7sJ8MfG4zChckZ1Q==|/fqxP5lBsptXdUZ9OQkVHiZXTKCorIa0zi2DJ4+IoRA=", "value": "2.iGRcbfJQcqZjhZivfDYfYg==|k8fdPswbtMN6iKz7yoH3eg==|PXofLmcmERQ9hh+DhqEogYEoh6LtPNeDPGMhUrPPZIQ="},
+                {"type": 2, "name": "2.IvjlJkAXFQbUdl1tr1u3/g==|kjfVTRnHnRaucwYhdALlCA==|AB+rrOotHsqoYf/hCl31mqD6RdywA+taOwWcnmmYf9k=", "value": "2./8dtnwnFWVR7He6zuwXhZA==|zgcZBRoWc4pF7jUunb4AsQ==|kYoVCTBoTXlp/jWUoVdlbd/vNu+qNoWLWYoNp91AjPA="}
+              ]
+            },
+            {
+              "id": "c2", "organizationId": null, "folderId": null, "type": 2,
+              "name": "2.4J3q51hbXfXoOeqYl+tSgA==|aQBVRTQBqFDLiO4X3ECCSg==|97j3yCbiBkNodxif48aVOqwyneoivJQcC/GvsmsQIkA=",
+              "notes": "2.hmfYVMb0l+eLGNT+5OR8jA==|EpANgl9GEcnkZEE4NdpaFg6Cp+o5injXOCqybAo3ueRAzdUNA+nbyfLe1bHVQjnHzi0HUub5PJwTrVMIubIYdIYyOuLv2UY22dCulqgkK0fzfsBmXg3Xv7c+5RfWKnC/DsX/zKEhkBsaIstRbR86NQ==|omgHtismxzdoOUSMVLoAOdRGuJhx5Lf9sVRiSt1wH60=",
+              "key": null, "favorite": false, "deletedDate": null,
+              "login": null, "card": null, "identity": null, "fields": []
+            },
+            {
+              "id": "c3", "organizationId": "org-1", "folderId": null, "type": 1,
+              "name": "2.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==|BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBAAAAAAAAAAAAAAAAAAAA|CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCBBBBBBBBBBBBBBBBBBBB",
+              "notes": null, "key": null, "favorite": false, "deletedDate": null,
+              "login": {"username": null, "password": null, "totp": null, "uris": null},
+              "card": null, "identity": null, "fields": []
+            },
+            {
+              "id": "c4", "organizationId": null, "folderId": null, "type": 1,
+              "name": "2.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==|BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBAAAAAAAAAAAAAAAAAAAA|CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCBBBBBBBBBBBBBBBBBBBB",
+              "notes": null, "key": null, "favorite": false, "deletedDate": "2026-01-01T00:00:00.000Z",
+              "login": {"username": null, "password": null, "totp": null, "uris": null},
+              "card": null, "identity": null, "fields": []
+            },
+            {
+              "id": "c5", "organizationId": null, "folderId": null, "type": 1,
+              "name": "1.pu4BpOvI03EH0E3Z5An91w==|A3RpqwkYl1O0zs/OP22GN3kHukUVty7xNsY22peHIqI=",
+              "notes": null, "key": null, "favorite": false, "deletedDate": null,
+              "login": {"username": "1.TAu9Wk8SAgJY3+IGARLagw==|AkFRxqJZb0RlOWFYiKjbSA==", "password": "2.0KvfGWGfFsR2p2faTFrdlA==|ISTokHNfzlKGxCZPVjrRyw==|NYBJ7C5dj4TBAutwDoNvpy1QFS4edSM98DSFhIPD8tQ=", "totp": null, "uris": null},
+              "card": null, "identity": null, "fields": []
+            }
+          ]
+        }
+        """.trimIndent()
+    }
+}

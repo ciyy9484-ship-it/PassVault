@@ -62,6 +62,16 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     var showWipe by remember { mutableStateOf(false) }
     var pendingImport by remember { mutableStateOf<ByteArray?>(null) }
 
+    // Bitwarden 登录表单（会话材料保存在 Prefs，主密码只留在输入框）
+    var bwUrl by remember { mutableStateOf(Prefs.bwServer(ctx).ifBlank { "https://vault.bitwarden.com" }) }
+    var bwEmail by remember { mutableStateOf(Prefs.bwEmail(ctx)) }
+    var bwPw by remember { mutableStateOf("") }
+    var bwTotp by remember { mutableStateOf("") }
+
+    fun saveBw() {
+        Prefs.setBwAccount(ctx, bwUrl, bwEmail)
+    }
+
     // 修改主密码弹窗
     var oldPw by remember { mutableStateOf("") }
     var newPw by remember { mutableStateOf("") }
@@ -80,6 +90,51 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         out.write(App.cacheBytes() ?: byteArrayOf())
                     }
                     App.toast("已导出")
+                } catch (e: Exception) {
+                    App.toast("导出失败：" + e.message)
+                }
+            }
+        }
+    }
+    val exportKdbxLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/x-kdbx")
+    ) { uri ->
+        if (uri != null) {
+            App.scope.launch(Dispatchers.IO) {
+                try {
+                    val bytes = App.exportKdbxBytes() ?: throw Exception("请先解锁保险库")
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    App.toast("KDBX 已导出（KeePass 可直接打开）")
+                } catch (e: Exception) {
+                    App.toast("导出失败：" + e.message)
+                }
+            }
+        }
+    }
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            App.scope.launch(Dispatchers.IO) {
+                try {
+                    val text = App.exportJsonText() ?: throw Exception("没有数据")
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                    App.toast("Bitwarden JSON 已导出")
+                } catch (e: Exception) {
+                    App.toast("导出失败：" + e.message)
+                }
+            }
+        }
+    }
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            App.scope.launch(Dispatchers.IO) {
+                try {
+                    val text = App.exportCsvText() ?: throw Exception("没有数据")
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                    App.toast("CSV 已导出")
                 } catch (e: Exception) {
                     App.toast("导出失败：" + e.message)
                 }
@@ -179,7 +234,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     )
                     TextButton(
                         text = "⟳ 立即同步",
-                        enabled = !App.syncing && App.davConfigured(),
+                        enabled = !App.syncing && davUrl.isNotBlank(),
                         onClick = {
                             saveDav()
                             App.syncNow(false)
@@ -202,6 +257,56 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     if (it) App.scheduleSync()
                 },
             )
+        }
+
+        SmallTitle(text = "Bitwarden 导入")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column {
+                SuperArrow(
+                    title = "连接 Bitwarden 账户",
+                    summary = "登录官方云端或 Vaultwarden，拉取条目并入保险库",
+                    onClick = { App.screen = com.passvault.app.Screen.BW_LOGIN },
+                )
+                if (App.bwHasSession()) {
+                    SuperArrow(
+                        title = "⟳ 重新拉取",
+                        summary = "用已保存会话免主密码增量更新",
+                        enabled = !App.bwPulling,
+                        onClick = {
+                            App.bwPullAgain { err ->
+                                if (err == null) App.toast("拉取完成")
+                                else App.toast(err)
+                            }
+                        },
+                    )
+                    SuperArrow(
+                        title = "退出 Bitwarden 登录",
+                        summary = "清除本机保存的会话（不影响 Bitwarden 云端）",
+                        onClick = {
+                            App.bwLogout()
+                            App.toast("已清除 Bitwarden 会话")
+                        },
+                    )
+                }
+            }
+        }
+        Card(modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text(
+                    App.bwStatus,
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.primary,
+                )
+                Text(
+                    "按 Bitwarden 条目 id 增量合并（可重复执行）。会话经 Keystore 加密保存；主密码永不落盘。组织共享条目与回收站条目会跳过。Argon2id KDF 暂不支持。",
+                    fontSize = 11.5.sp,
+                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
 
         SmallTitle(text = "安全")
@@ -241,12 +346,39 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
             )
         }
 
-        SmallTitle(text = "备份")
+        SmallTitle(text = "备份 / 导入导出")
         Card(modifier = Modifier.fillMaxWidth()) {
             Column {
                 SuperArrow(
+                    title = "导出 KDBX（KeePass）",
+                    summary = "通用加密格式，KeePass / Monica / Strongbox 可直接打开",
+                    onClick = {
+                        val name = "passvault-" +
+                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".kdbx"
+                        exportKdbxLauncher.launch(name)
+                    }
+                )
+                SuperArrow(
+                    title = "导出 Bitwarden JSON",
+                    summary = "明文 JSON，可导入 Bitwarden / Vaultwarden",
+                    onClick = {
+                        val name = "passvault-" +
+                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".json"
+                        exportJsonLauncher.launch(name)
+                    }
+                )
+                SuperArrow(
+                    title = "导出 CSV",
+                    summary = "Bitwarden 列格式，兼容 Chrome / Edge 密码导入",
+                    onClick = {
+                        val name = "passvault-" +
+                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".csv"
+                        exportCsvLauncher.launch(name)
+                    }
+                )
+                SuperArrow(
                     title = "导出 .pvault 文件",
-                    summary = "导出加密文件，可存到任意位置或导入 Web 端",
+                    summary = "PassVault 加密备份，可导入 Web 端",
                     onClick = {
                         val name = "passvault-" +
                             SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".pvault"
@@ -254,8 +386,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     }
                 )
                 SuperArrow(
-                    title = "导入 / 恢复备份",
-                    summary = "选择 .pvault 文件，与当前数据合并",
+                    title = "导入（自动识别格式）",
+                    summary = "支持 KDBX / Bitwarden JSON / CSV / .pvault，与当前数据合并",
                     onClick = { importLauncher.launch(arrayOf("*/*")) }
                 )
                 SuperArrow(
@@ -281,7 +413,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
         SmallTitle(text = "关于")
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp)) {
-                Text("PassVault v1.1", fontSize = 14.sp)
+                Text("PassVault v1.2", fontSize = 14.sp)
                 Text(
                     "AES-256-GCM + PBKDF2(310000) · 支持 TOTP 两步验证 · 与 Web 端共用同一加密格式与 WebDAV 文件\n规范详见 docs/vault-format.md",
                     fontSize = 12.sp,
@@ -333,8 +465,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
         onDismissRequest = { pendingImport = null },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("输入该备份文件的主密码，数据将与本机合并。")
-            TextField(importPw, { importPw = it }, label = "主密码", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            Text("自动识别 KDBX / Bitwarden JSON / CSV / .pvault。KDBX 与 .pvault 需要主密码，JSON / CSV 明文格式无需密码。")
+            TextField(importPw, { importPw = it }, label = "主密码（明文格式可留空）", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { pendingImport = null }, modifier = Modifier.weight(1f)) { Text("取消") }
                 Button(

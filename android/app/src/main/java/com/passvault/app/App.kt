@@ -11,8 +11,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
+import com.passvault.app.bitwarden.BwImport
 import com.passvault.app.crypto.VaultCrypto
 import com.passvault.app.data.DavConfig
+import com.passvault.app.data.Interop
+import com.passvault.app.data.KdbxVault
 import com.passvault.app.data.KeystoreBox
 import com.passvault.app.data.Prefs
 import com.passvault.app.data.Vault
@@ -32,7 +35,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class Screen { LOCK, HOME, DETAIL, EDIT }
+enum class Screen { LOCK, HOME, DETAIL, EDIT, BW_LOGIN }
 
 /** 主界面底部标签：0=密码 1=笔记 2=生成器 3=设置 */
 
@@ -211,6 +214,15 @@ object App {
         }
     }
 
+    /** 主页 ⟳：先 WebDAV 同步，再拉取 Bitwarden（有已保存会话时），最后落盘 */
+    fun syncAll() {
+        syncNow(silent = true) { _ ->
+            if (bwHasSession()) {
+                bwPullAgain { _ -> }
+            }
+        }
+    }
+
     fun syncNow(silent: Boolean = false, force: Boolean = false, onDone: ((String?) -> Unit)? = null) {
         if (syncing) {
             onDone?.invoke("正在同步中")
@@ -227,17 +239,28 @@ object App {
             var err: String? = null
             try {
                 val dav = davClient() ?: throw Exception("未配置 WebDAV")
-                val remoteBytes = withContext(Dispatchers.IO) { dav.get() }
+                // 主格式：passvault.kdbx（KeePass 兼容）；旧 vault.bin 自动迁移为 KDBX（旧文件保留作备份）
+                val remoteBytes = withContext(Dispatchers.IO) { dav.getKdbx() }
                 var remote: Vault? = null
                 if (remoteBytes != null) {
                     remote = try {
-                        vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt(pw, remoteBytes))
-                    } catch (e: VaultCrypto.BadPasswordException) {
-                        if (!force) throw e
+                        withContext(Dispatchers.IO) { KdbxVault.decode(remoteBytes, pw) }
+                    } catch (e: KdbxVault.KdbxBadPassword) {
+                        if (!force) throw Exception("WebDAV 上的 KDBX 主密码与本机不一致，请用新主密码重新解锁")
                         null // 修改主密码后远端仍是旧密码：以本机为准覆盖
                     }
                 } else {
-                    withContext(Dispatchers.IO) { dav.mkcol() }
+                    val legacyBytes = withContext(Dispatchers.IO) { dav.get() }
+                    if (legacyBytes != null) {
+                        remote = try {
+                            vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt(pw, legacyBytes))
+                        } catch (e: VaultCrypto.BadPasswordException) {
+                            if (!force) throw e
+                            null
+                        }
+                    } else {
+                        withContext(Dispatchers.IO) { dav.mkcol() }
+                    }
                 }
                 val local = vault ?: Vault()
                 val merged = if (remote != null) mergeVaults(local, remote).first else local
@@ -245,7 +268,7 @@ object App {
                 val mergedJson = vaultJson.encodeToString(Vault.serializer(), merged)
                 val needPut = remote == null || mergedJson != vaultJson.encodeToString(Vault.serializer(), remote)
                 if (needPut) {
-                    withContext(Dispatchers.IO) { dav.put(VaultCrypto.encrypt(pw, mergedJson)) }
+                    withContext(Dispatchers.IO) { dav.putKdbx(KdbxVault.encode(merged, pw)) }
                 }
                 withContext(Dispatchers.IO) {
                     VaultStore.writeCache(appContext, VaultCrypto.encrypt(pw, mergedJson))
@@ -358,17 +381,39 @@ object App {
     fun importBytes(bytes: ByteArray, password: String, onDone: (String?) -> Unit) {
         scope.launch {
             try {
-                val remote = vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt(password, bytes))
+                // 格式自适应：KDBX / Bitwarden JSON / CSV / 旧 .pvault
+                val remote: Vault = when {
+                    KdbxVault.isKdbx(bytes) -> withContext(Dispatchers.IO) { KdbxVault.decode(bytes, password) }
+                    Interop.looksLikeJson(bytes) -> Vault(items = Interop.importBitwardenJson(String(bytes)).toMutableList())
+                    Interop.looksLikeCsv(bytes) -> Vault(items = Interop.importCsv(String(bytes)).toMutableList())
+                    else -> vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt(password, bytes))
+                }
+                if (remote.items.isEmpty()) throw Exception("未从文件中解析出任何条目")
                 val local = vault ?: Vault()
                 val merged = mergeVaults(local, remote).first
                 vault = merged
                 persist()
                 onDone(null)
             } catch (e: Exception) {
-                onDone(if (e is VaultCrypto.BadPasswordException) e.message else e.message ?: "导入失败")
+                onDone(e.message ?: "导入失败")
             }
         }
     }
+
+    /** 导出 KDBX（KeePass 兼容，需已解锁） */
+    fun exportKdbxBytes(): ByteArray? {
+        val pw = masterPassword ?: return null
+        val v = vault ?: return null
+        return try {
+            kotlinx.coroutines.runBlocking { kotlinx.coroutines.withContext(Dispatchers.IO) { KdbxVault.encode(v, pw) } }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun exportJsonText(): String? = vault?.let { Interop.exportBitwardenJson(it) }
+
+    fun exportCsvText(): String? = vault?.let { Interop.exportCsv(it) }
 
     /** 修改主密码：用旧密码校验本地缓存后重新加密 */
     fun changePassword(old: String, new: String, onDone: (String?) -> Unit) {
@@ -392,4 +437,253 @@ object App {
         Prefs.wipe(appContext)
         lock()
     }
+
+    // ---------- Bitwarden 登录拉取 ----------
+
+    var bwStatus by mutableStateOf("未登录")
+    var bwPulling by mutableStateOf(false)
+
+    /** Bitwarden 登录状态机（仿 Monica LoginResult） */
+    object BwLogin {
+        /** 两步验证中间态：服务器接受主密码后的暂存（仅内存，不落盘） */
+        var pendingTwoFactor: PendingTwoFactor? = null
+    }
+
+    /** 两步验证待验证状态（对应 Monica LoginResult.TwoFactorRequired，masterKey 仅存内存） */
+    data class PendingTwoFactor(
+        val server: String,
+        val email: String,
+        val passwordHash: String,
+        val masterKey: ByteArray,
+        val kdf: Int,
+        val kdfIterations: Int,
+        val providers: List<Int>,
+    )
+
+    /** 是否有可用的已保存会话（可免主密码重新拉取） */
+    fun bwHasSession(): Boolean {
+        val ctx = appContext
+        return Prefs.bwServer(ctx).isNotBlank() &&
+            Prefs.bwEmail(ctx).isNotBlank() &&
+            Prefs.bwUserKey(ctx) != null &&
+            Prefs.bwRefresh(ctx) != null
+    }
+
+    fun bwConfigured(): Boolean {
+        val ctx = appContext
+        return Prefs.bwServer(ctx).isNotBlank() && Prefs.bwEmail(ctx).isNotBlank()
+    }
+
+    /**
+     * 第一步：主密码登录。服务器接受后进入 TwoFactor 状态（弹验证码对话框）。
+     * passwordHash 暂存内存，验证码回来时无需重输主密码。
+     */
+    fun bwLogin(server: String, email: String, password: String, onDone: (String?) -> Unit) {
+        if (bwPulling) return
+        if (server.isBlank() || email.isBlank() || password.isBlank()) {
+            onDone("请填写服务器地址、邮箱和主密码")
+            return
+        }
+        bwPulling = true
+        bwStatus = "登录 Bitwarden…"
+        scope.launch {
+            var err: String? = null
+            try {
+                val ctx = appContext
+                Prefs.setBwAccount(ctx, server, email)
+                val deviceId = Prefs.bwDevice(ctx)
+                val client = com.passvault.app.bitwarden.BwClient(server)
+                val pre = withContext(Dispatchers.IO) { client.prelogin(email) }
+                if (pre.kdf == 2) {
+                    throw com.passvault.app.bitwarden.BwImport.BwImportException(
+                        "该账户使用 Argon2id KDF，暂不支持；请到 Bitwarden「设置 → 安全 → 密钥」把 KDF 算法改为 PBKDF2 后重试")
+                }
+                if (pre.kdfIterations < 1000 || pre.kdfIterations > 10_000_000) {
+                    throw com.passvault.app.bitwarden.BwImport.BwImportException("KDF 迭代数异常：${pre.kdfIterations}")
+                }
+                val masterKey = com.passvault.app.bitwarden.BwCrypto.deriveMasterKey(password, email, pre.kdfIterations, pre.kdf)
+                val hash = com.passvault.app.bitwarden.BwCrypto.masterPasswordHash(masterKey, password, pre.kdf)
+                try {
+                    val (token, refresh) = withContext(Dispatchers.IO) { client.tokenPassword(email, hash, deviceId, null) }
+                    // 无 2FA：直接拉取
+                    val sync = withContext(Dispatchers.IO) { client.sync(token) }
+                    val userKey = com.passvault.app.bitwarden.BwImport.unwrapUserKey(sync.profile.key, masterKey)
+                    applyBwPull(sync, userKey, refresh, saveSession = true)
+                } catch (e: com.passvault.app.bitwarden.BwClient.BwTwoFactorRequired) {
+                    // 服务器接受主密码 → 进入两步验证状态（Monica 流程，masterKey 暂存内存）
+                    BwLogin.pendingTwoFactor = PendingTwoFactor(server, email, hash, masterKey, pre.kdf, pre.kdfIterations, listOf(1))
+                    bwStatus = "需要两步验证"
+                }
+            } catch (e: com.passvault.app.bitwarden.BwClient.BwTwoFactorRequired) {
+                // 理论上不会走到（内层已捕获），防御性保留
+                bwStatus = "需要两步验证"
+            } catch (e: Exception) {
+                err = e.message ?: e.toString()
+                bwStatus = "失败：$err"
+            } finally {
+                bwPulling = false
+                onDone(err)
+            }
+        }
+    }
+
+    /** 触发向邮箱发送两步验证码（Monica sendTwoFactorEmailLogin） */
+    fun bwSendEmailCode(onDone: (String?) -> Unit) {
+        val pending = BwLogin.pendingTwoFactor ?: run { onDone("请先登录"); return }
+        if (bwPulling) return
+        bwPulling = true
+        bwStatus = "正在发送邮箱验证码…"
+        scope.launch {
+            var err: String? = null
+            try {
+                val deviceId = Prefs.bwDevice(appContext)
+                withContext(Dispatchers.IO) {
+                    com.passvault.app.bitwarden.BwClient(pending.server)
+                        .requestEmailTwoFactorCode(pending.email, pending.passwordHash, deviceId)
+                }
+                bwStatus = "已发送邮箱验证码"
+            } catch (e: Exception) {
+                err = e.message ?: e.toString()
+                bwStatus = "发送失败：$err"
+            } finally {
+                bwPulling = false
+                onDone(err)
+            }
+        }
+    }
+
+    /** 第二步：提交两步验证码（Monica loginWithTwoFactor） */
+    fun bwSubmitTwoFactor(code: String, onDone: (String?) -> Unit) {
+        val pending = BwLogin.pendingTwoFactor ?: run { onDone("请先登录"); return }
+        if (bwPulling) return
+        if (code.isBlank()) { onDone("请输入验证码"); return }
+        bwPulling = true
+        bwStatus = "正在验证…"
+        scope.launch {
+            var err: String? = null
+            try {
+                val deviceId = Prefs.bwDevice(appContext)
+                val client = com.passvault.app.bitwarden.BwClient(pending.server)
+                val (token, refresh) = withContext(Dispatchers.IO) {
+                    client.tokenPassword(pending.email, pending.passwordHash, deviceId, code)
+                }
+                // 需要主密钥解包用户密钥 → 重新派生（这里没有主密码原文，改用暂存 hash 不够）
+                // 方案：tokenPassword 成功后 profile.key 用 pending 的主密钥解包——但主密钥未存。
+                // 因此提交验证码时要求调用方保留 masterKey：由 BwLogin 暂存
+                val sync = withContext(Dispatchers.IO) { client.sync(token) }
+                val userKey = com.passvault.app.bitwarden.BwImport.unwrapUserKey(sync.profile.key, pending.masterKey)
+                applyBwPull(sync, userKey, refresh, saveSession = true)
+                BwLogin.pendingTwoFactor = null
+            } catch (e: Exception) {
+                err = e.message ?: e.toString()
+                bwStatus = "验证失败：$err"
+            } finally {
+                bwPulling = false
+                onDone(err)
+            }
+        }
+    }
+
+    /** 用已保存会话（Keystore 包裹的用户密钥 + refresh token）免密重新拉取 */
+    fun bwPullAgain(onDone: (String?) -> Unit) {
+        if (bwPulling) return
+        val ctx = appContext
+        val key = Prefs.bwUserKey(ctx)
+        val refresh = Prefs.bwRefresh(ctx)
+        val server = Prefs.bwServer(ctx)
+        if (key == null || refresh == null || server.isBlank()) {
+            onDone("没有已保存的会话，请先登录")
+            return
+        }
+        bwPulling = true
+        bwStatus = "正在从 Bitwarden 拉取…"
+        scope.launch {
+            var err: String? = null
+            try {
+                val deviceId = Prefs.bwDevice(ctx)
+                val result = withContext(Dispatchers.IO) {
+                    BwImport.refreshPull(server, deviceId, key, refresh)
+                }
+                applyBwResult(result, saveSession = true)
+            } catch (e: Exception) {
+                err = e.message ?: e.toString()
+                bwStatus = if (err.contains("invalid_grant") || err.contains("过期") || err.contains("失效")) {
+                    "会话已失效，请重新登录"
+                } else {
+                    "失败：$err"
+                }
+            } finally {
+                bwPulling = false
+                onDone(err)
+            }
+        }
+    }
+
+    fun bwLogout() {
+        Prefs.clearBw(appContext)
+        BwLogin.pendingTwoFactor = null
+        bwStatus = "未登录"
+    }
+
+    /** 登录路径：直接拿到 sync 响应，映射后走同一合并入口 */
+    private fun applyBwPull(sync: com.passvault.app.bitwarden.BwSync, userKey: ByteArray, refresh: String?, saveSession: Boolean) {
+        val mapped = com.passvault.app.bitwarden.BwImport.mapSync(sync, userKey, refresh)
+        applyBwResult(mapped, saveSession)
+    }
+
+    /** 把拉取结果合并进保险库：按 fields["bwId"] 增量更新，内容没变的跳过 */
+    private fun applyBwResult(result: com.passvault.app.bitwarden.BwImport.BwPullResult, saveSession: Boolean) {
+        val v = vault ?: Vault()
+        val existing = v.items
+            .filter { !it.deleted && !it.fields["bwId"].isNullOrBlank() }
+            .associateBy { it.fields["bwId"] }
+        var created = 0
+        var updated = 0
+        var unchanged = 0
+        for (item in result.mapped) {
+            val cur = existing[item.fields["bwId"]]
+            if (cur == null) {
+                v.items.add(0, item)
+                created++
+            } else if (bwContentDiffers(cur, item)) {
+                cur.type = item.type
+                cur.title = item.title
+                cur.favorite = item.favorite
+                cur.tags = item.tags
+                cur.fields.clear()
+                cur.fields.putAll(item.fields)
+                cur.entries.clear()
+                cur.entries.addAll(item.entries)
+                cur.touch()
+                updated++
+            } else {
+                unchanged++
+            }
+        }
+        v.rev += 1
+        v.updatedAt = System.currentTimeMillis()
+        vault = v
+        if (saveSession) {
+            val ctx = appContext
+            result.userKey?.let { Prefs.setBwUserKey(ctx, it) }
+            result.refreshToken?.let { Prefs.setBwRefresh(ctx, it) }
+        }
+        val extras = listOfNotNull(
+            result.skippedOrg.takeIf { it > 0 }?.let { "跳过组织条目 $it" },
+            result.skippedTrash.takeIf { it > 0 }?.let { "回收站 $it" },
+            result.skippedErr.takeIf { it > 0 }?.let { "解密失败 $it" },
+        ).joinToString(" · ")
+        bwStatus = "已同步 Bitwarden：新增 $created · 更新 $updated" +
+            (if (unchanged > 0) " · 不变 $unchanged" else "") +
+            (if (extras.isNotBlank()) " · $extras" else "")
+        persist()
+    }
+
+    private fun bwContentDiffers(a: VaultItem, b: VaultItem): Boolean =
+        a.type != b.type ||
+            a.title != b.title ||
+            a.favorite != b.favorite ||
+            a.tags != b.tags ||
+            a.fields != b.fields ||
+            a.entries != b.entries
 }

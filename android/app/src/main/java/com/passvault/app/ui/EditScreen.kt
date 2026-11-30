@@ -1,15 +1,15 @@
 package com.passvault.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,9 +25,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
@@ -40,17 +44,16 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.extra.SuperDialog
-import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private enum class Kind { TEXT, MULTILINE, DATE, PASSWORD }
@@ -95,9 +98,6 @@ private val typeFields: Map<String, List<FieldDef>> = mapOf(
         FieldDef("expiresAt", "到期日期（YYYY-MM-DD）", Kind.DATE),
         FieldDef("notes", "备注", Kind.MULTILINE),
     ),
-    "note" to listOf(
-        FieldDef("content", "内容", Kind.MULTILINE),
-    ),
 )
 
 @Composable
@@ -115,8 +115,13 @@ fun EditScreen() {
     var tags by remember { mutableStateOf(item.tags.joinToString(", ")) }
     var fav by remember { mutableStateOf(item.favorite) }
 
+    // 笔记正文（编辑/预览）与底部 Markdown 工具栏
+    var mode by remember { mutableIntStateOf(0) } // 0=编辑 1=预览
+    var content by remember { mutableStateOf(TextFieldValue(item.fields["content"] ?: "")) }
+
     var showGen by remember { mutableStateOf(false) }
     var genTarget by remember { mutableStateOf<String?>(null) }
+    var showTypeDialog by remember { mutableStateOf(false) }
 
     fun goBack() {
         App.screen = if (!isNew && App.detailId != null) Screen.DETAIL else Screen.HOME
@@ -130,6 +135,9 @@ fun EditScreen() {
         item.type = type
         item.title = title
         item.fields.clear()
+        if (type == "note") {
+            fields["content"] = content.text
+        }
         item.fields.putAll(fields)
         if (type == "custom") {
             item.entries.clear()
@@ -142,19 +150,93 @@ fun EditScreen() {
         App.toast(if (isNew) "已添加" else "已保存")
     }
 
+    /** 在光标处插入 Markdown 片段（有选区时包裹选区） */
+    fun insert(before: String, after: String) {
+        val start = minOf(content.selection.start, content.selection.end)
+        val end = maxOf(content.selection.start, content.selection.end)
+        val text = content.text
+        val newText = StringBuilder(text)
+            .insert(start, before)
+            .insert(end + before.length, after)
+            .toString()
+        content = TextFieldValue(
+            text = newText,
+            selection = TextRange(start + before.length, end + before.length),
+        )
+        mode = 0
+    }
+
+    // 笔记插图：选图 → 存本地 → 光标处插入 monica-image:// 引用（KDBX 同步时作为附件带走）
+    val imagePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            val imageId = com.passvault.app.data.NoteImages.save(App.appContext, uri)
+            if (imageId == null) {
+                App.toast("图片读取失败")
+            } else {
+                insert("\n![](${com.passvault.app.data.KdbxVault.IMAGE_REF_PREFIX}$imageId)\n", "")
+            }
+        }
+    }
+
     BackHandler(enabled = true) { goBack() }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = if (isNew) "新增条目" else "编辑条目",
+                title = (if (isNew) "新建" else "编辑") + TypeDefs.of(type).label,
                 navigationIcon = {
                     IconButton(onClick = { goBack() }) { Text("←", fontSize = 20.sp) }
                 },
                 actions = {
-                    TextButton(text = "保存", onClick = { save() })
+                    IconButton(onClick = { fav = !fav }) {
+                        Text(
+                            if (fav) "♥" else "♡",
+                            fontSize = 20.sp,
+                            color = if (fav) Color(0xFFF5A623) else MiuixTheme.colorScheme.onSurfaceVariantActions,
+                        )
+                    }
                 },
             )
+        },
+        bottomBar = {
+            if (type == "note" && mode == 0) {
+                Surface(color = MiuixTheme.colorScheme.surface) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .imePadding()
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        TextButton(text = "≡ 列表", onClick = { insert("- ", "") })
+                        TextButton(text = "☑ 任务", onClick = { insert("- [ ] ", "") })
+                        TextButton(text = "B", onClick = { insert("**", "**") })
+                        TextButton(text = "I", onClick = { insert("*", "*") })
+                        TextButton(text = "S̶", onClick = { insert("~~", "~~") })
+                        TextButton(text = "` 代码", onClick = { insert("`", "`") })
+                        TextButton(text = "― 分隔", onClick = { insert("---\n", "") })
+                        TextButton(text = "🔗 链接", onClick = { insert("[文字](", "https://)") })
+                        TextButton(
+                            text = "📷 图片",
+                            onClick = {
+                                imagePicker.launch(
+                                    androidx.activity.result.PickVisualMediaRequest(
+                                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                    ),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { save() }) {
+                Text("✓", color = MiuixTheme.colorScheme.onPrimary, fontSize = 20.sp)
+            }
         },
     ) { padding ->
         Column(
@@ -164,37 +246,38 @@ fun EditScreen() {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            if (isNew) {
-                SmallTitle(text = "选择类型")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(TypeDefs.all) { m ->
-                        val on = type == m.type
-                        Surface(
-                            onClick = {
-                                type = m.type
-                                fields.clear()
-                                entries.clear()
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (on) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surface,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Text(m.emoji, fontSize = 15.sp)
-                                Text(
-                                    m.label,
-                                    fontSize = 13.sp,
-                                    color = if (on) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(start = 6.dp)
-                                )
-                            }
-                        }
+            // 类型选择胶囊（参照截图2顶部的数据库选择卡）
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = if (isNew) { { showTypeDialog = true } } else null,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    TypeBadge(TypeDefs.of(type), size = 36.dp, fontSize = 15)
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        Text(
+                            TypeDefs.of(type).label,
+                            fontSize = 15.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            "PassVault · " + if (isNew) "点击切换类型" else "类型",
+                            fontSize = 11.5.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(top = 1.dp),
+                        )
+                    }
+                    if (isNew) {
+                        Text("⇕", fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     }
                 }
-            } else {
-                SmallTitle(text = "类型：${TypeDefs.of(item.type).label}")
             }
 
             TextField(
@@ -202,14 +285,101 @@ fun EditScreen() {
                 onValueChange = { title = it },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                label = "名称（必填）",
+                    .padding(top = 10.dp),
+                label = "标题（必填）",
                 useLabelAsPlaceholder = true,
                 singleLine = true,
             )
 
+            if (type == "note") {
+                // 编辑 / 预览 切换
+                Row(
+                    modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf("编辑" to 0, "预览" to 1).forEach { (label, m) ->
+                        val on = mode == m
+                        Surface(
+                            onClick = { mode = m },
+                            shape = RoundedCornerShape(50),
+                            color = if (on) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surface,
+                        ) {
+                            Text(
+                                label,
+                                fontSize = 13.sp,
+                                color = if (on) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
+                if (mode == 0) {
+                    TextField(
+                        value = content,
+                        onValueChange = { content = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        label = "记点什么…（支持 Markdown）",
+                        useLabelAsPlaceholder = true,
+                        singleLine = false,
+                    )
+                } else {
+                    Card(modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                    ) {
+                        if (content.text.isBlank()) {
+                            Text(
+                                "暂无内容",
+                                fontSize = 13.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(14.dp),
+                            )
+                        } else {
+                            MdRich(
+                                content.text,
+                                modifier = Modifier.padding(14.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                typeFields[type]?.forEach { def ->
+                    val isPw = def.kind == Kind.PASSWORD
+                    Text(def.label, fontSize = 13.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, modifier = Modifier.padding(top = 10.dp))
+                    TextField(
+                        value = fields[def.key] ?: "",
+                        onValueChange = { fields[def.key] = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        singleLine = def.kind != Kind.MULTILINE,
+                        visualTransformation = if (isPw) PasswordVisualTransformation() else VisualTransformation.None,
+                        keyboardOptions = if (def.kind == Kind.DATE) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+                        trailingIcon = if (isPw) {
+                            {
+                                Row {
+                                    IconButton(onClick = { fields[def.key] = fields[def.key].orEmpty().ifBlank { PwGen.gen(16, PwGen.Opt()) } }) {
+                                        Text("🎲", fontSize = 15.sp)
+                                    }
+                                    IconButton(onClick = { showGen = true; genTarget = def.key }) {
+                                        Text("⚙", fontSize = 15.sp)
+                                    }
+                                }
+                            }
+                        } else null,
+                    )
+                }
+            }
+
             if (type == "custom") {
-                SmallTitle(text = "键值对（勾选「密」的值在详情页默认隐藏）")
+                Text(
+                    "自定义字段（勾选「密」的值在详情页默认隐藏）",
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    modifier = Modifier.padding(top = 14.dp),
+                )
                 entries.forEachIndexed { i, _ ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
                         Column(Modifier.weight(1f)) {
@@ -228,7 +398,7 @@ fun EditScreen() {
                                 label = "值",
                                 useLabelAsPlaceholder = true,
                                 singleLine = true,
-                                visualTransformation = if (entries[i].secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                                visualTransformation = if (entries[i].secret) PasswordVisualTransformation() else VisualTransformation.None,
                             )
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(start = 6.dp)) {
@@ -242,37 +412,10 @@ fun EditScreen() {
                     }
                 }
                 TextButton(
-                    text = "＋ 添加键值对",
+                    text = "＋ 添加自定义字段",
                     onClick = { entries.add(FieldEntry()) },
                     modifier = Modifier.padding(vertical = 4.dp),
                 )
-            } else {
-                typeFields[type]?.forEach { def ->
-                    val isPw = def.kind == Kind.PASSWORD
-                    Text(def.label, fontSize = 13.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, modifier = Modifier.padding(top = 10.dp))
-                    TextField(
-                        value = fields[def.key] ?: "",
-                        onValueChange = { fields[def.key] = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        singleLine = def.kind != Kind.MULTILINE,
-                        visualTransformation = if (isPw) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-                        keyboardOptions = if (def.kind == Kind.DATE) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
-                        trailingIcon = if (isPw) {
-                            {
-                                Row {
-                                    IconButton(onClick = { fields[def.key] = fields[def.key].orEmpty().ifBlank { PwGen.gen(16, PwGen.Opt()) } }) {
-                                        Text("🎲", fontSize = 15.sp)
-                                    }
-                                    IconButton(onClick = { showGen = true; genTarget = def.key }) {
-                                        Text("⚙", fontSize = 15.sp)
-                                    }
-                                }
-                            }
-                        } else null,
-                    )
-                }
             }
 
             Text("标签（逗号分隔）", fontSize = 13.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, modifier = Modifier.padding(top = 12.dp))
@@ -281,22 +424,47 @@ fun EditScreen() {
                 onValueChange = { tags = it },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
-                label = "工作, 生产环境",
+                    .padding(top = 4.dp, bottom = 10.dp),
+                label = "标签1, 标签2",
                 useLabelAsPlaceholder = true,
                 singleLine = true,
             )
+        }
+    }
 
-            Card(modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 14.dp)
-            ) {
-                SuperSwitch(
-                    title = "收藏",
-                    summary = "收藏的条目排在最前",
-                    checked = fav,
-                    onCheckedChange = { fav = it },
-                )
+    // 类型切换
+    SuperDialog(show = showTypeDialog, title = "选择类型", onDismissRequest = { showTypeDialog = false }) {
+        Column {
+            TypeDefs.all.forEach { m ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (m.type != type) {
+                                type = m.type
+                                fields.clear()
+                                entries.clear()
+                                content = TextFieldValue("")
+                                mode = 0
+                            }
+                            showTypeDialog = false
+                        }
+                        .padding(vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(m.emoji, fontSize = 16.sp)
+                    Text(
+                        m.label,
+                        fontSize = 15.sp,
+                        color = if (type == m.type) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 10.dp),
+                    )
+                    if (type == m.type) {
+                        Text(" ✓", color = MiuixTheme.colorScheme.primary, fontSize = 14.sp)
+                    }
+                }
             }
         }
     }

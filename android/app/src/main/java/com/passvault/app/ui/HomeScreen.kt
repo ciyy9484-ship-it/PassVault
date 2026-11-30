@@ -3,6 +3,7 @@ package com.passvault.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,6 +53,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.extra.SuperDialog
+import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import kotlin.math.roundToInt
@@ -72,14 +78,17 @@ fun MainScreen() {
             TopAppBar(
                 title = when (tab) {
                     0 -> "PassVault"
-                    1 -> "笔记"
+                    // 笔记页自带大标题，顶栏留空避免重复
+                    1 -> ""
                     2 -> "生成器"
                     else -> "设置"
                 },
                 actions = {
-                    if (tab == 0 || tab == 1) {
+                    if (tab == 0) {
                         TextButton(text = "＋ 新增", onClick = { openDefaultForTab() })
-                        TextButton(text = "⟳", enabled = !App.syncing, onClick = { App.syncNow(false) })
+                    }
+                    if (tab == 0 || tab == 1) {
+                        TextButton(text = "⟳", enabled = !App.syncing && !App.bwPulling, onClick = { App.syncAll() })
                     }
                 },
             )
@@ -162,6 +171,10 @@ private fun SyncLine() {
 @Composable
 private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValues) {
     var search by remember { mutableStateOf("") }
+    var only2fa by remember { mutableStateOf(false) }
+    val v = App.vault
+    val total = v?.items?.count { !it.deleted && it.type == "password" } ?: 0
+    val totpCount = v?.items?.count { !it.deleted && it.type == "password" && !it.fields["totpSecret"].isNullOrBlank() } ?: 0
     Column(Modifier.padding(padding).fillMaxSize()) {
         TextField(
             value = search,
@@ -171,64 +184,289 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
             useLabelAsPlaceholder = true,
             singleLine = true,
         )
+        // 分类：全部 / 2FA（动态验证码一键全览）
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip2(label = "全部 · $total", selected = !only2fa, onClick = { only2fa = false })
+            FilterChip2(label = "🔐 2FA · $totpCount", selected = only2fa, onClick = { only2fa = true })
+        }
         SyncLine()
         ItemList(
             modifier = Modifier.weight(1f),
             types = listOf("password"),
             search = search,
-            emptyText = "还没有密码条目，点右上角 ＋ 新增",
+            only2fa = only2fa,
+            emptyText = if (only2fa) "还没有绑定两步验证的条目，编辑条目时可填入 2FA 密钥" else "还没有密码条目，点右上角 ＋ 新增",
+        )
+    }
+}
+
+@Composable
+private fun FilterChip2(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surface,
+        modifier = Modifier.clickable { onClick() },
+    ) {
+        Text(
+            label,
+            fontSize = 12.5.sp,
+            color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
         )
     }
 }
 
 @Composable
 private fun NotesTab(padding: androidx.compose.foundation.layout.PaddingValues) {
+    var searchOn by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("all") }
+    var onlyFav by remember { mutableStateOf(false) }
+    var sort by remember { mutableStateOf(0) } // 0=最近更新 1=创建时间 2=标题
+    var showFilterDialog by remember { mutableStateOf(false) }
+    var showMoreDialog by remember { mutableStateOf(false) }
     val v = App.vault
+
+    val titleText = when {
+        onlyFav -> "收藏"
+        filter != "all" -> CAT_LABEL[filter] ?: "全部"
+        else -> "全部"
+    }
+
     Column(Modifier.padding(padding).fillMaxSize()) {
-        TextField(
-            value = search,
-            onValueChange = { search = it },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-            label = "🔍 搜索 主机 / 域名 / 服务商 / 备注",
-            useLabelAsPlaceholder = true,
-            singleLine = true,
-        )
-        SyncLine()
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val cats = listOf("all") + NOTES_TYPES
-            items(cats) { cat ->
-                val on = filter == cat
-                val count = v?.items?.count { !it.deleted && (cat == "all" || it.type == cat) } ?: 0
-                Surface(
-                    onClick = { filter = cat },
-                    shape = RoundedCornerShape(50),
-                    color = if (on) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surface,
-                ) {
-                    Text(
-                        "${CAT_LABEL[cat]} $count",
-                        fontSize = 13.sp,
-                        color = if (on) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    )
+            Text(
+                titleText,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            Surface(shape = RoundedCornerShape(50), color = MiuixTheme.colorScheme.surface) {
+                Row(Modifier.padding(horizontal = 4.dp)) {
+                    IconButton(onClick = { showFilterDialog = true }) { Text("📁", fontSize = 16.sp) }
+                    IconButton(onClick = { searchOn = !searchOn; if (!searchOn) search = "" }) { Text("🔍", fontSize = 15.sp) }
+                    IconButton(onClick = { showMoreDialog = true }) {
+                        Text("⋮", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
-        ItemList(
+        if (searchOn) {
+            TextField(
+                value = search,
+                onValueChange = { search = it },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                label = "🔍 搜索 主机 / 域名 / 服务商 / 备注",
+                useLabelAsPlaceholder = true,
+                singleLine = true,
+            )
+        }
+        SyncLine()
+        NoteGrid(
             modifier = Modifier.weight(1f),
-            types = if (filter == "all") NOTES_TYPES else listOf(filter),
+            filter = filter,
             search = search,
-            emptyText = "这里记录 VPS / 面板 / 域名 / 证书等基础设施信息\n点右上角 ＋ 新增",
+            onlyFav = onlyFav,
+            sort = sort,
         )
+    }
+
+    // 分类筛选
+    SuperDialog(show = showFilterDialog, title = "筛选分类", onDismissRequest = { showFilterDialog = false }) {
+        Column {
+            val cats = listOf("all") + NOTES_TYPES
+            cats.forEach { cat ->
+                val on = filter == cat && !onlyFav
+                val count = v?.items?.count { !it.deleted && (cat == "all" || it.type == cat) } ?: 0
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            filter = cat
+                            onlyFav = false
+                            showFilterDialog = false
+                        }
+                        .padding(vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (cat == "all") "全部" else "${TypeDefs.of(cat).emoji} ${CAT_LABEL[cat]}",
+                        fontSize = 15.sp,
+                        color = if (on) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "$count",
+                        fontSize = 13.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    if (on) Text(" ✓", color = MiuixTheme.colorScheme.primary, fontSize = 14.sp)
+                }
+            }
+        }
+    }
+
+    // 更多（只看收藏 / 排序）
+    SuperDialog(show = showMoreDialog, title = "显示选项", onDismissRequest = { showMoreDialog = false }) {
+        Column {
+            SuperSwitch(
+                title = "只看收藏",
+                summary = "仅显示带 ★ 的条目",
+                checked = onlyFav,
+                onCheckedChange = { onlyFav = it },
+            )
+            Text(
+                "排序方式",
+                fontSize = 12.5.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+            )
+            listOf("最近更新", "创建时间", "按标题").forEachIndexed { i, label ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { sort = i; showMoreDialog = false }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        label,
+                        fontSize = 15.sp,
+                        color = if (sort == i) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (sort == i) Text(" ✓", color = MiuixTheme.colorScheme.primary, fontSize = 14.sp)
+                }
+            }
+        }
+    }
+}
+
+/** 笔记页：双列瀑布流卡片 */
+@Composable
+private fun NoteGrid(
+    modifier: Modifier,
+    filter: String,
+    search: String,
+    onlyFav: Boolean,
+    sort: Int,
+) {
+    val q = search.trim().lowercase()
+    val types = if (filter == "all") NOTES_TYPES else listOf(filter)
+    val list = (App.vault?.items ?: emptyList())
+        .filter { !it.deleted && types.contains(it.type) }
+        .filter { !onlyFav || it.favorite }
+        .filter {
+            q.isBlank() || listOf(
+                it.title,
+                itemSummary(it),
+                it.tags.joinToString(" "),
+                it.fields.values.joinToString(" "),
+            ).joinToString(" ").lowercase().contains(q)
+        }
+        .sortedWith(
+            when (sort) {
+                1 -> compareByDescending<VaultItem> { it.createdAt }
+                2 -> compareBy<VaultItem> { it.title }
+                else -> compareByDescending<VaultItem> { it.favorite }.thenByDescending { it.updatedAt }
+            }
+        )
+    if (list.isEmpty()) {
+        Column(modifier.fillMaxWidth()) {
+            EmptyView("这里记录 VPS / 面板 / 域名 / 证书等基础设施信息\n点右下角 ＋ 新增")
+        }
+        return
+    }
+    LazyVerticalStaggeredGrid(
+        columns = StaggeredGridCells.Fixed(2),
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalItemSpacing = 10.dp,
+    ) {
+        items(list, key = { it.id }) { item ->
+            NoteCard(item)
+        }
+    }
+}
+
+/** 参照截图的笔记卡片：图标 + 标题 + 字段预览 + 日期/收藏角标 */
+@Composable
+private fun NoteCard(item: VaultItem) {
+    val meta = TypeDefs.of(item.type)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = {
+            App.detailId = item.id
+            App.screen = com.passvault.app.Screen.DETAIL
+        },
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TypeBadge(meta, size = 30.dp, fontSize = 13)
+                Text(
+                    item.title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 9.dp),
+                )
+            }
+            val lines = previewLines(item)
+            if (lines.isNotEmpty()) {
+                Column(Modifier.padding(top = 8.dp)) {
+                    lines.take(5).forEach { ln ->
+                        Text(
+                            ln,
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
+                    }
+                    if (lines.size > 5) {
+                        Text("…", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+                        .format(java.util.Date(item.updatedAt)),
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Box(Modifier.weight(1f))
+                if (item.favorite) {
+                    Text("★", color = Color(0xFFF5A623), fontSize = 13.sp)
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun ItemList(modifier: Modifier, types: List<String>, search: String, emptyText: String) {
+private fun ItemList(modifier: Modifier, types: List<String>, search: String, emptyText: String, only2fa: Boolean = false) {
     val clipboard = LocalClipboardManager.current
     fun copy(text: String?) {
         if (text.isNullOrBlank()) return
@@ -238,6 +476,7 @@ private fun ItemList(modifier: Modifier, types: List<String>, search: String, em
     val q = search.trim().lowercase()
     val list = (App.vault?.items ?: emptyList())
         .filter { !it.deleted && types.contains(it.type) }
+        .filter { !only2fa || !it.fields["totpSecret"].isNullOrBlank() }
         .filter {
             q.isBlank() || listOf(it.title, itemSummary(it), it.tags.joinToString(" "), it.fields.values.joinToString(" "))
                 .joinToString(" ").lowercase().contains(q)
@@ -261,6 +500,7 @@ private fun ItemList(modifier: Modifier, types: List<String>, search: String, em
 private fun ItemCard(item: VaultItem, onCopyUser: () -> Unit, onCopyPw: () -> Unit) {
     val meta = TypeDefs.of(item.type)
     val summary = itemSummary(item)
+    val favicon = rememberFavicon(item.fields["url"], item.fields["address"], item.fields["host"])
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -271,7 +511,7 @@ private fun ItemCard(item: VaultItem, onCopyUser: () -> Unit, onCopyPw: () -> Un
         },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TypeBadge(meta)
+            SiteIcon(icon = favicon, size = 42.dp) { TypeBadge(meta) }
             Column(
                 modifier = Modifier
                     .weight(1f)

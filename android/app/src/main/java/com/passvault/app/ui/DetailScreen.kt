@@ -68,15 +68,24 @@ fun DetailScreen() {
             "expiresAt" to "到期", "domain" to "域名", "registrar" to "注册商",
             "dnsProvider" to "DNS", "issuer" to "签发机构", "content" to "内容", "notes" to "备注",
         )
-        item.fields.filter { it.value.isNotBlank() && it.key != "totpSecret" }.map { (k, v) ->
-            DetailRow(
-                label = labels[k] ?: k,
-                value = v,
-                secret = k == "password" || k == "key",
-                url = k == "url",
-                date = k == "expiresAt",
-            )
-        }
+        val fieldRows = item.fields
+            .filter { it.value.isNotBlank() && it.key != "totpSecret" }
+            // 笔记正文单独按 Markdown 渲染
+            .filter { !(item.type == "note" && it.key == "content") }
+            .map { (k, v) ->
+                DetailRow(
+                    label = labels[k] ?: k,
+                    value = v,
+                    secret = k == "password" || k == "key",
+                    url = k == "url",
+                    date = k == "expiresAt",
+                )
+            }
+        // Bitwarden 导入的自定义字段（保存在 entries）
+        val entryRows = item.entries
+            .filter { it.key.isNotBlank() }
+            .map { DetailRow(it.key, it.value, it.secret, url = false, date = false) }
+        fieldRows + entryRows
     }
     val totpSecret = item.fields["totpSecret"]
     val dl = rows.firstOrNull { it.date && daysLeft(it.value) != null }?.let { daysLeft(it.value) }
@@ -134,6 +143,20 @@ fun DetailScreen() {
                             IconButton(onClick = { copy(totpSecret) }) { Text("🗝", fontSize = 15.sp) }
                             IconButton(onClick = { if (code.isNotBlank()) copy(code) }) { Text("📋", fontSize = 15.sp) }
                         }
+                    }
+                }
+            }
+            if (item.type == "note" && !item.fields["content"].isNullOrBlank()) {
+                item("md") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                    ) {
+                        MdRich(
+                            item.fields["content"]!!,
+                            modifier = Modifier.padding(14.dp),
+                        )
                     }
                 }
             }
