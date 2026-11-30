@@ -62,6 +62,15 @@ class TotpSteamTest {
     }
 
     @Test
+    fun `base64 shared secret (steam maFile style) matches base32`() {
+        val b32 = "JBSWY3DPEHPK3PXP"
+        val b64 = java.util.Base64.getEncoder().encodeToString(Totp.base32Decode(b32))
+        val fromB32 = Totp.code("steam://$b32", 1700000000L)
+        val fromB64 = Totp.code("steam://$b64", 1700000000L)
+        assertEquals(fromB32, fromB64)
+    }
+
+    @Test
     fun `standard totp path unaffected by steam support`() {
         // 同一密钥：普通 6 位数字码与 steam 5 位字母码并存
         val six = Totp.code("JBSWY3DPEHPK3PXP", 42L)

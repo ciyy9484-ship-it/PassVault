@@ -135,9 +135,7 @@ fun EditScreen() {
             App.toast("请填写名称")
             return
         }
-        item.type = type
-        item.title = title
-        // 变更字段清单（在覆盖前计算，用于改动历史）
+        // 变更字段清单（必须在任何修改前计算，用于改动历史）
         val changedKeys = mutableListOf<String>()
         if (item.title != title) changedKeys.add("标题")
         fields.forEach { (k, v) ->
@@ -149,6 +147,8 @@ fun EditScreen() {
         if (item.tags.joinToString(",") != tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")) changedKeys.add("标签")
         if (item.favorite != fav) changedKeys.add("收藏")
 
+        item.type = type
+        item.title = title
         item.fields.clear()
         if (type == "note") {
             fields["content"] = content.text

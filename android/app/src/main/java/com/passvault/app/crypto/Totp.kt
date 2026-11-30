@@ -36,7 +36,13 @@ object Totp {
     fun code(secret: String, atSeconds: Long = System.currentTimeMillis() / 1000): String? {
         val isSteam = secret.startsWith(STEAM_PREFIX, true)
         val raw = if (isSteam) secret.substring(STEAM_PREFIX.length).trim() else secret
-        val key = base32Decode(raw)
+        // Steam maFile 的 shared_secret 是 Base64；steam:// 约定（Bitwarden/KeePassXC）是 Base32。
+        // 含小写字母 → Base64，否则按 Base32。
+        val key = if (isSteam && raw.any { it in 'a'..'z' }) {
+            runCatching { java.util.Base64.getDecoder().decode(raw) }.getOrElse { ByteArray(0) }
+        } else {
+            base32Decode(raw)
+        }
         if (key.isEmpty()) return null
         val counter = atSeconds / PERIOD
         val msg = ByteArray(8)
