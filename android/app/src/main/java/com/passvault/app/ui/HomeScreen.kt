@@ -86,13 +86,9 @@ fun MainScreen() {
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
-                if (tab != 1) TopAppBar(
-                    title = when (tab) {
-                        0 -> "PassVault"
-                        // 笔记页自带大标题，顶栏留空避免重复
-                        1 -> ""
-                        else -> "设置"
-                    },
+                if (tab == 2) TopAppBar(
+                    largeTitle = "",
+                    title = "设置",
                     actions = {
                         if (tab == 0) {
                             TextButton(text = "＋ 新增", onClick = { openDefaultForTab() })
@@ -258,6 +254,25 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
         }
         // 右侧内容区
         Column(Modifier.weight(1f).fillMaxHeight()) {
+            // 标题 + 新增/刷新 同一行
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "PassVault",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(text = "＋ 新增", onClick = { openDefaultForTab() })
+                TextButton(
+                    text = "⟳",
+                    enabled = !App.syncing && !App.bwPulling,
+                    onClick = { App.syncAll() },
+                )
+            }
             SyncLine()
             // 生成器入口（可折叠面板，原生成器 tab 集成至此）
             Row(
