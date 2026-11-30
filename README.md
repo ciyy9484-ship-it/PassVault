@@ -23,9 +23,9 @@
 
 ## 下载安装（Android）
 
-最新 APK 直接从仓库下载：[`releases/PassVault-v1.4.3.apk`](releases/PassVault-v1.4.3.apk)（约 9.5MB，release 构建，debug 签名可直接安装）。
+最新 APK 直接从仓库下载：[`releases/PassVault-v1.4.4.apk`](releases/PassVault-v1.4.4.apk)（约 9.5MB，release 构建，debug 签名可直接安装）。
 
-安装：下载后点开安装（需允许「安装未知应用」），或 `adb install PassVault-v1.4.3.apk`。更新版本时替换同目录的 APK 文件并递增版本号。
+安装：下载后点开安装（需允许「安装未知应用」），或 `adb install PassVault-v1.4.4.apk`。更新版本时替换同目录的 APK 文件并递增版本号。
 
 ## 目录结构
 
