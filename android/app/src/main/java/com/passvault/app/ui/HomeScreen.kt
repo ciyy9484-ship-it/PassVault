@@ -3,6 +3,8 @@ package com.passvault.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -226,9 +230,9 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
         // 左侧分类栏（账号本子样式）
         Column(
             Modifier
-                .width(118.dp)
+                .width(96.dp)
                 .fillMaxHeight()
-                .padding(start = 12.dp, top = 4.dp)
+                .padding(start = 10.dp, top = 4.dp)
         ) {
             Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState())
@@ -259,7 +263,7 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
             TextField(
                 value = search,
                 onValueChange = { search = it },
-                modifier = Modifier.padding(start = 4.dp, end = 24.dp, top = 2.dp, bottom = 4.dp),
+                modifier = Modifier.padding(end = 22.dp, top = 2.dp, bottom = 4.dp),
                 label = "🔍 搜索",
                 useLabelAsPlaceholder = true,
                 singleLine = true,
@@ -277,7 +281,7 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize().overScrollVertical(),
-                        contentPadding = PaddingValues(start = 4.dp, end = 26.dp, top = 2.dp, bottom = 12.dp),
+                        contentPadding = PaddingValues(start = 0.dp, end = 24.dp, top = 2.dp, bottom = 12.dp),
                     ) {
                         items(filtered, key = { it.id }) { item ->
                             AccountRow(item, scrolling = scrolling)
@@ -299,31 +303,73 @@ private const val CAT_2FA = "2fa"
 private const val CAT_ALL = "all"
 private const val CAT_FAV = "fav"
 
-/** A-Z 字母索引条（账号本子右侧那种）：有条目的字母高亮，点击跳到首条 */
+/** A-Z 字母索引条（账号本子右侧那种）：点击跳转，长按后上下滑动连续定位 */
 @Composable
 private fun AlphabetIndex(
     indexMap: Map<Char, Int>,
     modifier: Modifier = Modifier,
     onSelect: (Int) -> Unit,
 ) {
+    val letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#"
+    var dragIdx by remember { mutableStateOf(-1) }
+    var boxHeightPx by remember { mutableStateOf(0f) }
+
+    fun letterAt(y: Float): Int {
+        if (boxHeightPx <= 0f) return -1
+        return ((y / boxHeightPx) * letters.length).toInt().coerceIn(0, letters.length - 1)
+    }
+    fun jump(i: Int) {
+        if (i < 0) return
+        indexMap[letters[i]]?.let(onSelect)
+    }
+
     Column(
         modifier = modifier
-            .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.6f))
-            .padding(horizontal = 3.dp, vertical = 6.dp),
+            .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.75f))
+            .padding(horizontal = 5.dp, vertical = 8.dp)
+            .onSizeChanged { boxHeightPx = it.height.toFloat() }
+            .pointerInput(Unit) {
+                // 点击跳转
+                detectTapGestures { offset ->
+                    jump(letterAt(offset.y))
+                }
+            }
+            .pointerInput(Unit) {
+                // 长按后上下滑动：连续定位
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { offset ->
+                        val i = letterAt(offset.y)
+                        dragIdx = i
+                        jump(i)
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val i = letterAt(change.position.y)
+                        if (i != dragIdx) {
+                            dragIdx = i
+                            jump(i)
+                        }
+                    },
+                    onDragEnd = { dragIdx = -1 },
+                    onDragCancel = { dragIdx = -1 },
+                )
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZ#".forEach { ch ->
-            val target = indexMap[ch]
+        letters.forEachIndexed { i, ch ->
+            val active = indexMap.containsKey(ch)
+            val dragging = dragIdx == i
             Text(
                 ch.toString(),
-                fontSize = 8.5.sp,
-                lineHeight = 9.sp,
-                fontWeight = if (target != null) FontWeight.Bold else FontWeight.Normal,
-                color = if (target != null) MiuixTheme.colorScheme.primary
-                        else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.4f),
-                modifier = Modifier
-                    .clickable(enabled = target != null) { target?.let(onSelect) }
-                    .padding(vertical = 0.5.dp),
+                fontSize = if (dragging) 15.sp else 11.sp,
+                lineHeight = if (dragging) 15.sp else 11.sp,
+                fontWeight = if (active || dragging) FontWeight.Bold else FontWeight.Normal,
+                color = when {
+                    dragging -> MiuixTheme.colorScheme.primary
+                    active -> MiuixTheme.colorScheme.primary
+                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.4f)
+                },
+                modifier = Modifier.padding(vertical = 1.dp),
             )
         }
     }

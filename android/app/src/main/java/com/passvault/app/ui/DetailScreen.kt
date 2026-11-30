@@ -65,6 +65,7 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
 
     var shown by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
+    var showDelete by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     fun close() {
         if (!closing) {
@@ -112,21 +113,60 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
                 SheetContent(
                     item = item,
                     onDismiss = { close() },
-                    onDelete = {
-                        close()
-                        App.deleteItem(item.id)
-                        App.toast("已删除")
-                    },
+                    onRequestDelete = { showDelete = true },
                 )
+            }
+        }
+        // 删除确认（手写层：弹层 Box 在 miuix Scaffold 之外，SuperDialog 不会渲染）
+        if (showDelete && item != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x88000000))
+                    .clickable(indication = null, interactionSource = remember {
+                        androidx.compose.foundation.interaction.MutableInteractionSource()
+                    }) { showDelete = false },
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 36.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MiuixTheme.colorScheme.surface)
+                        .padding(20.dp),
+                ) {
+                    Text("删除条目", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "确定删除「${item.title}」吗？删除会同步到其他设备。",
+                        fontSize = 13.5.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 16.dp)) {
+                        Button(
+                            onClick = { showDelete = false },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("取消") }
+                        Button(
+                            onClick = {
+                                showDelete = false
+                                close()
+                                App.deleteItem(item.id)
+                                App.toast("已删除")
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(color = Color(0xFFFA5151), contentColor = Color.White),
+                        ) { Text("删除") }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onDelete: () -> Unit) {
+private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete: () -> Unit) {
     val clipboard = LocalClipboardManager.current
-    var showDelete by remember { mutableStateOf(false) }
 
     fun copy(text: String) {
         clipboard.setText(AnnotatedString(text))
@@ -210,7 +250,7 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onDelete: () ->
                     fontSize = 16.sp,
                 )
             }
-            IconButton(onClick = { showDelete = true }) { Text("🗑️", fontSize = 16.sp) }
+            IconButton(onClick = onRequestDelete) { Text("🗑️", fontSize = 16.sp) }
         }
         // 字段行
         rows.forEach { r ->
@@ -279,26 +319,6 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onDelete: () ->
         )
     }
 
-    SuperDialog(
-        show = showDelete,
-        title = "删除条目",
-        onDismissRequest = { showDelete = false },
-    ) {
-        Column {
-            Text("确定删除「${item.title}」吗？删除会同步到其他设备。")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { showDelete = false }, modifier = Modifier.weight(1f)) { Text("取消") }
-                Button(
-                    onClick = {
-                        showDelete = false
-                        onDelete()
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(color = Color(0xFFFA5151), contentColor = Color.White),
-                ) { Text("删除") }
-            }
-        }
-    }
 }
 
 @Composable
