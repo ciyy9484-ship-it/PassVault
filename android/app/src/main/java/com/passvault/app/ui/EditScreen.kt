@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
@@ -262,7 +263,7 @@ fun EditScreen() {
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .then(if (type == "note") Modifier else Modifier.verticalScroll(rememberScrollState()))
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             // 类型选择胶囊（参照截图2顶部的数据库选择卡）
@@ -341,7 +342,7 @@ fun EditScreen() {
                         onValueChange = { content = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f)
+                            .heightIn(min = 240.dp)
                             .padding(top = 4.dp),
                         label = "记点什么…（支持 Markdown）",
                         useLabelAsPlaceholder = true,
@@ -350,7 +351,7 @@ fun EditScreen() {
                 } else {
                     Card(modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
+                        .heightIn(min = 240.dp)
                         .padding(top = 8.dp)
                     ) {
                         if (content.text.isBlank()) {
