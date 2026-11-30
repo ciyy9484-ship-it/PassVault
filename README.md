@@ -11,6 +11,12 @@
 
 > 数据加密后存放在**你自己**的 WebDAV 网盘（坚果云 / Alist / Nextcloud / InfiniCloud…），本项目没有服务器、没有账号体系，主密码不经过任何第三方。
 
+## 下载安装（Android）
+
+最新 APK 直接从仓库下载：[`releases/PassVault-v1.3.apk`](releases/PassVault-v1.3.apk)（约 9.5MB，release 构建，debug 签名可直接安装）。
+
+安装：下载后点开安装（需允许「安装未知应用」），或 `adb install PassVault-v1.3.apk`。更新版本时替换同目录的 APK 文件并递增版本号。
+
 ## 目录结构
 
 ```
