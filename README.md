@@ -11,6 +11,16 @@
 
 > 数据加密后存放在**你自己**的 WebDAV 网盘（坚果云 / Alist / Nextcloud / InfiniCloud…），本项目没有服务器、没有账号体系，主密码不经过任何第三方。
 
+## 界面预览
+
+| 密码页（分类 + 索引） | 动态密码 | 详情弹层 |
+|---|---|---|
+| ![密码页](screenshots/password.png) | ![动态密码](screenshots/totp.png) | ![详情弹层](screenshots/detail.png) |
+
+| 笔记编辑器 | 设置（二级菜单） |
+|---|---|
+| ![笔记编辑器](screenshots/note-editor.png) | ![设置](screenshots/settings.png) |
+
 ## 下载安装（Android）
 
 最新 APK 直接从仓库下载：[`releases/PassVault-v1.4.3.apk`](releases/PassVault-v1.4.3.apk)（约 9.5MB，release 构建，debug 签名可直接安装）。

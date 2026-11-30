@@ -38,10 +38,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: PassVault ${{ github.ref_name }}
-          body: |
-            PassVault ${{ github.ref_name }} 安装包（release 构建，debug 签名可直接安装）。
-
-            下载下方 PassVault-${{ github.ref_name }}.apk 安装即可。
+          body_path: RELEASE_NOTES.md
           draft: false
           prerelease: false
           files: PassVault-*.apk
