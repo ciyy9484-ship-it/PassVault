@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -82,6 +83,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     fun saveBw() {
         Prefs.setBwAccount(ctx, bwUrl, bwEmail)
     }
+
+    var showCrashLog by remember { mutableStateOf(false) }
 
     // 修改主密码弹窗
     var oldPw by remember { mutableStateOf("") }
@@ -382,6 +385,16 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 }
                             )
                         }
+                        if (App.readCrashLog() != null) {
+                            SmallTitle(text = "诊断")
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                SuperArrow(
+                                    title = "🐛 查看崩溃日志",
+                                    summary = "上次闪退的堆栈，点开可复制发给开发者",
+                                    onClick = { showCrashLog = true }
+                                )
+                            }
+                        }
                         SmallTitle(text = "危险区")
                         Card(modifier = Modifier.fillMaxWidth()) {
                             SuperArrow(
@@ -574,6 +587,39 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColorsPrimary(),
                 ) { Text("导入") }
+            }
+        }
+    }
+
+    // 崩溃日志
+    if (showCrashLog) {
+        val trace = App.readCrashLog() ?: ""
+        SuperDialog(show = true, title = "崩溃日志", onDismissRequest = { showCrashLog = false }) {
+            Column {
+                Text(
+                    trace,
+                    fontSize = 10.sp,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(max = 360.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 12.dp)) {
+                    TextButton(
+                        text = "📋 复制",
+                        onClick = {
+                            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", trace))
+                            App.toast("已复制")
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = { App.clearCrashLog(); showCrashLog = false },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("清除") }
+                }
             }
         }
     }

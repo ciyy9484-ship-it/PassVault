@@ -31,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -68,6 +69,43 @@ object App {
         appContext = ctx.applicationContext
         // 全应用唯一的 TOTP 秒级心跳（列表 chip 共享，避免每秒 N 个协程）
         com.passvault.app.ui.TotpTicker.start(scope)
+        installCrashHandler()
+    }
+
+    // ---------- 崩溃捕获 ----------
+
+    private fun installCrashHandler() {
+        val default = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                val dir = File(appContext.filesDir, "logs").apply { mkdirs() }
+                File(dir, "crash.log").appendText(
+                    "\n===== " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date()) +
+                        " thread=" + t.name + " =====\n" +
+                        android.util.Log.getStackTraceString(e)
+                )
+                // 只保留最近 5 次崩溃，防止无限膨胀
+                val f = File(dir, "crash.log")
+                val lines = f.readText()
+                val parts = lines.split("===== ".toRegex()).filter { it.isNotBlank() }
+                if (parts.size > 5) {
+                    f.writeText(parts.takeLast(5).joinToString("===== ") { "===== $it" })
+                }
+            } catch (_: Exception) {
+            }
+            default?.uncaughtException(t, e)
+        }
+    }
+
+    fun readCrashLog(): String? = try {
+        val f = File(appContext.filesDir, "logs/crash.log")
+        f.takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
+    } catch (_: Exception) {
+        null
+    }
+
+    fun clearCrashLog() {
+        try { File(appContext.filesDir, "logs/crash.log").delete() } catch (_: Exception) {}
     }
 
     fun toast(msg: String) {
