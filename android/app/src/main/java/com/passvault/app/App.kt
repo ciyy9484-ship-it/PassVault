@@ -676,6 +676,7 @@ object App {
             result.userKey?.let { Prefs.setBwUserKey(ctx, it) }
             result.refreshToken?.let { Prefs.setBwRefresh(ctx, it) }
         }
+        dataVersion++ // items 原地合并，驱动列表即时刷新
         val extras = listOfNotNull(
             result.skippedOrg.takeIf { it > 0 }?.let { "跳过组织条目 $it" },
             result.skippedTrash.takeIf { it > 0 }?.let { "回收站 $it" },

@@ -56,6 +56,25 @@ class KdbxVaultTest {
     }
 
     @Test
+    fun `deleted items propagate through kdbx`() {
+        val src = sampleVault()
+        val del = VaultItem(id = "33333333-3333-3333-3333-333333333333").apply {
+            type = "password"
+            title = "被删条目"
+            fields["username"] = "gone"
+            deleted = true
+            updatedAt = 1700000300000
+        }
+        src.items += del
+        val bytes = KdbxVault.encode(src, "master-pw")
+        val back = KdbxVault.decode(bytes, "master-pw")
+        assertEquals(3, back.items.size)
+        val backDel = back.items.first { it.id == "33333333-3333-3333-3333-333333333333" }
+        assertTrue(backDel.deleted)
+        assertEquals("gone", backDel.fields["username"])
+    }
+
+    @Test
     fun `wrong password is rejected`() {
         val bytes = KdbxVault.encode(sampleVault(), "master-pw")
         var threw = false

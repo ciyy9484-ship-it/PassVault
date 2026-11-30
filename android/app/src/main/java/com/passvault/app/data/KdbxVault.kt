@@ -46,6 +46,8 @@ object KdbxVault {
     const val FIELD_CREATED_AT = "PV_CreatedAt"
     const val FIELD_UPDATED_AT = "PV_UpdatedAt"
     const val FIELD_DATA = "PV_Data"
+    const val FIELD_DELETED = "PV_Deleted"
+    const val TRASH_GROUP = "回收站"
     const val FIELD_TOTP = "TOTP"
     const val ROOT_GROUP = "PassVault"
     const val IMAGE_REF_PREFIX = "monica-image://"
@@ -119,6 +121,7 @@ object KdbxVault {
             fields[FIELD_ID] = EntryValue.Plain(item.id)
             fields[FIELD_TYPE] = EntryValue.Plain(item.type)
             fields[FIELD_FAVORITE] = EntryValue.Plain(if (item.favorite) "1" else "0")
+            if (item.deleted) fields[FIELD_DELETED] = EntryValue.Plain("1")
             fields[FIELD_CREATED_AT] = EntryValue.Plain(item.createdAt.toString())
             fields[FIELD_UPDATED_AT] = EntryValue.Plain(item.updatedAt.toString())
             if (extra.isNotEmpty()) {
@@ -159,6 +162,13 @@ object KdbxVault {
                 groupOf("密码", PredefinedIcon.Key, listOf("password")),
                 groupOf("笔记", PredefinedIcon.Note, listOf("note")),
                 groupOf("其他", PredefinedIcon.Package, listOf("panel", "vps", "domain", "cert", "custom")),
+                // 回收站：已删除条目带 PV_Deleted 标记，让删除跨设备传播
+                Group(
+                    uuid = UUID.randomUUID(),
+                    name = TRASH_GROUP,
+                    icon = PredefinedIcon.TrashBin,
+                    entries = vault.items.filter { it.deleted }.map { buildEntryFor(it) },
+                ),
             ),
         )
 
@@ -194,23 +204,24 @@ object KdbxVault {
         val allBinaries = db.binaries
         val items = mutableListOf<VaultItem>()
 
-        fun walk(group: Group) {
+        fun walk(group: Group, inTrash: Boolean) {
+            val trash = inTrash || group.name == TRASH_GROUP
             for (entry in group.entries) {
                 try {
-                    items += entryToItem(entry, allBinaries)
+                    items += entryToItem(entry, allBinaries, trash)
                 } catch (_: Exception) {
                     // 单条损坏不阻塞整体
                 }
             }
-            for (child in group.groups) walk(child)
+            for (child in group.groups) walk(child, trash)
         }
-        walk(db.content.group)
+        walk(db.content.group, false)
 
 
         return Vault(rev = 1, updatedAt = System.currentTimeMillis(), items = items.toMutableList())
     }
 
-    private fun entryToItem(entry: Entry, binaries: Map<ByteString, BinaryData>): VaultItem {
+    private fun entryToItem(entry: Entry, binaries: Map<ByteString, BinaryData>, inTrash: Boolean): VaultItem {
         fun text(key: String): String = entry.fields[key]?.content.orEmpty()
 
         val id = text(FIELD_ID).ifBlank { entry.uuid.toString() }
@@ -279,6 +290,7 @@ object KdbxVault {
         item.type = type
         item.title = title.ifBlank { "未命名" }
         item.favorite = text(FIELD_FAVORITE) == "1"
+        item.deleted = text(FIELD_DELETED) == "1" || inTrash
         item.tags = entry.tags
         item.createdAt = text(FIELD_CREATED_AT).toLongOrNull()
             ?: (entry.times?.creationTime?.toEpochMilli() ?: System.currentTimeMillis())

@@ -444,7 +444,7 @@ private fun AccountRow(item: VaultItem, scrolling: Boolean, dataVersion: Int) {
         }
         IconButton(onClick = {
             App.toggleFavorite(item.id)
-            App.toast(if (item.favorite) "已收藏，会排在最前" else "已取消收藏")
+            App.toast(if (item.favorite) "已收藏" else "已取消收藏")
         }) {
             Text(
                 if (item.favorite) "★" else "☆",
