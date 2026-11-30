@@ -1,7 +1,6 @@
 package com.passvault.app.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,9 +31,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.extra.SuperDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -43,7 +39,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 /** 详情页行类型 */
 private enum class RowKind { TEXT, SECRET, URL, DATE }
 
-/** 照「账号本子」详情页风格：标签在上、值在下、整行可点复制 */
+/** 照「账号本子」详情页：标题+操作同一行，标签在上值在下，行序 账号→密码→网址→备注→动态密码→标签→最后修改日期 */
 private data class DetailRow(val label: String, val value: String, val kind: RowKind)
 
 @Composable
@@ -66,7 +62,6 @@ fun DetailScreen() {
 
     BackHandler(enabled = true) { App.screen = Screen.HOME }
 
-    val meta = TypeDefs.of(item.type)
     val rows: List<DetailRow> = buildList {
         val f = item.fields
         fun add(label: String, key: String, kind: RowKind = RowKind.TEXT) {
@@ -95,41 +90,31 @@ fun DetailScreen() {
     val hasTotp = !item.fields["totpSecret"].isNullOrBlank()
     val dl = rows.firstOrNull { it.kind == RowKind.DATE && daysLeft(it.value) != null }?.let { daysLeft(it.value) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = item.title,
-                navigationIcon = {
-                    IconButton(onClick = { App.screen = Screen.HOME }) { Text("←", fontSize = 20.sp) }
-                },
-            )
-        },
-    ) { padding ->
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .overScrollVertical(),
+    ) {
+        // 顶部小返回（账号本子的详情是浮层，这里保留一个轻量返回）
+        IconButton(onClick = { App.screen = Screen.HOME }, modifier = Modifier.padding(start = 6.dp, top = 18.dp)) {
+            Text("←", fontSize = 20.sp)
+        }
         LazyColumn(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
-                .overScrollVertical(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
         ) {
-            // 标题行：大标题 + 编辑 / 收藏 / 删除（账号本子样式）
+            // 标题 + 编辑/收藏/删除 同一行（账号本子样式）
             item("head") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    Text(
+                        item.title,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
-                    ) {
-                        Text(meta.emoji, fontSize = 18.sp)
-                        Text(
-                            item.title,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MiuixTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
+                    )
                     IconButton(onClick = {
                         App.editingItem = item
                         App.editingIsNew = false
@@ -147,6 +132,47 @@ fun DetailScreen() {
                     IconButton(onClick = { showDelete = true }) { Text("🗑️", fontSize = 16.sp) }
                 }
             }
+            // 字段行：账号 → 密码 → 网址 → 其他 → 备注（与账号本子顺序一致）
+            items(rows.size, key = { "row" + rows[it].label + it }) { i ->
+                val r = rows[i]
+                DetailFieldRow(
+                    row = r,
+                    onCopy = { copy(r.value) },
+                    onOpenUrl = {
+                        val u = if (!r.value.startsWith("http")) "https://${r.value}" else r.value
+                        runCatching {
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                .let { App.appContext.startActivity(it) }
+                        }.onFailure { App.toast("无法打开链接") }
+                    },
+                )
+            }
+            if (item.type == "note" && !item.fields["content"].isNullOrBlank()) {
+                item("md") {
+                    DetailLabel("备注")
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 8.dp),
+                    ) {
+                        MdRich(
+                            item.fields["content"]!!,
+                            modifier = Modifier.padding(14.dp),
+                        )
+                    }
+                }
+            }
+            // 动态密码（绿色、点击复制）
+            if (hasTotp) {
+                item("totp") {
+                    TotpDetailRow(secret = item.fields["totpSecret"]!!, onCopy = { code ->
+                        clipboard.setText(AnnotatedString(code))
+                        App.toast("已复制验证码 $code")
+                    })
+                }
+            }
+            // 标签
             if (item.tags.isNotEmpty()) {
                 item("tags") {
                     DetailLabel("标签")
@@ -168,49 +194,10 @@ fun DetailScreen() {
                     )
                 }
             }
-            // 动态密码（绿色、点击复制）
-            if (hasTotp) {
-                item("totp") {
-                    TotpDetailRow(secret = item.fields["totpSecret"]!!, onCopy = { code ->
-                        clipboard.setText(AnnotatedString(code))
-                        App.toast("已复制验证码 $code")
-                    })
-                }
-            }
-            // 字段行：标签在上、值在下
-            items(rows.size, key = { "row" + rows[it].label + it }) { i ->
-                val r = rows[i]
-                DetailFieldRow(
-                    row = r,
-                    onCopy = { copy(r.value) },
-                    onOpenUrl = {
-                        val u = if (!r.value.startsWith("http")) "https://${r.value}" else r.value
-                        runCatching {
-                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                .let { App.appContext.startActivity(it) }
-                        }.onFailure { App.toast("无法打开链接") }
-                    },
-                )
-            }
-            if (item.type == "note" && !item.fields["content"].isNullOrBlank()) {
-                item("md") {
-                    DetailLabel("内容")
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 8.dp),
-                    ) {
-                        MdRich(
-                            item.fields["content"]!!,
-                            modifier = Modifier.padding(14.dp),
-                        )
-                    }
-                }
-            }
             if (rows.isEmpty() && !hasTotp && !(item.type == "note" && !item.fields["content"].isNullOrBlank())) {
                 item("empty") { EmptyView("此条目暂无内容") }
             }
+            // 最后修改日期
             item("date") {
                 DetailLabel("最后修改日期")
                 Text(

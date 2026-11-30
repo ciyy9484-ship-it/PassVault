@@ -486,21 +486,29 @@ private fun ItemList(modifier: Modifier, types: List<String>, search: String, em
         Column(modifier.fillMaxWidth()) { EmptyView(emptyText) }
         return
     }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scrolling = listState.isScrollInProgress
     LazyColumn(
+        state = listState,
         modifier = modifier.overScrollVertical().fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
     ) {
         items(list, key = { it.id }) { item ->
-            ItemCard(item, onCopyUser = { copy(item.fields["username"]) }, onCopyPw = { copy(item.fields["password"]) })
+            ItemCard(
+                item,
+                scrolling = scrolling,
+                onCopyUser = { copy(item.fields["username"]) },
+                onCopyPw = { copy(item.fields["password"]) },
+            )
         }
     }
 }
 
 @Composable
-private fun ItemCard(item: VaultItem, onCopyUser: () -> Unit, onCopyPw: () -> Unit) {
+private fun ItemCard(item: VaultItem, scrolling: Boolean, onCopyUser: () -> Unit, onCopyPw: () -> Unit) {
     val meta = TypeDefs.of(item.type)
     val summary = itemSummary(item)
-    val favicon = rememberFavicon(item.fields["url"], item.fields["address"], item.fields["host"])
+    val favicon = rememberFavicon(item.fields["url"], item.fields["address"], item.fields["host"], enabled = !scrolling)
     Card(
         modifier = Modifier
             .fillMaxWidth()

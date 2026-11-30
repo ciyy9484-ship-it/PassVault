@@ -165,17 +165,19 @@ object TotpTicker {
 /** 列表卡片上的 TOTP 动态验证码角标（共享心跳刷新；点击即复制验证码） */
 @Composable
 fun TotpChip(secret: String, modifier: Modifier = Modifier) {
-    val tick = TotpTicker.tick
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    // 30s 窗口内 code 只依赖窗口序号，用 remember(window) 避免每秒重算
+    // 30s 窗口内 code 只依赖窗口序号：每个窗口只重算一次
     val window = remember(secret) { androidx.compose.runtime.mutableLongStateOf(-1L) }
-    val codeState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("······") }
-    androidx.compose.runtime.LaunchedEffect(secret, tick) {
-        if (tick < 0) return@LaunchedEffect
-        val w = (System.currentTimeMillis() / 1000) / 30
-        if (w != window.longValue || codeState.value == "······") {
-            window.longValue = w
-            codeState.value = com.passvault.app.crypto.Totp.code(secret) ?: "无效密钥"
+    val codeState = remember(secret) { androidx.compose.runtime.mutableStateOf("······") }
+    androidx.compose.runtime.LaunchedEffect(secret) {
+        while (true) {
+            val w = (System.currentTimeMillis() / 1000) / 30
+            if (w != window.longValue || codeState.value == "······") {
+                window.longValue = w
+                codeState.value = com.passvault.app.crypto.Totp.code(secret) ?: "无效密钥"
+            }
+            // 对齐到下一秒边界再查窗口，避免整点轮询
+            kotlinx.coroutines.delay(1000L - (System.currentTimeMillis() % 1000) + 50)
         }
     }
     top.yukonga.miuix.kmp.basic.Surface(
@@ -203,7 +205,22 @@ fun TotpChip(secret: String, modifier: Modifier = Modifier) {
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                 color = MiuixTheme.colorScheme.onPrimaryContainer,
             )
-            Text("${tick}s", fontSize = 10.5.sp, color = MiuixTheme.colorScheme.onPrimaryContainer, modifier = Modifier.alpha(0.7f))
+            // 倒计时数字单独隔离成小组件：每秒只有它重组，Surface/码文本不动
+            TotpCountdownText()
         }
+    }
+}
+
+/** 只读 TotpTicker.tick 的最小重组单元 */
+@Composable
+private fun TotpCountdownText() {
+    val tick = TotpTicker.tick
+    if (tick >= 0) {
+        Text(
+            "${tick}s",
+            fontSize = 10.5.sp,
+            color = MiuixTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.alpha(0.7f),
+        )
     }
 }

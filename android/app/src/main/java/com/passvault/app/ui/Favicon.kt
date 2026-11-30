@@ -139,14 +139,17 @@ object FaviconCache {
     }
 }
 
-/** 列表/详情用：有域名就异步取图标，取不到回退到占位内容 */
+/** 列表/详情用：有域名就异步取图标，取不到回退到占位内容；滑动中不发起加载 */
 @Composable
-fun rememberFavicon(vararg candidates: String?): ImageBitmap? {
+fun rememberFavicon(vararg candidates: String?, enabled: Boolean = true): ImageBitmap? {
     val context = LocalContext.current
     val domain = remember(*candidates) { FaviconCache.domainFor(*candidates) }
     var icon by remember(domain) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(domain) {
-        if (domain.isNullOrBlank()) return@LaunchedEffect
+    LaunchedEffect(domain, enabled) {
+        if (!enabled || domain.isNullOrBlank()) return@LaunchedEffect
+        // 稍等一拍：快速滑过的条目不触发磁盘/网络
+        delay(200)
+        if (icon != null) return@LaunchedEffect
         repeat(2) { attempt ->
             val loaded = FaviconCache.getIcon(context, domain)
             if (loaded != null) {
@@ -156,6 +159,7 @@ fun rememberFavicon(vararg candidates: String?): ImageBitmap? {
             if (attempt == 0) delay(800)
         }
     }
+    if (!enabled) return icon // 滑动中用已缓存的，不新取
     return icon
 }
 
