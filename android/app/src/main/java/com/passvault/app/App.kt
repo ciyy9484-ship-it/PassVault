@@ -203,10 +203,15 @@ object App {
         touch()
     }
 
-    fun saveItem(item: VaultItem, isNew: Boolean, note: String = "编辑") {
+    fun saveItem(item: VaultItem, isNew: Boolean, note: String? = "编辑", sensitive: List<Pair<String, String?>> = emptyList()) {
         val v = vault ?: return
         item.touch()
-        com.passvault.app.data.History.record(item.fields, if (isNew) "创建" else note)
+        if (isNew) {
+            com.passvault.app.data.History.record(item.fields, "创建")
+        } else {
+            sensitive.forEach { (action, old) -> com.passvault.app.data.History.record(item.fields, action, old) }
+            if (note != null) com.passvault.app.data.History.record(item.fields, note)
+        }
         if (isNew) v.items.add(0, item)
         v.rev += 1
         v.updatedAt = System.currentTimeMillis()
@@ -230,7 +235,6 @@ object App {
         val it = v.items.find { it.id == id } ?: return
         it.favorite = !it.favorite
         it.touch()
-        com.passvault.app.data.History.record(it.fields, if (it.favorite) "收藏" else "取消收藏")
         v.rev += 1
         dataVersion++
         persist()
@@ -263,11 +267,54 @@ object App {
         }
     }
 
-    /** 主页 ⟳：先 WebDAV 同步，再拉取 Bitwarden（有已保存会话时），最后落盘 */
+    /** 主页 ⟳：先 WebDAV 同步，再拉取 Bitwarden（有会话时），然后把新增密码推送到 Bitwarden */
     fun syncAll() {
         syncNow(silent = true) { _ ->
             if (bwHasSession()) {
-                bwPullAgain { _ -> }
+                bwPullAgain { _ -> bwPushNew { _ -> } }
+            } else {
+                bwPushNew { _ -> }
+            }
+        }
+    }
+
+    /** 把本地没有 bwId 的密码条目推送到 Bitwarden（POST /api/ciphers） */
+    fun bwPushNew(onDone: ((String?) -> Unit)? = null) {
+        if (!bwHasSession()) {
+            onDone?.invoke(null)
+            return
+        }
+        val v = vault ?: return
+        val newItems = v.items.filter { !it.deleted && it.type == "password" && it.fields["bwId"].isNullOrBlank() }
+        if (newItems.isEmpty()) {
+            onDone?.invoke(null)
+            return
+        }
+        scope.launch {
+            var err: String? = null
+            try {
+                val server = Prefs.bwServer(appContext)
+                val deviceId = Prefs.bwDevice(appContext)
+                val key = Prefs.bwUserKey(appContext) ?: throw Exception("会话数据失效，请重新登录 Bitwarden")
+                val refresh = Prefs.bwRefresh(appContext) ?: throw Exception("会话数据失效，请重新登录 Bitwarden")
+                val result = withContext(Dispatchers.IO) {
+                    com.passvault.app.bitwarden.BwImport.pushNew(server, deviceId, key, refresh, newItems)
+                }
+                for ((itemId, cipherId) in result.pushedIds) {
+                    v.items.find { it.id == itemId }?.let {
+                        it.fields["bwId"] = cipherId
+                        com.passvault.app.data.History.record(it.fields, "同步到 Bitwarden")
+                    }
+                }
+                result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
+                dataVersion++
+                bwStatus = "已推送 ${result.pushedIds.size} 条到 Bitwarden"
+                persist()
+            } catch (e: Exception) {
+                err = e.message ?: e.toString()
+                bwStatus = "推送到 Bitwarden 失败：$err"
+            } finally {
+                onDone?.invoke(err)
             }
         }
     }

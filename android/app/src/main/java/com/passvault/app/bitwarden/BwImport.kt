@@ -63,6 +63,60 @@ object BwImport {
         return mapSync(sync, userKey, newRefresh ?: refreshToken)
     }
 
+    // ---------- 推送新条目到 Bitwarden ----------
+
+    data class PushResult(val pushedIds: Map<String, String>, val newRefresh: String?)
+
+    /**
+     * 把本地无 bwId 的密码条目推送到 Bitwarden（POST /api/ciphers）。
+     * 返回 itemId -> 服务端 cipherId 映射与新的 refreshToken。
+     */
+    fun pushNew(
+        server: String,
+        deviceId: String,
+        userKey: ByteArray,
+        refreshToken: String,
+        items: List<VaultItem>,
+    ): PushResult {
+        if (userKey.size != 64) throw BwImportException("本地会话数据失效，请重新登录")
+        val client = BwClient(server)
+        val (token, newRefresh) = client.tokenRefresh(refreshToken, deviceId)
+        val enc = userKey.copyOfRange(0, 32)
+        val mac = userKey.copyOfRange(32, 64)
+        val ids = mutableMapOf<String, String>()
+        for (item in items) {
+            val body = buildCipherJson(item, enc, mac)
+            val resp = client.createCipher(token, body)
+            val cipherId = bwJson.decodeFromString(
+                kotlinx.serialization.json.JsonObject.serializer(), resp
+            )["id"]?.let { (it as kotlinx.serialization.json.JsonPrimitive).content }
+                ?: throw BwImportException("服务端响应缺少条目 id")
+            ids[item.id] = cipherId
+        }
+        return PushResult(ids, newRefresh)
+    }
+
+    /** 登录类型条目 → Bitwarden cipher 请求 JSON（顶层 + login 双写，兼容各服务端版本） */
+    fun buildCipherJson(item: VaultItem, enc: ByteArray, mac: ByteArray): String {
+        fun enc2(v: String?) = v?.takeIf { it.isNotBlank() }?.let {
+            "\"" + BwCrypto.encryptToString(it, enc, mac) + "\""
+        }
+        val name = enc2(item.title.ifBlank { "未命名" })
+        val username = enc2(item.fields["username"])
+        val password = enc2(item.fields["password"])
+        val totp = enc2(item.fields["totpSecret"])
+        val uri = enc2(item.fields["url"])
+        val loginObj = buildString {
+            append("{")
+            username?.let { append("\"username\":$it,") }
+            password?.let { append("\"password\":$it,") }
+            totp?.let { append("\"totp\":$it,") }
+            uri?.let { append("\"uris\":[{\"uri\":$uri,\"match\":null}],") }
+            append("\"passwordDate\":null,\"createdDate\":null}")
+        }
+        return """{"type":1,"name":$name,${username?.let { "\"username\":$it," } ?: ""}${password?.let { "\"password\":$it," } ?: ""}${totp?.let { "\"totp\":$it," } ?: ""}"folderId":null,"organizationId":null,"favorite":false,"reprompt":0,"notes":null,"login":$loginObj}""".replace(",{}", "")
+    }
+
     // ---------- 用户密钥解包 ----------
 
     fun unwrapUserKey(keyCipher: String?, masterKey: ByteArray): ByteArray {

@@ -181,6 +181,30 @@ object BwCrypto {
         }
     }
 
+    // ---------- 加密（推送条目用） ----------
+
+    /** type 2 EncString：随机 IV + AES-256-CBC + HMAC-SHA256(macKey, iv||ct) */
+    fun encrypt(plain: ByteArray, encKey: ByteArray, macKey: ByteArray): CipherString {
+        val iv = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        val ct = aesCbcEncrypt(encKey, iv, plain)
+        val mac = hmacSha256(macKey, iv + ct)
+        return CipherString(2, iv, ct, mac)
+    }
+
+    fun encryptToString(plain: String, encKey: ByteArray, macKey: ByteArray): String {
+        val cs = encrypt(plain.toByteArray(Charsets.UTF_8), encKey, macKey)
+        val macPart = cs.mac?.let { b64Encode(it) } ?: ""
+        return "${cs.type}.${b64Encode(cs.iv)}|${b64Encode(cs.ct)}|$macPart"
+    }
+
+    private fun aesCbcEncrypt(key: ByteArray, iv: ByteArray, plain: ByteArray): ByteArray = try {
+        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+        cipher.doFinal(plain)
+    } catch (e: Exception) {
+        throw BwCryptoException("加密失败")
+    }
+
     // ---------- TOTP ----------
 
     /** Bitwarden 的 totp 字段可能是 otpauth:// URI 或裸 Base32，统一抽出 Base32 密钥 */

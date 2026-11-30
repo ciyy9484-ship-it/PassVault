@@ -372,10 +372,10 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                             fontFamily = FontFamily.Monospace,
                         )
                         Text(
-                            "  " + h.a,
+                            "  " + h.a + (h.old?.let { "（原：$it）" } ?: ""),
                             fontSize = 13.sp,
                             color = MiuixTheme.colorScheme.onSurface,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }

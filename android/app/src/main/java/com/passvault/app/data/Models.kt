@@ -42,6 +42,7 @@ data class FieldEntry(
 data class HistoryEntry(
     val t: Long,
     val a: String,
+    val old: String? = null,
 )
 
 object History {
@@ -57,9 +58,9 @@ object History {
     fun encode(list: List<HistoryEntry>): String = json.encodeToString(list)
 
     /** 追加一条记录（最新在前，最多保留 MAX 条），写回 fields["history"] */
-    fun record(fields: MutableMap<String, String>, action: String) {
+    fun record(fields: MutableMap<String, String>, action: String, old: String? = null) {
         val list = parse(fields["history"]).toMutableList()
-        list.add(0, HistoryEntry(System.currentTimeMillis(), action))
+        list.add(0, HistoryEntry(System.currentTimeMillis(), action, old))
         fields["history"] = encode(list.take(MAX))
     }
 }

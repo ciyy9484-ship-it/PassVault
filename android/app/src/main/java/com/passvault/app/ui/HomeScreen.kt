@@ -86,7 +86,7 @@ fun MainScreen() {
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
-                TopAppBar(
+                if (tab != 1) TopAppBar(
                     title = when (tab) {
                         0 -> "PassVault"
                         // 笔记页自带大标题，顶栏留空避免重复
@@ -252,7 +252,7 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
                     )
                 }
             }
-            IconButton(onClick = { App.tab = 3 }) {
+            IconButton(onClick = { App.tab = 2 }) {
                 Text("⚙", fontSize = 18.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
         }
@@ -294,6 +294,27 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
                 useLabelAsPlaceholder = true,
                 singleLine = true,
             )
+            if (category == CAT_2FA) {
+                // TOTP 周期倒计时进度条（30s 窗口剩余比例）
+                val tick = TotpTicker.tick
+                val frac = if (tick in 1..30) tick / 30f else 1f
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(end = 22.dp, bottom = 4.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.15f)),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(frac.coerceIn(0f, 1f))
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MiuixTheme.colorScheme.primary),
+                    )
+                }
+            }
             Box(Modifier.weight(1f)) {
                 if (filtered.isEmpty()) {
                     EmptyView(

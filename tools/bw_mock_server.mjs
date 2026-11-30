@@ -77,6 +77,23 @@ function encryptLegacy1(key64, plaintext) {
   return `1.${b64(iv)}|${b64(ct)}`;
 }
 
+/** 解密 type 2 cipherstring（验证客户端加密是否合规） */
+function decryptCS(key64, cs) {
+  const dot = cs.indexOf(".");
+  const type = Number(cs.slice(0, dot));
+  const parts = cs.slice(dot + 1).split("|").map((part) => Buffer.from(part, "base64"));
+  const iv = parts[0];
+  const ct = parts[1];
+  const mac = parts[2];
+  if (type === 2) {
+    const expect = crypto.createHmac("sha256", key64.subarray(32, 64)).update(Buffer.concat([iv, ct])).digest();
+    if (!expect.equals(mac)) throw new Error("MAC mismatch");
+    const d = crypto.createDecipheriv("aes-256-cbc", key64.subarray(0, 32), iv);
+    return Buffer.concat([d.update(ct), d.final()]).toString("utf8");
+  }
+  throw new Error("unsupported cipherstring type " + type);
+}
+
 // ---------- 账户与数据 ----------
 
 export const userKey = Buffer.from(USER_KEY_HEX, "hex");
@@ -104,6 +121,9 @@ export const ITEM_KEY_CIPHER = encryptCS(userKey, itemKey.toString("binary"));
 
 const NOTE_PLAIN = "# 服务器笔记\n\n- [x] 已装宝塔\n- [ ] 迁移到 1Panel\n\n密码见 **测试网站** 条目。";
 const FOLDER_NAME = "生产环境";
+
+/** 客户端推送上来的条目（POST /api/ciphers 存进来，下次 sync 返回） */
+export const pushedCiphers = [];
 
 /** /api/sync 响应体 */
 export function buildSyncBody() {
@@ -195,6 +215,7 @@ export function buildSyncBody() {
         identity: null,
         fields: [],
       },
+      ...pushedCiphers,
     ],
   };
 }
@@ -314,6 +335,45 @@ function serve(port) {
         }
         return json(res, 400, { error: "unsupported_grant_type" });
       }
+      if (req.method === "POST" && url.pathname === "/api/ciphers") {
+        const auth = req.headers.authorization || "";
+        if (!["Bearer mock-token-abc", "Bearer mock-token-refreshed"].includes(auth)) {
+          return json(res, 401, { error: "unauthorized" });
+        }
+        const body = JSON.parse(await readBody(req));
+        // 解密验证客户端加密是否合规
+        const dec = (cs) => {
+          try { return decryptCS(userKey, cs); } catch { return null; }
+        };
+        const name = dec(body.name);
+        if (name === null) return json(res, 400, { error: "bad cipher (decrypt failed)" });
+        console.log(`[bw-mock] pushed cipher: name="${name}" username="${dec(body.username) ?? "-"}" password="${dec(body.password) ?? "-"}"`);
+        const id = "c-pushed-" + (pushedCiphers.length + 1);
+        const cipher = {
+          id,
+          organizationId: null,
+          folderId: body.folderId ?? null,
+          type: 1,
+          name: body.name,
+          notes: body.notes ?? null,
+          favorite: body.favorite ?? false,
+          reprompt: body.reprompt ?? 0,
+          login: {
+            uri: null,
+            uris: body.login?.uris ?? null,
+            username: body.username ?? null,
+            password: body.password ?? null,
+            totp: body.totp ?? null,
+          },
+          collectionIds: null,
+          deletedDate: null,
+          edit: true,
+          viewPassword: true,
+          object: "cipherDetails",
+        };
+        pushedCiphers.push(cipher);
+        return json(res, 200, cipher);
+      }
       if (req.method === "GET" && url.pathname === "/api/sync") {
         const auth = req.headers.authorization || "";
         if (!["Bearer mock-token-abc", "Bearer mock-token-refreshed"].includes(auth)) {
@@ -323,6 +383,7 @@ function serve(port) {
       }
       json(res, 404, { error: "not found" });
     } catch (e) {
+      console.error("[bw-mock] handler error:", String(e && e.message || e));
       json(res, 500, { error: String(e && e.message || e) });
     }
   });

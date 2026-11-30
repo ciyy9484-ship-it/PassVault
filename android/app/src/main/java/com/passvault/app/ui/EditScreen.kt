@@ -145,7 +145,14 @@ fun EditScreen() {
         }
         if (type == "note" && item.fields["content"] != content.text) changedKeys.add("内容")
         if (item.tags.joinToString(",") != tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")) changedKeys.add("标签")
-        if (item.favorite != fav) changedKeys.add("收藏")
+
+        // 敏感字段单独留痕（附旧值）
+        val sensitive = mutableListOf<Pair<String, String?>>()
+        if (fields["password"] != item.fields["password"]) sensitive += "修改密码" to item.fields["password"]
+        if (fields["username"] != item.fields["username"]) sensitive += "修改账号" to item.fields["username"]
+        if (fields["url"] != item.fields["url"]) sensitive += "修改网址" to item.fields["url"]
+        if (fields["totpSecret"] != item.fields["totpSecret"]) sensitive += "修改动态密码" to item.fields["totpSecret"]
+        if (changedKeys.remove("标签")) sensitive += "修改标签" to item.tags.joinToString("、")
 
         item.type = type
         item.title = title
@@ -160,8 +167,8 @@ fun EditScreen() {
         }
         item.tags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
         item.favorite = fav
-        val note = if (changedKeys.isEmpty()) "编辑" else "编辑（修改：" + changedKeys.distinct().joinToString("、") + "）"
-        App.saveItem(item, isNew, note)
+        val note = if (changedKeys.isEmpty()) null else "编辑（修改：" + changedKeys.distinct().joinToString("、") + "）"
+        App.saveItem(item, isNew, note, sensitive)
         App.screen = Screen.HOME
         App.toast(if (isNew) "已添加" else "已保存")
     }

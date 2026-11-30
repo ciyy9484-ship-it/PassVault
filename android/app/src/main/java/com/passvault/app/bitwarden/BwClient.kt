@@ -129,6 +129,22 @@ class BwClient(serverBase: String) {
     }
 
     /** GET /api/sync */
+    /** POST /api/ciphers：新建条目，返回服务端响应 JSON（含 id） */
+    fun createCipher(accessToken: String, bodyJson: String): String {
+        val req = Request.Builder()
+            .url(api("/ciphers"))
+            .header("Authorization", "Bearer $accessToken")
+            .header("Content-Type", "application/json")
+            .post(bodyJson.toRequestBody("application/json".toMediaType()))
+            .build()
+        exec(req).use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (resp.code == 401) throw BwApiException("登录已过期，请重新登录")
+            if (!resp.isSuccessful) throw BwApiException("推送失败 HTTP ${resp.code}")
+            return text
+        }
+    }
+
     fun sync(accessToken: String): BwSync {
         val req = Request.Builder()
             .url(api("/sync"))
