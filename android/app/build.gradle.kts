@@ -60,6 +60,14 @@ dependencies {
     implementation("app.keemobile:kotpass:0.13.0")
     implementation("com.squareup.okio:okio:3.15.0")
 
+    // 2FA 扫码：CameraX 预览 + ZXing 本地解码
+    implementation("androidx.camera:camera-core:1.3.4")
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("com.google.zxing:core:3.5.3")
+
     // 单元测试：BwCrypto 向量对拍 + Bitwarden 拉取流程（MockWebServer）
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

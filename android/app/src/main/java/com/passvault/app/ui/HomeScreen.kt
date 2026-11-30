@@ -550,7 +550,10 @@ private fun ItemCard(item: VaultItem, onCopyUser: () -> Unit, onCopyPw: () -> Un
             if (!item.fields["password"].isNullOrBlank()) {
                 IconButton(onClick = onCopyPw) { Text("🔑", fontSize = 15.sp) }
             }
-            IconButton(onClick = { App.toggleFavorite(item.id) }) {
+            IconButton(onClick = {
+                App.toggleFavorite(item.id)
+                App.toast(if (item.favorite) "已收藏，会排在最前" else "已取消收藏")
+            }) {
                 Text(
                     if (item.favorite) "★" else "☆",
                     fontSize = 16.sp,

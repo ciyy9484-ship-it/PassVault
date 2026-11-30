@@ -35,7 +35,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class Screen { LOCK, HOME, DETAIL, EDIT, BW_LOGIN }
+enum class Screen { LOCK, HOME, DETAIL, EDIT, BW_LOGIN, QR_SCAN }
 
 /** 主界面底部标签：0=密码 1=笔记 2=生成器 3=设置 */
 
@@ -63,6 +63,8 @@ object App {
 
     fun init(ctx: Context) {
         appContext = ctx.applicationContext
+        // 全应用唯一的 TOTP 秒级心跳（列表 chip 共享，避免每秒 N 个协程）
+        com.passvault.app.ui.TotpTicker.start(scope)
     }
 
     fun toast(msg: String) {

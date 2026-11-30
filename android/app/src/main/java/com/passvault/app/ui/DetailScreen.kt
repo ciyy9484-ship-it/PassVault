@@ -1,6 +1,8 @@
 package com.passvault.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -8,8 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,20 +34,23 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.extra.SuperDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-private data class DetailRow(val label: String, val value: String, val secret: Boolean, val url: Boolean, val date: Boolean)
+/** 详情页行类型 */
+private enum class RowKind { TEXT, SECRET, URL, DATE }
+
+/** 照「账号本子」详情页风格：标签在上、值在下、整行可点复制 */
+private data class DetailRow(val label: String, val value: String, val kind: RowKind)
 
 @Composable
 fun DetailScreen() {
     val item: VaultItem? = App.vault?.items?.find { it.id == App.detailId && !it.deleted }
 
-    LaunchedEffect(item) {
+    androidx.compose.runtime.LaunchedEffect(item) {
         if (item == null) App.screen = Screen.HOME
     }
 
@@ -59,38 +64,36 @@ fun DetailScreen() {
 
     if (item == null) return
 
-    val rows: List<DetailRow> = if (item.type == "custom") {
-        item.entries.map { DetailRow(it.key, it.value, it.secret, url = false, date = false) }
-    } else {
-        val labels = mapOf(
-            "username" to "账号", "password" to "密码", "totpSecret" to "2FA 密钥", "url" to "网址",
-            "host" to "主机", "port" to "端口", "key" to "SSH 私钥", "provider" to "服务商",
-            "expiresAt" to "到期", "domain" to "域名", "registrar" to "注册商",
-            "dnsProvider" to "DNS", "issuer" to "签发机构", "content" to "内容", "notes" to "备注",
-        )
-        val fieldRows = item.fields
-            .filter { it.value.isNotBlank() && it.key != "totpSecret" }
-            // 笔记正文单独按 Markdown 渲染
-            .filter { !(item.type == "note" && it.key == "content") }
-            .map { (k, v) ->
-                DetailRow(
-                    label = labels[k] ?: k,
-                    value = v,
-                    secret = k == "password" || k == "key",
-                    url = k == "url",
-                    date = k == "expiresAt",
-                )
-            }
-        // Bitwarden 导入的自定义字段（保存在 entries）
-        val entryRows = item.entries
-            .filter { it.key.isNotBlank() }
-            .map { DetailRow(it.key, it.value, it.secret, url = false, date = false) }
-        fieldRows + entryRows
-    }
-    val totpSecret = item.fields["totpSecret"]
-    val dl = rows.firstOrNull { it.date && daysLeft(it.value) != null }?.let { daysLeft(it.value) }
-
     BackHandler(enabled = true) { App.screen = Screen.HOME }
+
+    val meta = TypeDefs.of(item.type)
+    val rows: List<DetailRow> = buildList {
+        val f = item.fields
+        fun add(label: String, key: String, kind: RowKind = RowKind.TEXT) {
+            val v = f[key] ?: return
+            if (v.isBlank()) return
+            add(DetailRow(label, v, kind))
+        }
+        if (item.type == "custom") {
+            item.entries.filter { it.key.isNotBlank() }.forEach { add(DetailRow(it.key, it.value, RowKind.TEXT)) }
+        } else {
+            add("账号", "username")
+            add("密码", "password", RowKind.SECRET)
+            add("网址", "url", RowKind.URL)
+            add("主机", "host")
+            add("端口", "port")
+            add("服务商", "provider")
+            add("域名", "domain")
+            add("注册商", "registrar")
+            add("DNS", "dnsProvider")
+            add("签发机构", "issuer")
+            add("SSH 私钥", "key", RowKind.SECRET)
+            add("到期", "expiresAt", RowKind.DATE)
+            if (item.type != "note") add("备注", "notes")
+        }
+    }
+    val hasTotp = !item.fields["totpSecret"].isNullOrBlank()
+    val dl = rows.firstOrNull { it.kind == RowKind.DATE && daysLeft(it.value) != null }?.let { daysLeft(it.value) }
 
     Scaffold(
         topBar = {
@@ -107,51 +110,96 @@ fun DetailScreen() {
                 .padding(padding)
                 .fillMaxSize()
                 .overScrollVertical(),
-            contentPadding = PaddingValues(vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
         ) {
-            if (!totpSecret.isNullOrBlank()) {
-                item("totp") {
-                    var code by remember(item.id) { mutableStateOf("······") }
-                    var cd by remember(item.id) { mutableStateOf(0) }
-                    LaunchedEffect(item.id) {
-                        while (true) {
-                            code = com.passvault.app.crypto.Totp.code(totpSecret!!) ?: "无效密钥"
-                            cd = com.passvault.app.crypto.Totp.secondsRemaining()
-                            kotlinx.coroutines.delay(1000)
-                        }
-                    }
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
+            // 标题行：大标题 + 编辑 / 收藏 / 删除（账号本子样式）
+            item("head") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("2FA 动态验证码", fontSize = 12.5.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        code,
-                                        fontSize = 22.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MiuixTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(vertical = 4.dp),
-                                    )
-                                    Text("${cd}s", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 8.dp))
-                                }
-                            }
-                            IconButton(onClick = { copy(totpSecret) }) { Text("🗝", fontSize = 15.sp) }
-                            IconButton(onClick = { if (code.isNotBlank()) copy(code) }) { Text("📋", fontSize = 15.sp) }
-                        }
+                        Text(meta.emoji, fontSize = 18.sp)
+                        Text(
+                            item.title,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
                     }
+                    IconButton(onClick = {
+                        App.editingItem = item
+                        App.editingIsNew = false
+                        App.screen = Screen.EDIT
+                    }) { Text("✏️", fontSize = 17.sp) }
+                    IconButton(onClick = {
+                        App.toggleFavorite(item.id)
+                        App.toast(if (item.favorite) "已收藏，会排在最前" else "已取消收藏")
+                    }) {
+                        Text(
+                            if (item.favorite) "❤️" else "🤍",
+                            fontSize = 16.sp,
+                        )
+                    }
+                    IconButton(onClick = { showDelete = true }) { Text("🗑️", fontSize = 16.sp) }
                 }
+            }
+            if (item.tags.isNotEmpty()) {
+                item("tags") {
+                    DetailLabel("标签")
+                    Text(
+                        item.tags.joinToString("  ") { "#$it" },
+                        fontSize = 15.sp,
+                        color = MiuixTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 3.dp, bottom = 8.dp),
+                    )
+                }
+            }
+            if (dl != null && dl <= 30) {
+                item("expwarn") {
+                    Text(
+                        if (dl < 0) "⚠ 已过期 ${-dl} 天" else "⚠ ${dl} 天后到期",
+                        color = Color(0xFFE64A19),
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                }
+            }
+            // 动态密码（绿色、点击复制）
+            if (hasTotp) {
+                item("totp") {
+                    TotpDetailRow(secret = item.fields["totpSecret"]!!, onCopy = { code ->
+                        clipboard.setText(AnnotatedString(code))
+                        App.toast("已复制验证码 $code")
+                    })
+                }
+            }
+            // 字段行：标签在上、值在下
+            items(rows.size, key = { "row" + rows[it].label + it }) { i ->
+                val r = rows[i]
+                DetailFieldRow(
+                    row = r,
+                    onCopy = { copy(r.value) },
+                    onOpenUrl = {
+                        val u = if (!r.value.startsWith("http")) "https://${r.value}" else r.value
+                        runCatching {
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                .let { App.appContext.startActivity(it) }
+                        }.onFailure { App.toast("无法打开链接") }
+                    },
+                )
             }
             if (item.type == "note" && !item.fields["content"].isNullOrBlank()) {
                 item("md") {
+                    DetailLabel("内容")
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                            .padding(top = 4.dp, bottom = 8.dp),
                     ) {
                         MdRich(
                             item.fields["content"]!!,
@@ -160,60 +208,18 @@ fun DetailScreen() {
                     }
                 }
             }
-            item("head") {
-                Column(Modifier.padding(horizontal = 16.dp)) {
-                    SmallTitle(
-                        text = "${TypeDefs.of(item.type).label} · 更新于 ${App.fmtTime(item.updatedAt)}" +
-                            if (item.tags.isNotEmpty()) " · " + item.tags.joinToString(" ") { "#$it" } else ""
-                    )
-                    if (dl != null && dl <= 30) {
-                        Text(
-                            if (dl < 0) "⚠ 已过期 ${-dl} 天" else "⚠ ${dl} 天后到期",
-                            color = Color(0xFFE64A19),
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        )
-                    }
-                }
-            }
-            items(rows.size, key = { rows[it].label + it }) { i ->
-                val r = rows[i]
-                FieldRow(
-                    label = r.label,
-                    value = r.value,
-                    secret = r.secret,
-                    url = r.url,
-                    onCopy = { copy(r.value) },
-                )
-            }
-            if (rows.isEmpty()) {
+            if (rows.isEmpty() && !hasTotp && !(item.type == "note" && !item.fields["content"].isNullOrBlank())) {
                 item("empty") { EmptyView("此条目暂无内容") }
             }
-            item("actions") {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = { App.toggleFavorite(item.id) },
-                            modifier = Modifier.weight(1f),
-                        ) { Text(if (item.favorite) "★ 取消收藏" else "☆ 收藏") }
-                        Button(
-                            onClick = {
-                                App.editingItem = item
-                                App.editingIsNew = false
-                                App.screen = Screen.EDIT
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("✏️ 编辑") }
-                        Button(
-                            onClick = { showDelete = true },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(
-                                color = Color(0xFFFA5151),
-                                contentColor = Color.White,
-                            ),
-                        ) { Text("🗑 删除") }
-                    }
-                }
+            item("date") {
+                DetailLabel("最后修改日期")
+                Text(
+                    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
+                        .format(java.util.Date(item.updatedAt)),
+                    fontSize = 15.sp,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
             }
         }
     }
@@ -243,50 +249,89 @@ fun DetailScreen() {
 }
 
 @Composable
-private fun FieldRow(label: String, value: String, secret: Boolean, url: Boolean, onCopy: () -> Unit) {
-    var revealed by remember(label) { mutableStateOf(false) }
-    Card(
+private fun DetailLabel(text: String) {
+    Text(
+        text,
+        fontSize = 12.sp,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = Modifier.padding(top = 14.dp),
+    )
+}
+
+/** 普通字段行：标签在上、值在下；点值复制；网址行可打开浏览器 */
+@Composable
+private fun DetailFieldRow(row: DetailRow, onCopy: () -> Unit, onOpenUrl: () -> Unit) {
+    var revealed by remember(row.label) { mutableStateOf(false) }
+    DetailLabel(row.label)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                label,
-                fontSize = 12.5.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(end = 10.dp),
-            )
-            Text(
-                if (secret && !revealed) "••••••••••" else value,
-                fontSize = 14.sp,
-                fontFamily = if (secret) FontFamily.Monospace else FontFamily.Default,
-                color = MiuixTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 6.dp),
-                maxLines = if (secret) 1 else 4,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (url) {
-                IconButton(onClick = {
-                    val u = if (!value.startsWith("http")) "https://$value" else value
-                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u)).let {
-                        try {
-                            it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            App.appContext.startActivity(it)
-                        } catch (_: Exception) {
-                            App.toast("无法打开链接")
-                        }
-                    }
-                }) { Text("↗", fontSize = 15.sp) }
-            }
-            if (secret) {
-                IconButton(onClick = { revealed = !revealed }) {
-                    Text(if (revealed) "🙈" else "👁", fontSize = 15.sp)
+            .clickable {
+                when (row.kind) {
+                    RowKind.URL -> onOpenUrl()
+                    else -> if (row.kind == RowKind.SECRET && !revealed) {
+                        // 未显示的密码先点一下展示，再点复制
+                        revealed = true
+                    } else onCopy()
                 }
             }
-            IconButton(onClick = onCopy) { Text("📋", fontSize = 15.sp) }
+            .padding(top = 3.dp, bottom = 2.dp),
+    ) {
+        Text(
+            if (row.kind == RowKind.SECRET && !revealed) "••••••" else row.value,
+            fontSize = 15.5.sp,
+            fontFamily = if (row.kind == RowKind.SECRET) FontFamily.Monospace else FontFamily.Default,
+            color = if (row.kind == RowKind.URL) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+            maxLines = if (row.kind == RowKind.SECRET) 1 else 6,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(vertical = 4.dp),
+        )
+        if (row.kind == RowKind.SECRET) {
+            IconButton(onClick = { revealed = !revealed }) {
+                Text(if (revealed) "🙈" else "👁", fontSize = 14.sp)
+            }
         }
+        if (row.kind == RowKind.URL) {
+            IconButton(onClick = onCopy) { Text("📋", fontSize = 14.sp) }
+        }
+    }
+}
+
+/** 动态密码行：绿色实时验证码 + 倒计时，点击复制 */
+@Composable
+private fun TotpDetailRow(secret: String, onCopy: (String) -> Unit) {
+    val tick = TotpTicker.tick
+    val window = remember(secret) { mutableStateOf(-1L) }
+    var code by remember { mutableStateOf("······") }
+    androidx.compose.runtime.LaunchedEffect(secret, tick) {
+        if (tick < 0) return@LaunchedEffect
+        val w = (System.currentTimeMillis() / 1000) / 30
+        if (w != window.value || code == "······") {
+            window.value = w
+            code = com.passvault.app.crypto.Totp.code(secret) ?: "无效密钥"
+        }
+    }
+    DetailLabel("动态密码")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = code.isNotBlank() && code != "······" && code != "无效密钥") { onCopy(code) }
+            .padding(top = 3.dp),
+    ) {
+        Text(
+            code,
+            fontSize = 20.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF2E9E5B),
+            modifier = Modifier.weight(1f).padding(vertical = 4.dp),
+        )
+        Text(
+            "${tick}s",
+            fontSize = 12.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
     }
 }

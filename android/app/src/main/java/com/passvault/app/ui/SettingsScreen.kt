@@ -1,5 +1,6 @@
 package com.passvault.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -29,11 +30,13 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.extra.SuperDialog
 import top.yukonga.miuix.kmp.extra.SuperDropdown
@@ -42,6 +45,14 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private val SETTINGS_SUBS = mapOf(
+    "sync" to "同步与自动锁定",
+    "security" to "安全",
+    "bitwarden" to "Bitwarden",
+    "backup" to "备份与导入导出",
+    "about" to "关于",
+)
 
 @Composable
 fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
@@ -161,266 +172,345 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .padding(padding)
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-    ) {
-        SmallTitle(text = "WebDAV 同步")
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                TextField(
-                    value = davUrl,
-                    onValueChange = { davUrl = it },
-                    label = "服务器地址",
-                    useLabelAsPlaceholder = true,
-                    singleLine = true,
+    // ---------- 二级页导航 ----------
+    var settingsSub by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = settingsSub != null) { settingsSub = null }
+
+    if (settingsSub == null) {
+        // ---------- 根菜单：五个分类入口 ----------
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+        ) {
+            SmallTitle(text = "通用")
+            Card(modifier = Modifier.fillMaxWidth()) {
+                SuperArrow(
+                    title = "🌐 同步与自动锁定",
+                    summary = "WebDAV 账号、自动同步、自动锁定时间",
+                    onClick = { settingsSub = "sync" }
                 )
-                TextField(
-                    value = davUser,
-                    onValueChange = { davUser = it },
-                    label = "账号",
-                    useLabelAsPlaceholder = true,
-                    singleLine = true,
+                SuperArrow(
+                    title = "🔒 安全",
+                    summary = "生物识别解锁、修改主密码、清空数据",
+                    onClick = { settingsSub = "security" }
                 )
-                TextField(
-                    value = davPass,
-                    onValueChange = { davPass = it },
-                    label = "密码 / 应用密码",
-                    useLabelAsPlaceholder = true,
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+            }
+            SmallTitle(text = "数据")
+            Card(modifier = Modifier.fillMaxWidth()) {
+                SuperArrow(
+                    title = "🛡️ Bitwarden",
+                    summary = if (App.bwHasSession()) "已连接 · 可增量拉取" else "连接官方云端或 Vaultwarden",
+                    onClick = { settingsSub = "bitwarden" }
                 )
-                TextField(
-                    value = davDir,
-                    onValueChange = { davDir = it },
-                    label = "目录名",
-                    useLabelAsPlaceholder = true,
-                    singleLine = true,
+                SuperArrow(
+                    title = "💾 备份与导入导出",
+                    summary = "KDBX / Bitwarden JSON / CSV / .pvault",
+                    onClick = { settingsSub = "backup" }
                 )
+            }
+            SmallTitle(text = "其他")
+            Card(modifier = Modifier.fillMaxWidth()) {
+                SuperArrow(
+                    title = "ℹ️ 关于",
+                    summary = "版本与格式说明",
+                    onClick = { settingsSub = "about" }
+                )
+            }
+        }
+    } else {
+        // ---------- 二级页 ----------
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+        ) {
+            // 手动二级页头部（嵌套 Scaffold 的 TopAppBar 在 miuix 里不渲染）
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                IconButton(onClick = { settingsSub = null }) { Text("←", fontSize = 20.sp) }
                 Text(
-                    "支持坚果云（https://dav.jianguoyun.com/dav/）、Alist、Nextcloud、InfiniCloud 等。密码以 Android Keystore 加密保存。",
-                    fontSize = 11.5.sp,
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    SETTINGS_SUBS[settingsSub] ?: "设置",
+                    fontSize = 20.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(start = 4.dp),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextButton(
-                        text = if (testing) "测试中…" else "测试连接",
-                        enabled = !testing,
-                        onClick = {
-                            saveDav()
-                            testing = true
-                            App.scope.launch(Dispatchers.IO) {
-                                val msg = try {
-                                    val pass = Prefs.davPass(ctx) ?: "密码无法解密，请重新输入"
-                                    com.passvault.app.data.WebDavClient(
-                                        com.passvault.app.data.DavConfig(
-                                            Prefs.davUrl(ctx), Prefs.davUser(ctx), pass, Prefs.davDir(ctx)
-                                        )
-                                    ).test()
-                                    "连接成功 ✓"
-                                } catch (e: Exception) {
-                                    e.message ?: "失败"
+            }
+                when (settingsSub) {
+                    "sync" -> {
+                        SmallTitle(text = "WebDAV")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                TextField(
+                                    value = davUrl,
+                                    onValueChange = { davUrl = it },
+                                    label = "服务器地址",
+                                    useLabelAsPlaceholder = true,
+                                    singleLine = true,
+                                )
+                                TextField(
+                                    value = davUser,
+                                    onValueChange = { davUser = it },
+                                    label = "账号",
+                                    useLabelAsPlaceholder = true,
+                                    singleLine = true,
+                                )
+                                TextField(
+                                    value = davPass,
+                                    onValueChange = { davPass = it },
+                                    label = "密码 / 应用密码",
+                                    useLabelAsPlaceholder = true,
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                )
+                                TextField(
+                                    value = davDir,
+                                    onValueChange = { davDir = it },
+                                    label = "目录名",
+                                    useLabelAsPlaceholder = true,
+                                    singleLine = true,
+                                )
+                                Text(
+                                    "支持坚果云（https://dav.jianguoyun.com/dav/）、Alist、Nextcloud、InfiniCloud 等。密码以 Android Keystore 加密保存。",
+                                    fontSize = 11.5.sp,
+                                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    TextButton(
+                                        text = if (testing) "测试中…" else "测试连接",
+                                        enabled = !testing,
+                                        onClick = {
+                                            saveDav()
+                                            testing = true
+                                            App.scope.launch(Dispatchers.IO) {
+                                                val msg = try {
+                                                    val pass = Prefs.davPass(ctx) ?: "密码无法解密，请重新输入"
+                                                    com.passvault.app.data.WebDavClient(
+                                                        com.passvault.app.data.DavConfig(
+                                                            Prefs.davUrl(ctx), Prefs.davUser(ctx), pass, Prefs.davDir(ctx)
+                                                        )
+                                                    ).test()
+                                                    "连接成功 ✓"
+                                                } catch (e: Exception) {
+                                                    e.message ?: "失败"
+                                                }
+                                                App.toast(msg)
+                                                testing = false
+                                            }
+                                        }
+                                    )
+                                    TextButton(
+                                        text = "⟳ 立即同步",
+                                        enabled = !App.syncing && davUrl.isNotBlank(),
+                                        onClick = {
+                                            saveDav()
+                                            App.syncNow(false)
+                                        }
+                                    )
                                 }
-                                App.toast(msg)
-                                testing = false
                             }
                         }
-                    )
-                    TextButton(
-                        text = "⟳ 立即同步",
-                        enabled = !App.syncing && davUrl.isNotBlank(),
-                        onClick = {
-                            saveDav()
-                            App.syncNow(false)
+                        Card(modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                        ) {
+                            SuperSwitch(
+                                title = "自动同步",
+                                summary = "修改数据后自动推送到 WebDAV",
+                                checked = autosync,
+                                onCheckedChange = {
+                                    autosync = it
+                                    Prefs.setAutosync(ctx, it)
+                                    if (it) App.scheduleSync()
+                                },
+                            )
                         }
-                    )
-                }
-            }
-        }
-        Card(modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp)
-        ) {
-            SuperSwitch(
-                title = "自动同步",
-                summary = "修改数据后自动推送到 WebDAV",
-                checked = autosync,
-                onCheckedChange = {
-                    autosync = it
-                    Prefs.setAutosync(ctx, it)
-                    if (it) App.scheduleSync()
-                },
-            )
-        }
+                        Card(modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                        ) {
+                            SuperDropdown(
+                                title = "自动锁定",
+                                summary = "无操作超过该时间后锁定保险库",
+                                items = lockOptions,
+                                selectedIndex = lockSel,
+                                onSelectedIndexChange = {
+                                    lockSel = it
+                                    Prefs.setLockMin(ctx, lockValues[it])
+                                },
+                            )
+                        }
+                    }
 
-        SmallTitle(text = "Bitwarden 导入")
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column {
-                SuperArrow(
-                    title = "连接 Bitwarden 账户",
-                    summary = "登录官方云端或 Vaultwarden，拉取条目并入保险库",
-                    onClick = { App.screen = com.passvault.app.Screen.BW_LOGIN },
-                )
-                if (App.bwHasSession()) {
-                    SuperArrow(
-                        title = "⟳ 重新拉取",
-                        summary = "用已保存会话免主密码增量更新",
-                        enabled = !App.bwPulling,
-                        onClick = {
-                            App.bwPullAgain { err ->
-                                if (err == null) App.toast("拉取完成")
-                                else App.toast(err)
+                    "security" -> {
+                        SmallTitle(text = "解锁")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SuperSwitch(
+                                title = "生物识别解锁",
+                                summary = if (biometric) "已开启，下次可用指纹 / 人脸快速解锁" else "开启后可用指纹 / 人脸解锁（需先解锁）",
+                                checked = biometric,
+                                onCheckedChange = {
+                                    if (it) {
+                                        if (!App.unlocked) {
+                                            App.toast("请先解锁后再开启")
+                                        } else if (App.enableBiometric()) {
+                                            biometric = true
+                                            App.toast("已开启生物识别解锁")
+                                        }
+                                    } else {
+                                        App.disableBiometric()
+                                        biometric = false
+                                    }
+                                },
+                            )
+                        }
+                        SmallTitle(text = "主密码")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SuperArrow(
+                                title = "修改主密码",
+                                summary = "重新加密数据并同步，需重新开启生物识别",
+                                onClick = {
+                                    oldPw = ""; newPw = ""; newPw2 = ""
+                                    showChangePw = true
+                                }
+                            )
+                        }
+                        SmallTitle(text = "危险区")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SuperArrow(
+                                title = "清空本机数据",
+                                summary = "删除本机缓存与设置，不影响 WebDAV 上的数据",
+                                onClick = { showWipe = true }
+                            )
+                        }
+                    }
+
+                    "bitwarden" -> {
+                        SmallTitle(text = "Bitwarden 导入")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column {
+                                SuperArrow(
+                                    title = "连接 Bitwarden 账户",
+                                    summary = "登录官方云端或 Vaultwarden，拉取条目并入保险库",
+                                    onClick = { App.screen = com.passvault.app.Screen.BW_LOGIN },
+                                )
+                                if (App.bwHasSession()) {
+                                    SuperArrow(
+                                        title = "⟳ 重新拉取",
+                                        summary = "用已保存会话免主密码增量更新",
+                                        enabled = !App.bwPulling,
+                                        onClick = {
+                                            App.bwPullAgain { err ->
+                                                if (err == null) App.toast("拉取完成")
+                                                else App.toast(err)
+                                            }
+                                        },
+                                    )
+                                    SuperArrow(
+                                        title = "退出 Bitwarden 登录",
+                                        summary = "清除本机保存的会话（不影响 Bitwarden 云端）",
+                                        onClick = {
+                                            App.bwLogout()
+                                            App.toast("已清除 Bitwarden 会话")
+                                        },
+                                    )
+                                }
                             }
-                        },
-                    )
-                    SuperArrow(
-                        title = "退出 Bitwarden 登录",
-                        summary = "清除本机保存的会话（不影响 Bitwarden 云端）",
-                        onClick = {
-                            App.bwLogout()
-                            App.toast("已清除 Bitwarden 会话")
-                        },
-                    )
-                }
-            }
-        }
-        Card(modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp)
-        ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(
-                    App.bwStatus,
-                    fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.primary,
-                )
-                Text(
-                    "按 Bitwarden 条目 id 增量合并（可重复执行）。会话经 Keystore 加密保存；主密码永不落盘。组织共享条目与回收站条目会跳过。Argon2id KDF 暂不支持。",
-                    fontSize = 11.5.sp,
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-        }
-
-        SmallTitle(text = "安全")
-        Card(modifier = Modifier.fillMaxWidth()) {
-            SuperSwitch(
-                title = "生物识别解锁",
-                summary = if (biometric) "已开启，下次可用指纹 / 人脸快速解锁" else "开启后可用指纹 / 人脸解锁（需先解锁）",
-                checked = biometric,
-                onCheckedChange = {
-                    if (it) {
-                        if (!App.unlocked) {
-                            App.toast("请先解锁后再开启")
-                        } else if (App.enableBiometric()) {
-                            biometric = true
-                            App.toast("已开启生物识别解锁")
                         }
-                    } else {
-                        App.disableBiometric()
-                        biometric = false
+                        Card(modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                        ) {
+                            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                Text(
+                                    App.bwStatus,
+                                    fontSize = 12.sp,
+                                    color = MiuixTheme.colorScheme.primary,
+                                )
+                                Text(
+                                    "按 Bitwarden 条目 id 增量合并（可重复执行）。会话经 Keystore 加密保存；主密码永不落盘。组织共享条目与回收站条目会跳过。Argon2id KDF 暂不支持。",
+                                    fontSize = 11.5.sp,
+                                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
                     }
-                },
-            )
-        }
-        Card(modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp)
-        ) {
-            SuperDropdown(
-                title = "自动锁定",
-                summary = "无操作超过该时间后锁定保险库",
-                items = lockOptions,
-                selectedIndex = lockSel,
-                onSelectedIndexChange = {
-                    lockSel = it
-                    Prefs.setLockMin(ctx, lockValues[it])
-                },
-            )
-        }
 
-        SmallTitle(text = "备份 / 导入导出")
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column {
-                SuperArrow(
-                    title = "导出 KDBX（KeePass）",
-                    summary = "通用加密格式，KeePass / Monica / Strongbox 可直接打开",
-                    onClick = {
-                        val name = "passvault-" +
-                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".kdbx"
-                        exportKdbxLauncher.launch(name)
+                    "backup" -> {
+                        SmallTitle(text = "导出")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column {
+                                SuperArrow(
+                                    title = "导出 KDBX（KeePass）",
+                                    summary = "通用加密格式，KeePass / Monica / Strongbox 可直接打开",
+                                    onClick = {
+                                        val name = "passvault-" +
+                                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".kdbx"
+                                        exportKdbxLauncher.launch(name)
+                                    }
+                                )
+                                SuperArrow(
+                                    title = "导出 Bitwarden JSON",
+                                    summary = "明文 JSON，可导入 Bitwarden / Vaultwarden",
+                                    onClick = {
+                                        val name = "passvault-" +
+                                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".json"
+                                        exportJsonLauncher.launch(name)
+                                    }
+                                )
+                                SuperArrow(
+                                    title = "导出 CSV",
+                                    summary = "Bitwarden 列格式，兼容 Chrome / Edge 密码导入",
+                                    onClick = {
+                                        val name = "passvault-" +
+                                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".csv"
+                                        exportCsvLauncher.launch(name)
+                                    }
+                                )
+                                SuperArrow(
+                                    title = "导出 .pvault 文件",
+                                    summary = "PassVault 加密备份，可导入 Web 端",
+                                    onClick = {
+                                        val name = "passvault-" +
+                                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".pvault"
+                                        exportLauncher.launch(name)
+                                    }
+                                )
+                            }
+                        }
+                        SmallTitle(text = "导入")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SuperArrow(
+                                title = "导入（自动识别格式）",
+                                summary = "支持 KDBX / Bitwarden JSON / CSV / .pvault，与当前数据合并",
+                                onClick = { importLauncher.launch(arrayOf("*/*")) }
+                            )
+                        }
                     }
-                )
-                SuperArrow(
-                    title = "导出 Bitwarden JSON",
-                    summary = "明文 JSON，可导入 Bitwarden / Vaultwarden",
-                    onClick = {
-                        val name = "passvault-" +
-                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".json"
-                        exportJsonLauncher.launch(name)
-                    }
-                )
-                SuperArrow(
-                    title = "导出 CSV",
-                    summary = "Bitwarden 列格式，兼容 Chrome / Edge 密码导入",
-                    onClick = {
-                        val name = "passvault-" +
-                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".csv"
-                        exportCsvLauncher.launch(name)
-                    }
-                )
-                SuperArrow(
-                    title = "导出 .pvault 文件",
-                    summary = "PassVault 加密备份，可导入 Web 端",
-                    onClick = {
-                        val name = "passvault-" +
-                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".pvault"
-                        exportLauncher.launch(name)
-                    }
-                )
-                SuperArrow(
-                    title = "导入（自动识别格式）",
-                    summary = "支持 KDBX / Bitwarden JSON / CSV / .pvault，与当前数据合并",
-                    onClick = { importLauncher.launch(arrayOf("*/*")) }
-                )
-                SuperArrow(
-                    title = "修改主密码",
-                    summary = "重新加密数据并同步，需重新开启生物识别",
-                    onClick = {
-                        oldPw = ""; newPw = ""; newPw2 = ""
-                        showChangePw = true
-                    }
-                )
-            }
-        }
 
-        SmallTitle(text = "危险区")
-        Card(modifier = Modifier.fillMaxWidth()) {
-            SuperArrow(
-                title = "清空本机数据",
-                summary = "删除本机缓存与设置，不影响 WebDAV 上的数据",
-                onClick = { showWipe = true }
-            )
-        }
-
-        SmallTitle(text = "关于")
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp)) {
-                Text("PassVault v1.2", fontSize = 14.sp)
-                Text(
-                    "AES-256-GCM + PBKDF2(310000) · 支持 TOTP 两步验证 · 与 Web 端共用同一加密格式与 WebDAV 文件\n规范详见 docs/vault-format.md",
-                    fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
+                    "about" -> {
+                        SmallTitle(text = "关于")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text("PassVault v1.2", fontSize = 14.sp)
+                                Text(
+                                    "本地优先的密码保险库 · Android 端 WebDAV 同步为标准 KDBX4（KeePass 兼容）\n本机缓存：AES-256-GCM + PBKDF2(310000) · 支持 TOTP 两步验证\n规范详见 docs/vault-format.md",
+                                    fontSize = 12.sp,
+                                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
         }
     }
 

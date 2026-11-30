@@ -357,18 +357,33 @@ fun EditScreen() {
                         singleLine = def.kind != Kind.MULTILINE,
                         visualTransformation = if (isPw) PasswordVisualTransformation() else VisualTransformation.None,
                         keyboardOptions = if (def.kind == Kind.DATE) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
-                        trailingIcon = if (isPw) {
-                            {
-                                Row {
-                                    IconButton(onClick = { fields[def.key] = fields[def.key].orEmpty().ifBlank { PwGen.gen(16, PwGen.Opt()) } }) {
-                                        Text("🎲", fontSize = 15.sp)
-                                    }
-                                    IconButton(onClick = { showGen = true; genTarget = def.key }) {
-                                        Text("⚙", fontSize = 15.sp)
+                        trailingIcon = when {
+                            isPw -> {
+                                {
+                                    Row {
+                                        IconButton(onClick = { fields[def.key] = fields[def.key].orEmpty().ifBlank { PwGen.gen(16, PwGen.Opt()) } }) {
+                                            Text("🎲", fontSize = 15.sp)
+                                        }
+                                        IconButton(onClick = { showGen = true; genTarget = def.key }) {
+                                            Text("⚙", fontSize = 15.sp)
+                                        }
                                     }
                                 }
                             }
-                        } else null,
+                            def.key == "totpSecret" -> {
+                                {
+                                    IconButton(onClick = {
+                                        // 先把当前编辑暂存回 editingItem，扫码回来不丢
+                                        item.title = title
+                                        item.fields.clear()
+                                        item.fields.putAll(fields)
+                                        if (type == "note") item.fields["content"] = content.text
+                                        App.screen = Screen.QR_SCAN
+                                    }) { Text("📷", fontSize = 15.sp) }
+                                }
+                            }
+                            else -> null
+                        },
                     )
                 }
             }

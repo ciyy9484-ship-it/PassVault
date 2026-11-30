@@ -1,6 +1,7 @@
 package com.passvault.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,6 +9,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -15,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.passvault.app.App
 import com.passvault.app.data.Vault
 import com.passvault.app.data.VaultItem
 import top.yukonga.miuix.kmp.basic.Text
@@ -135,20 +141,53 @@ fun EmptyView(text: String) {
     }
 }
 
-/** 列表卡片上的 TOTP 动态验证码角标（每秒刷新） */
+/**
+ * 全局共享的 TOTP 秒级心跳：全应用只有一个协程在跳，避免列表里 N 个 chip 各自
+ * 起每秒协程导致滑动掉帧。tick = 当前窗口剩余秒数。
+ */
+object TotpTicker {
+    var tick by androidx.compose.runtime.mutableIntStateOf(-1)
+        private set
+
+    /** @param onTick 由 App 启动的唯一心跳协程 */
+    fun start(scope: kotlinx.coroutines.CoroutineScope) {
+        if (tick >= 0) return
+        tick = com.passvault.app.crypto.Totp.secondsRemaining()
+        scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(1000)
+                tick = com.passvault.app.crypto.Totp.secondsRemaining()
+            }
+        }
+    }
+}
+
+/** 列表卡片上的 TOTP 动态验证码角标（共享心跳刷新；点击即复制验证码） */
 @Composable
 fun TotpChip(secret: String, modifier: Modifier = Modifier) {
+    val tick = TotpTicker.tick
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    // 30s 窗口内 code 只依赖窗口序号，用 remember(window) 避免每秒重算
+    val window = remember(secret) { androidx.compose.runtime.mutableLongStateOf(-1L) }
     val codeState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("······") }
-    val cdState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    androidx.compose.runtime.LaunchedEffect(secret) {
-        while (true) {
+    androidx.compose.runtime.LaunchedEffect(secret, tick) {
+        if (tick < 0) return@LaunchedEffect
+        val w = (System.currentTimeMillis() / 1000) / 30
+        if (w != window.longValue || codeState.value == "······") {
+            window.longValue = w
             codeState.value = com.passvault.app.crypto.Totp.code(secret) ?: "无效密钥"
-            cdState.intValue = com.passvault.app.crypto.Totp.secondsRemaining()
-            kotlinx.coroutines.delay(1000)
         }
     }
     top.yukonga.miuix.kmp.basic.Surface(
-        modifier = modifier,
+        modifier = modifier.clickable {
+            val code = codeState.value
+            if (code.isNotBlank() && code != "······" && code != "无效密钥") {
+                clipboard.setText(androidx.compose.ui.text.AnnotatedString(code))
+                App.toast("已复制验证码 $code")
+            } else {
+                App.toast("验证码还没就绪")
+            }
+        },
         shape = RoundedCornerShape(50),
         color = MiuixTheme.colorScheme.primaryContainer,
     ) {
@@ -164,7 +203,7 @@ fun TotpChip(secret: String, modifier: Modifier = Modifier) {
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                 color = MiuixTheme.colorScheme.onPrimaryContainer,
             )
-            Text("${cdState.intValue}s", fontSize = 10.5.sp, color = MiuixTheme.colorScheme.onPrimaryContainer, modifier = Modifier.alpha(0.7f))
+            Text("${tick}s", fontSize = 10.5.sp, color = MiuixTheme.colorScheme.onPrimaryContainer, modifier = Modifier.alpha(0.7f))
         }
     }
 }

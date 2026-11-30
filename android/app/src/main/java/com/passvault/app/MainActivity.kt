@@ -11,6 +11,7 @@ import com.passvault.app.ui.DetailScreen
 import com.passvault.app.ui.EditScreen
 import com.passvault.app.ui.MainScreen
 import com.passvault.app.ui.LockScreen
+import com.passvault.app.ui.QrScanScreen
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
@@ -34,6 +35,7 @@ fun PassVaultApp() {
             Screen.DETAIL -> DetailScreen()
             Screen.EDIT -> EditScreen()
             Screen.BW_LOGIN -> BwLoginScreen()
+            Screen.QR_SCAN -> QrScanScreen()
         }
     }
 }
