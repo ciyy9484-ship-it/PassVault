@@ -106,7 +106,7 @@
   async function fill(item) {
     if (!item || tabId == null) return;
     try {
-      await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+      await chrome.scripting.executeScript({ target: { tabId }, files: ["content/autofill.js"] });
       const res = await chrome.tabs.sendMessage(tabId, {
         type: "pv-fill",
         username: item.fields?.username || "",
@@ -222,7 +222,7 @@
 
     let injectErr = "";
     try {
-      await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+      await chrome.scripting.executeScript({ target: { tabId }, files: ["content/autofill.js"] });
     } catch (err) {
       injectErr = String((err && err.message) || err);
     }

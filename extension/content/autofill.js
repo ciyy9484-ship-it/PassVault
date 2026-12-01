@@ -1,0 +1,241 @@
+/* PassVault 内容脚本（结构对齐 Bitwarden）：
+ * - document_start 全站注入
+ * - 聚焦账号/密码框时，用 web_accessible_resources 的独立页面做填充菜单
+ * - 菜单与页面用 postMessage 通信，凭据由后台解密后下发
+ * - 提交登录表单时把凭据交给后台「待保存」队列
+ */
+(() => {
+  if (window.__pvAutofill) return;
+  window.__pvAutofill = true;
+
+  const OVERLAY_ID = "pv-overlay-frame";
+  const TOP = window.top === window;
+  let overlay = null;
+  let anchorEl = null;
+  let lastFillAt = 0;
+
+  function setValue(el, value) {
+    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    if (setter) setter.call(el, value);
+    else el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function visible(el) {
+    if (!el || el.disabled) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    return getComputedStyle(el).visibility !== "hidden";
+  }
+
+  function passwordFields(scope) {
+    return Array.from((scope || document).querySelectorAll('input[type="password"]')).filter(visible);
+  }
+
+  function usernameNear(pw) {
+    const scope = pw.form || document;
+    const candidates = Array.from(scope.querySelectorAll("input"))
+      .filter((el) => visible(el) && el !== pw)
+      .filter((el) => ["text", "email", "tel", ""].includes((el.type || "").toLowerCase()));
+    const before = candidates.filter(
+      (el) => el.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    return before[before.length - 1] || candidates[0] || null;
+  }
+
+  function findLoginTarget() {
+    const pws = passwordFields(document);
+    if (pws.length !== 1) return null;
+    return { pw: pws[0], user: usernameNear(pws[0]) };
+  }
+
+  function hostOf(url) {
+    try {
+      return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+    } catch {
+      return "";
+    }
+  }
+
+  function closeOverlay() {
+    if (overlay) overlay.remove();
+    overlay = null;
+    anchorEl = null;
+  }
+
+  function positionOverlay() {
+    if (!overlay || !anchorEl) return;
+    const r = anchorEl.getBoundingClientRect();
+    const width = 320;
+    const height = 260;
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+    let top = r.bottom + 6;
+    if (top + height > window.innerHeight - 8) top = Math.max(8, r.top - height - 6);
+    overlay.style.left = Math.round(left) + "px";
+    overlay.style.top = Math.round(top) + "px";
+  }
+
+  function openOverlay(input) {
+    closeOverlay();
+    const host = hostOf(location.href);
+    if (!host) return;
+    const frame = document.createElement("iframe");
+    frame.id = OVERLAY_ID;
+    frame.src = chrome.runtime.getURL("overlay/menu.html") + "?host=" + encodeURIComponent(host);
+    frame.style.cssText =
+      "all:initial;position:fixed;z-index:2147483647;border:0;width:320px;height:260px;background:transparent;";
+    (document.body || document.documentElement).appendChild(frame);
+    overlay = frame;
+    anchorEl = input;
+    positionOverlay();
+  }
+
+  function fillTarget(username, password) {
+    const target = findLoginTarget();
+    if (!target) return;
+    if (target.user) setValue(target.user, username);
+    setValue(target.pw, password);
+    lastFillAt = Date.now();
+    closeOverlay();
+  }
+
+  window.addEventListener("message", (e) => {
+    if (!overlay || e.source !== overlay.contentWindow) return;
+    const msg = e.data || {};
+    if (msg.type === "pv-fill") {
+      fillTarget(msg.username || "", msg.password || "");
+      return;
+    }
+    if (msg.type === "pv-unlock") {
+      chrome.runtime.sendMessage({ type: "pv-open-popup" }).catch(() => {});
+      closeOverlay();
+      return;
+    }
+    if (msg.type === "pv-close") closeOverlay();
+    if (msg.type === "pv-resize" && overlay) {
+      const h = Math.max(120, Math.min(360, Number(msg.height) || 260));
+      overlay.style.height = h + "px";
+      positionOverlay();
+    }
+  });
+
+  document.addEventListener(
+    "focusin",
+    (e) => {
+      const el = e.target;
+      if (!el || el.tagName !== "INPUT" || !TOP) return;
+      const type = (el.type || "").toLowerCase();
+      if (!["password", "text", "email", "tel"].includes(type)) return;
+      const target = findLoginTarget();
+      if (!target) return;
+      if (el !== target.pw && el !== target.user) return;
+      openOverlay(el);
+    },
+    true
+  );
+
+  document.addEventListener(
+    "mousedown",
+    (e) => {
+      if (!overlay) return;
+      if (e.composedPath && e.composedPath().includes(overlay)) return;
+      closeOverlay();
+    },
+    true
+  );
+
+  document.addEventListener(
+    "focusout",
+    () => {
+      if (!overlay) return;
+      setTimeout(() => {
+        if (!overlay) return;
+        if (document.activeElement === anchorEl) return;
+        closeOverlay();
+      }, 200);
+    },
+    true
+  );
+
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Escape" && overlay) closeOverlay();
+    },
+    true
+  );
+
+  window.addEventListener("scroll", () => { if (overlay) positionOverlay(); }, true);
+  window.addEventListener("resize", () => { if (overlay) positionOverlay(); }, true);
+
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg && msg.type === "pv-ping") {
+      reply({ ok: true, href: location.href });
+      return;
+    }
+    if (!msg || msg.type !== "pv-fill") return;
+    const inputs = Array.from(document.querySelectorAll("input:not([type=hidden]), textarea")).filter(visible);
+    const password =
+      inputs.find((el) => el.type === "password") ||
+      inputs.find((el) => /pass|pwd|secret/i.test(`${el.name} ${el.id} ${el.placeholder}`));
+    const username =
+      inputs.find((el) => /user|email|login|account|name/i.test(`${el.name} ${el.id} ${el.placeholder}`)) ||
+      inputs.find((el) => (el.type === "text" || el.type === "email") && el !== password);
+    if (username) setValue(username, msg.username || "");
+    if (password) setValue(password, msg.password || "");
+    lastFillAt = Date.now();
+    reply({ ok: Boolean(username || password) });
+  });
+
+  function capture(scope) {
+    if (Date.now() - lastFillAt < 30000) return;
+    if (!TOP) return;
+    const pws = passwordFields(scope || document);
+    if (pws.length !== 1) return;
+    const pw = pws[0];
+    const value = pw.value || "";
+    if (!value || value.length > 500) return;
+    const user = usernameNear(pw);
+    chrome.runtime
+      .sendMessage({
+        type: "pv-capture",
+        username: (user?.value || "").slice(0, 200),
+        password: value,
+        title: document.title || "",
+      })
+      .catch(() => {});
+  }
+
+  document.addEventListener(
+    "submit",
+    (e) => {
+      const form = e.target;
+      if (form && form.tagName === "FORM") setTimeout(() => capture(form), 0);
+    },
+    true
+  );
+
+  document.addEventListener(
+    "click",
+    (e) => {
+      const btn = e.target.closest?.('button, input[type="submit"], [role="button"]');
+      if (!btn) return;
+      const form = btn.closest("form");
+      setTimeout(() => capture(form || document), 300);
+    },
+    true
+  );
+
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Enter") return;
+      const el = e.target;
+      if (!el || el.type !== "password") return;
+      setTimeout(() => capture(el.form || document), 300);
+    },
+    true
+  );
+})();

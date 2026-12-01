@@ -175,6 +175,37 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
 
+  // overlay 菜单（扩展页面）按域名要凭据
+  if (msg.type === "pv-creds") {
+    if (sender?.id !== chrome.runtime.id) return;
+    const host = String(msg.host || "").toLowerCase().replace(/^www\./, "");
+    if (!/^[a-z0-9.-]+$/.test(host)) {
+      reply({ ok: false, locked: false, items: [] });
+      return;
+    }
+    (async () => {
+      try {
+        const vault = await readVault();
+        if (!vault) {
+          reply({ ok: true, locked: true, items: [] });
+          return;
+        }
+        const items = (vault.items || [])
+          .filter((it) => !it.deleted && it.type === "password" && matchesHost(it, host))
+          .map((it) => ({
+            id: it.id,
+            title: it.title || "",
+            username: (it.fields && it.fields.username) || "",
+            password: (it.fields && it.fields.password) || "",
+          }));
+        reply({ ok: true, locked: false, items });
+      } catch (e) {
+        reply({ ok: false, error: String((e && e.message) || e), items: [] });
+      }
+    })();
+    return true;
+  }
+
   // 页面在锁定状态下点「解锁 PassVault」：把弹窗页面开成一个标签页
   if (msg.type === "pv-open-popup") {
     if (sender?.id !== chrome.runtime.id) return;

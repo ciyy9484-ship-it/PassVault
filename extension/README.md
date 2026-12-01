@@ -46,6 +46,17 @@ Web 端改了之后，重新拆一次这三个文件即可。**两处扩展专�
 | `clipboardWrite` | 复制密码 / 验证码 |
 | `<all_urls>` | WebDAV 请求不受站点 CORS 限制；填充需要访问当前页面 |
 
+## v1.8.0：按 Bitwarden 结构重写填充层
+
+弹窗保留原 Google 风格 UI；运行时结构改成 Bitwarden 浏览器插件的模式：
+
+- 内容脚本 `content/autofill.js` 在 `document_start` 全站注入（`all_frames: true`）
+- 填充菜单不再用 Shadow DOM，而是 `web_accessible_resources` 里的独立扩展页面 `overlay/menu.html`，以 iframe 形式贴在输入框旁边
+- overlay 页面直接向后台 Service Worker 要凭据，选中后通过 `postMessage` 让内容脚本填值
+- 后台作为数据中枢：解密保险库、去重、登录捕获、角标；内容脚本只做页面探测和 DOM 填值
+
+保留 PassVault 自己的 KDBX/WebDAV 格式——Bitwarden 的云端 API / 组织 / 文件夹同步不适用于本项目。
+
 ## 安全说明（按威胁模型说清楚）
 
 **网页 / 其他扩展读不到你的保险库。** 扩展页面跑在 `chrome-extension://<固定ID>` 这个独立源里，网站 JS 和内容脚本都碰不到它的 `localStorage` 和保险库内存；manifest 里没有 `externally_connectable`、`web_accessible_resources`，没有对网页开放的消息入口。内容脚本只在两种时机动数据：你点「填充」时收到那一条条目的账号密码；你提交登录表单时把这一组账号密码交给后台待保存队列——页面始终拿不到整个保险库。
@@ -63,4 +74,4 @@ Web 端改了之后，重新拆一次这三个文件即可。**两处扩展专�
 
 ## 版本
 
-插件 v1.7.7（保险库格式与 Android 端 v1.7.1 完全一致）
+插件 v1.8.0（保险库格式与 Android 端 v1.7.1 完全一致）
