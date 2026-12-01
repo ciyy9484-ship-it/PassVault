@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
 import com.passvault.app.data.Prefs
+import com.passvault.app.data.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -55,6 +56,7 @@ private val SETTINGS_SUBS = mapOf(
     "backup" to "备份与导入导出",
     "passkeys" to "通行密钥",
     "about" to "关于",
+    "logs" to "日志",
 )
 
 @Composable
@@ -230,6 +232,11 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
             SmallTitle(text = "其他")
             Card(modifier = Modifier.fillMaxWidth()) {
                 SuperArrow(
+                    title = "🧾 日志",
+                    summary = "同步记录、错误原因、崩溃排查",
+                    onClick = { settingsSub = "logs" }
+                )
+                SuperArrow(
                     title = "ℹ️ 关于",
                     summary = "版本与格式说明",
                     onClick = { settingsSub = "about" }
@@ -356,6 +363,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                                         e.message ?: "失败"
                                                     }
                                                 }
+                                                AppLog.log("dav", "测试连接结果：$msg")
                                                 App.toast(msg)
                                                 testing = false
                                             }
@@ -575,6 +583,65 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         PasskeySettingsSection()
                     }
 
+                    "logs" -> {
+                        var logText by remember { mutableStateOf(AppLog.read()) }
+                        SmallTitle(text = "运行日志")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    logText,
+                                    fontSize = 10.5.sp,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 420.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    TextButton(
+                                        text = "复制全部",
+                                        onClick = {
+                                            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                            cm.setPrimaryClip(android.content.ClipData.newPlainText("PassVault 日志", logText))
+                                            App.toast("日志已复制")
+                                        },
+                                    )
+                                    TextButton(
+                                        text = "刷新",
+                                        onClick = {
+                                            logText = AppLog.read()
+                                            App.toast("已刷新")
+                                        },
+                                    )
+                                    TextButton(
+                                        text = "清空",
+                                        onClick = {
+                                            AppLog.clear()
+                                            logText = AppLog.read()
+                                            App.toast("日志已清空")
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        SmallTitle(text = "崩溃日志")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            TextButton(
+                                text = "查看崩溃日志",
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { showCrashLog = true },
+                            )
+                        }
+                        Text(
+                            "同步失败时，这里会记录 HTTP 状态、耗时和错误原因；崩溃日志保留最近 5 次。",
+                            fontSize = 11.5.sp,
+                            color = MiuixTheme.colorScheme.onBackgroundVariant,
+                        )
+                    }
                     "about" -> {
                         SmallTitle(text = "关于")
                         Card(modifier = Modifier.fillMaxWidth()) {

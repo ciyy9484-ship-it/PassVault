@@ -4,6 +4,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 data class DavConfig(
@@ -13,84 +15,183 @@ data class DavConfig(
     val dir: String,
 )
 
-/** 极简 WebDAV 客户端（OkHttp）：GET / PUT / MKCOL / PROPFIND，满足保险库同步所需 */
+/** WebDAV 错误：带 HTTP 状态码和给用户看的中文说明 */
+class DavException(val code: Int, override val message: String) : Exception(message)
+
+/**
+ * WebDAV 客户端（OkHttp）。
+ * 参考 Keyguard 的网络层做法：统一 User-Agent、失败重试一次、错误带类型和可读信息、全流程记日志。
+ */
 class WebDavClient(private val cfg: DavConfig) {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
-    private fun fileUrl() = cfg.url.trimEnd('/') + "/" + cfg.dir.trim('/') + "/vault.bin"
-    private fun kdbxUrl() = cfg.url.trimEnd('/') + "/" + cfg.dir.trim('/') + "/passvault.kdbx"
-    private fun dirUrl() = cfg.url.trimEnd('/') + "/" + cfg.dir.trim('/')
+    private fun base() = cfg.url.trimEnd('/')
+    private fun dirUrl() = base() + "/" + cfg.dir.trim('/')
+    private fun kdbxUrl() = dirUrl() + "/passvault.kdbx"
+    private fun legacyUrl() = dirUrl() + "/vault.bin"
 
     private fun auth(): String? {
         if (cfg.user.isBlank() && cfg.pass.isBlank()) return null
-        val cred = okhttp3.Credentials.basic(cfg.user, cfg.pass, Charsets.UTF_8)
-        return cred
+        return okhttp3.Credentials.basic(cfg.user, cfg.pass, Charsets.UTF_8)
     }
 
-    private fun req(url: String, method: String, body: okhttp3.RequestBody? = null, headers: List<Pair<String, String>> = emptyList()): Request {
-        val b = Request.Builder().url(url).method(method, body)
+    private fun req(
+        url: String,
+        method: String,
+        body: okhttp3.RequestBody? = null,
+        headers: List<Pair<String, String>> = emptyList(),
+    ): Request {
+        val b = Request.Builder()
+            .url(url)
+            .header("User-Agent", "PassVault/Android")
+            .method(method, body)
         auth()?.let { b.header("Authorization", it) }
         headers.forEach { (k, v) -> b.header(k, v) }
         return b.build()
     }
 
+    private fun friendly(code: Int, action: String): String = when (code) {
+        401 -> "$action 失败：账号或密码错误（401）"
+        403 -> "$action 失败：服务器拒绝访问（403）"
+        404 -> "$action 失败：文件或目录不存在（404）"
+        409 -> "$action 失败：目录不存在（409）"
+        423 -> "$action 失败：文件被锁定（423）"
+        507 -> "$action 失败：网盘空间不足（507）"
+        in 500..599 -> "$action 失败：服务器错误（$code）"
+        else -> "$action 失败：HTTP $code"
+    }
+
+    /** 日志里只保留短路径，避免把签名 URL 整个写进去 */
+    private fun shortUrl(u: String): String {
+        val path = u.substringAfter("://", u).substringAfter("/", "")
+        return "/" + path.take(80) + if (path.length > 80) "…" else ""
+    }
+
+    /** 执行请求；网络异常或 5xx 重试一次，并记录耗时与状态码 */
+    private fun execute(request: Request, action: String): Response {
+        var lastError: Exception? = null
+        repeat(2) { attempt ->
+            val start = System.currentTimeMillis()
+            try {
+                val resp = client.newCall(request).execute()
+                val cost = System.currentTimeMillis() - start
+                AppLog.log("dav", "$action ${request.method} ${shortUrl(request.url.toString())} -> ${resp.code} (${cost}ms)")
+                if (resp.code in 500..599 && attempt == 0) {
+                    resp.close()
+                    lastError = DavException(resp.code, friendly(resp.code, action))
+                    return@repeat
+                }
+                return resp
+            } catch (e: IOException) {
+                val cost = System.currentTimeMillis() - start
+                AppLog.log("dav", "$action ${request.method} ${shortUrl(request.url.toString())} 网络异常 (${cost}ms)", e)
+                lastError = Exception("网络错误：${e.message ?: e.javaClass.simpleName}", e)
+                if (attempt == 1) throw lastError!!
+            }
+        }
+        throw lastError ?: Exception("$action 失败")
+    }
+
     /** 返回远端文件字节；远端不存在返回 null */
     fun get(): ByteArray? {
-        client.newCall(req(fileUrl(), "GET", headers = listOf("Accept" to "application/octet-stream"))).execute().use { resp ->
-            when {
-                resp.code == 404 -> return null
-                resp.isSuccessful -> return resp.body?.bytes() ?: throw Exception("响应为空")
-                else -> throw Exception("下载失败 HTTP ${resp.code}")
+        execute(req(legacyUrl(), "GET", headers = listOf("Accept" to "application/octet-stream")), "下载旧格式").use { resp ->
+            return when {
+                resp.code == 404 -> null
+                resp.isSuccessful -> resp.body?.bytes() ?: throw Exception("下载失败：响应为空")
+                else -> throw DavException(resp.code, friendly(resp.code, "下载"))
             }
         }
     }
 
     fun put(bytes: ByteArray) {
         val body = bytes.toRequestBody("application/octet-stream".toMediaType())
-        client.newCall(req(fileUrl(), "PUT", body)).execute().use { resp ->
-            if (!resp.isSuccessful) throw Exception("上传失败 HTTP ${resp.code}")
+        execute(req(legacyUrl(), "PUT", body), "上传旧格式").use { resp ->
+            if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
+        }
+    }
+
+    /** 跟随 3xx 跳转（部分网盘 GET 会 302 到 CDN），最多 3 跳 */
+    private fun follow(resp: Response, action: String): Response {
+        var current = resp
+        var hops = 0
+        while (current.code in 300..399 && hops < 3) {
+            val loc = current.header("Location")
+            if (loc.isNullOrBlank()) break
+            current.close()
+            val next = Request.Builder()
+                .url(loc)
+                .header("User-Agent", "PassVault/Android")
+                .get()
+                .build()
+            current = execute(next, "$action（跳转）")
+            hops++
+        }
+        return current
+    }
+
+    /** 文件是否真的存在于服务器（用于区分「真没有」和「下载失败」） */
+    private fun exists(): Boolean {
+        return try {
+            execute(req(kdbxUrl(), "PROPFIND", headers = listOf("Depth" to "0")), "探测").use { it.code == 207 || it.isSuccessful }
+        } catch (e: Exception) {
+            AppLog.log("dav", "探测文件是否存在失败", e)
+            true // 探测失败时保守认为存在，避免误覆盖
         }
     }
 
     /** KDBX 主格式：远端不存在返回 null */
     fun getKdbx(): ByteArray? {
-        client.newCall(req(kdbxUrl(), "GET", headers = listOf("Accept" to "application/octet-stream"))).execute().use { resp ->
-            when {
-                resp.code == 404 -> return null
-                resp.isSuccessful -> return resp.body?.bytes() ?: throw Exception("响应为空")
-                else -> throw Exception("下载失败 HTTP ${resp.code}")
+        val resp = follow(execute(req(kdbxUrl(), "GET", headers = listOf("Accept" to "application/octet-stream")), "下载"), "下载")
+        resp.use {
+            return when {
+                it.code == 404 -> {
+                    // 网盘可能把「文件存在但下载被拦截」也返回 404，先确认再决定
+                    if (exists()) {
+                        throw Exception("下载失败：文件存在但读取被拒绝（404），请稍后重试或检查网盘权限")
+                    }
+                    null
+                }
+                it.isSuccessful -> it.body?.bytes() ?: throw Exception("下载失败：响应为空")
+                else -> throw DavException(it.code, friendly(it.code, "下载"))
             }
         }
     }
 
     fun putKdbx(bytes: ByteArray) {
         val body = bytes.toRequestBody("application/x-kdbx".toMediaType())
-        client.newCall(req(kdbxUrl(), "PUT", body)).execute().use { resp ->
-            if (!resp.isSuccessful) throw Exception("上传失败 HTTP ${resp.code}")
+        execute(req(kdbxUrl(), "PUT", body), "上传").use { resp ->
+            if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
         }
     }
 
-    /** 创建目录；目录已存在等情况忽略错误 */
+    /** 创建目录；已存在等情况忽略 */
     fun mkcol() {
         try {
-            client.newCall(req(dirUrl(), "MKCOL")).execute().use { }
-        } catch (_: Exception) {
+            execute(req(dirUrl(), "MKCOL"), "创建目录").use { }
+        } catch (e: Exception) {
+            AppLog.log("dav", "创建目录失败（忽略）", e)
         }
     }
 
-    /** 测试连接；成功返回，失败抛异常 */
+    /** 测试连接：先 PROPFIND 目录，再探测文件 */
     fun test() {
-        client.newCall(req(fileUrl(), "PROPFIND", headers = listOf("Depth" to "0"))).execute().use { resp ->
+        execute(req(dirUrl(), "PROPFIND", headers = listOf("Depth" to "0")), "测试连接").use { resp ->
             when {
-                resp.code == 207 || resp.isSuccessful -> Unit
-                resp.code == 401 -> throw Exception("WebDAV 账号或密码错误（HTTP 401）")
-                resp.code == 404 -> Unit // 文件不存在但目录可达也算通（部分服务器如此返回）
-                else -> throw Exception("连接失败 HTTP ${resp.code}，请检查地址是否为 WebDAV")
+                resp.code == 207 || resp.isSuccessful -> return
+                resp.code == 404 -> {
+                    // 目录不存在也算服务器可达
+                    AppLog.log("dav", "测试连接：目录不存在（404），视为可达")
+                    return
+                }
+                else -> throw DavException(resp.code, friendly(resp.code, "测试连接"))
             }
         }
     }

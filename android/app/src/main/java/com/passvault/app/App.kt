@@ -20,6 +20,7 @@ import com.passvault.app.data.Interop
 import com.passvault.app.data.KdbxVault
 import com.passvault.app.data.KeystoreBox
 import com.passvault.app.data.Prefs
+import com.passvault.app.data.AppLog
 import com.passvault.app.data.Vault
 import com.passvault.app.data.VaultItem
 import com.passvault.app.data.VaultStore
@@ -71,6 +72,7 @@ object App {
         appContext = ctx.applicationContext
         // 全应用唯一的 TOTP 秒级心跳（列表 chip 共享，避免每秒 N 个协程）
         com.passvault.app.ui.TotpTicker.start(scope)
+        AppLog.init(appContext)
         installCrashHandler()
     }
 
@@ -80,6 +82,7 @@ object App {
         val default = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {
+                AppLog.log("crash", "未捕获异常 thread=" + t.name, e)
                 val dir = File(appContext.filesDir, "logs").apply { mkdirs() }
                 File(dir, "crash.log").appendText(
                     "\n===== " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date()) +
@@ -192,6 +195,7 @@ object App {
     }
 
     fun lock() {
+        AppLog.log("app", "锁定保险库")
         masterPassword = null
         vault = null
         detailId = null
@@ -331,12 +335,15 @@ object App {
         var dbPw = Prefs.syncPass(appContext)
         syncing = true
         syncStatus = "同步中…"
+        val syncStart = System.currentTimeMillis()
+        AppLog.log("sync", "开始同步（dir=" + Prefs.davDir(appContext) + "）")
         scope.launch {
             var err: String? = null
             try {
                 val dav = davClient() ?: throw Exception("未配置 WebDAV")
                 // 主格式：passvault.kdbx（KeePass 兼容）；旧 vault.bin 自动迁移为 KDBX（旧文件保留作备份）
                 val remoteBytes = withContext(Dispatchers.IO) { dav.getKdbx() }
+                AppLog.log("sync", if (remoteBytes == null) "远端无 KDBX，准备新建" else "远端 KDBX ${remoteBytes.size} 字节")
                 var remote: Vault? = null
                 if (remoteBytes != null) {
                     if (dbPw.isNullOrBlank()) {
@@ -378,20 +385,26 @@ object App {
                 vault = merged
                 val mergedJson = vaultJson.encodeToString(Vault.serializer(), merged)
                 val needPut = remote == null || mergedJson != vaultJson.encodeToString(Vault.serializer(), remote)
+                AppLog.log("sync", "合并完成：local=" + local.items.size + " remote=" + (remote?.items?.size ?: 0) + " merged=" + merged.items.size + " needPut=" + needPut)
                 if (needPut) {
                     withContext(Dispatchers.IO) { dav.putKdbx(KdbxVault.encode(merged, dbPw!!)) }
+                    AppLog.log("sync", "已上传 KDBX")
                 }
                 withContext(Dispatchers.IO) {
                     VaultStore.writeCache(appContext, VaultCrypto.encrypt(pw, mergedJson))
                 }
                 lastSyncAt = System.currentTimeMillis()
                 syncStatus = "已同步 · ${fmtTime(lastSyncAt)}"
+                AppLog.log("sync", "成功，用时 " + (lastSyncAt - syncStart) + "ms")
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
                 syncStatus = "同步失败：$err"
+                AppLog.log("sync", "失败：$err", e)
             } finally {
                 syncing = false
-                if (!silent && err != null) toast("同步失败：$err")
+                if (!silent) {
+                    if (err == null) toast("同步成功 ✓") else toast("同步失败：$err")
+                }
                 onDone?.invoke(err)
             }
         }
