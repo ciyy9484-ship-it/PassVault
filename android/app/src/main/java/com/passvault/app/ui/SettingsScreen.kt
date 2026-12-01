@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.passvault.app.App
 import com.passvault.app.data.Prefs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -258,6 +259,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 TextField(
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                     value = davUrl,
                                     onValueChange = { davUrl = it },
                                     label = "服务器地址",
@@ -265,6 +267,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     singleLine = true,
                                 )
                                 TextField(
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                     value = davUser,
                                     onValueChange = { davUser = it },
                                     label = "账号",
@@ -272,6 +275,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     singleLine = true,
                                 )
                                 TextField(
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                     value = davPass,
                                     onValueChange = { davPass = it },
                                     label = "密码 / 应用密码",
@@ -280,6 +284,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     visualTransformation = PasswordVisualTransformation(),
                                 )
                                 TextField(
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                     value = davDir,
                                     onValueChange = { davDir = it },
                                     label = "目录名",
@@ -298,17 +303,19 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                         onClick = {
                                             saveDav()
                                             testing = true
-                                            App.scope.launch(Dispatchers.IO) {
-                                                val msg = try {
-                                                    val pass = Prefs.davPass(ctx) ?: "密码无法解密，请重新输入"
-                                                    com.passvault.app.data.WebDavClient(
-                                                        com.passvault.app.data.DavConfig(
-                                                            Prefs.davUrl(ctx), Prefs.davUser(ctx), pass, Prefs.davDir(ctx)
-                                                        )
-                                                    ).test()
-                                                    "连接成功 ✓"
-                                                } catch (e: Exception) {
-                                                    e.message ?: "失败"
+                                            App.scope.launch {
+                                                val msg = withContext(Dispatchers.IO) {
+                                                    try {
+                                                        val pass = Prefs.davPass(ctx) ?: "密码无法解密，请重新输入"
+                                                        com.passvault.app.data.WebDavClient(
+                                                            com.passvault.app.data.DavConfig(
+                                                                Prefs.davUrl(ctx), Prefs.davUser(ctx), pass, Prefs.davDir(ctx)
+                                                            )
+                                                        ).test()
+                                                        "连接成功 ✓"
+                                                    } catch (e: Exception) {
+                                                        e.message ?: "失败"
+                                                    }
                                                 }
                                                 App.toast(msg)
                                                 testing = false

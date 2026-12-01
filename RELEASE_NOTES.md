@@ -1,18 +1,15 @@
-# PassVault v1.7.1
+# PassVault v1.7.2
 
-## 改进：通行密钥对齐 Monica / WebAuthn 规范
+## 修复
 
-- **浏览器中介流**：系统给了 `clientDataHash` 时，直接用它签名，返回的 `clientDataJSON` 不再塞 `androidPackageName` / `crossOrigin`——修复 Microsoft 等站点「密钥登录失败」的验签不匹配问题
-- **origin 解析链**：请求 JSON 的 `origin` → 特权浏览器 origin（Google 浏览器签名白名单）→ 调用方签名证书 `android:apk-key-hash` → `https://rpId` 兜底
-- **clientDataJSON 补齐 `crossOrigin:false`**（原生 App 流），符合 WebAuthn L2
-- 新增 6 个单元测试，单测总数 46/46 通过
+- **WebDAV 设置闪退**：点「测试连接」时 `App.toast` 在 IO 线程直接调用 Toast，Android 抛
+  `NullPointerException: Can't toast on a thread that has not called Looper.prepare()` 导致闪退。
+  Toast 现在统一切回主线程；测试连接的 UI 状态也改回主线程更新。
+- **WebDAV 输入框**加 `heightIn(min = 48.dp)`，避免键盘弹出/空间不足时被压成 0 高度触发
+  miuix TextField 绘制崩溃。
 
 ## 验证
 
-- MuMu（Android 15 / API 35）端到端自检：创建 → 断言 → 签名验证 → userHandle 一致，全链路通过
-- 对照 Monica-Pass/Monica 的 `passkey` 模块实现逐项核对（origin 解析、clientDataHash、crossOrigin）
-
-## 说明
-
-- 仍需 Android 14+ 且启用 PassVault 为通行密钥提供方；AOSP 模拟器的启用方式见设置页提示
-- 暂不支持硬件安全密钥（CTAP2）、PRF 扩展、RS256
+- MuMu（Android 15）实测：进入 设置 → 同步与自动锁定 → 输入 WebDAV 地址/账号/密码 → 点「测试连接」，
+  不再闪退，结果以 Toast 正常提示。
+- 123pan WebDAV（https://webdav.123pan.cn/webdav）端点连通性验证：PROPFIND 207 / MKCOL 201。

@@ -1,6 +1,8 @@
 package com.passvault.app
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import android.widget.Toast
 import androidx.biometric.BiometricManager
@@ -109,7 +111,10 @@ object App {
     }
 
     fun toast(msg: String) {
-        Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
+        val ctx = appContext
+        val show = { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
+        if (Looper.myLooper() == Looper.getMainLooper()) show()
+        else Handler(Looper.getMainLooper()).post(show)
     }
 
     fun fmtTime(ts: Long): String =
