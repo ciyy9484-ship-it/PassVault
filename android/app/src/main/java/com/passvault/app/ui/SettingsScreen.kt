@@ -96,6 +96,11 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     // 导入密码弹窗
     var importPw by remember { mutableStateOf("") }
 
+    // 从 WebDAV 导入（两端主密码不一致时）
+    var showDavImport by remember { mutableStateOf(false) }
+    var davImportPw by remember { mutableStateOf("") }
+    var davImporting by remember { mutableStateOf(false) }
+
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
@@ -332,6 +337,16 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     )
                                 }
                             }
+                            TextButton(
+                                text = "⬇ 从 WebDAV 导入（需远端主密码）",
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = davUrl.isNotBlank(),
+                                onClick = {
+                                    saveDav()
+                                    davImportPw = ""
+                                    showDavImport = true
+                                },
+                            )
                         }
                         Card(modifier = Modifier
                             .fillMaxWidth()
@@ -570,6 +585,54 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         }
                     }
                 }
+        }
+    }
+
+    // 从 WebDAV 导入（远端主密码可能与本机不同）
+    SuperDialog(show = showDavImport, title = "从 WebDAV 导入", onDismissRequest = { if (!davImporting) showDavImport = false }) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "输入 WebDAV 上那份保险库的主密码（可能和你本机的不一样）。导入后会合并到本机，并用本机主密码重新上传。",
+                fontSize = 12.sp,
+                color = MiuixTheme.colorScheme.onBackgroundVariant,
+            )
+            TextField(
+                davImportPw,
+                { davImportPw = it },
+                label = "远端保险库的主密码",
+                useLabelAsPlaceholder = true,
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = { showDavImport = false },
+                    modifier = Modifier.weight(1f),
+                    enabled = !davImporting,
+                ) { Text("取消") }
+                Button(
+                    onClick = {
+                        if (davImporting) return@Button
+                        if (davImportPw.isBlank()) {
+                            App.toast("请输入远端主密码")
+                            return@Button
+                        }
+                        davImporting = true
+                        App.importRemoteWithPassword(davImportPw) { err ->
+                            davImporting = false
+                            if (err == null) {
+                                showDavImport = false
+                                App.toast("已导入并合并 ✓")
+                            } else {
+                                App.toast("导入失败：$err")
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = !davImporting,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) { Text(if (davImporting) "导入中…" else "导入") }
+            }
         }
     }
 

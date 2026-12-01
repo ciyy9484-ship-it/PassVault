@@ -1,15 +1,20 @@
-# PassVault v1.7.2
+# PassVault v1.7.3
 
-## 修复
+## 新功能：两端主密码不一致时的导入
 
-- **WebDAV 设置闪退**：点「测试连接」时 `App.toast` 在 IO 线程直接调用 Toast，Android 抛
-  `NullPointerException: Can't toast on a thread that has not called Looper.prepare()` 导致闪退。
-  Toast 现在统一切回主线程；测试连接的 UI 状态也改回主线程更新。
-- **WebDAV 输入框**加 `heightIn(min = 48.dp)`，避免键盘弹出/空间不足时被压成 0 高度触发
-  miuix TextField 绘制崩溃。
+WebDAV 上的 KDBX 是用「主密码」加密的，两台设备主密码不同就解不开。新增：
+
+- 设置 → 同步与自动锁定 → **⬇ 从 WebDAV 导入（需远端主密码）**
+- 输入远端保险库的主密码 → 解密远端 → 合并本机数据 → 用本机主密码重新上传
+- 同步遇到密码不一致时，错误提示会引导到该入口
+
+## 说明
+
+- 导入只使用远端密码解密一次，不保存远端密码
+- 合并规则与普通同步一致：同 id 取 updatedAt 较新者
+- 导入完成后，另一台设备需要用它自己的密码再做一次同样的导入（或改用相同主密码）
 
 ## 验证
 
-- MuMu（Android 15）实测：进入 设置 → 同步与自动锁定 → 输入 WebDAV 地址/账号/密码 → 点「测试连接」，
-  不再闪退，结果以 Toast 正常提示。
-- 123pan WebDAV（https://webdav.123pan.cn/webdav）端点连通性验证：PROPFIND 207 / MKCOL 201。
+- 本地构造「远端密码为 test654321、本机为 test123456」的场景，导入后数据合并、远端重新用本机密码加密
+- MuMu 实测通过

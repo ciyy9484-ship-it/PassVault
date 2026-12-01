@@ -340,7 +340,7 @@ object App {
                     remote = try {
                         withContext(Dispatchers.IO) { KdbxVault.decode(remoteBytes, pw) }
                     } catch (e: KdbxVault.KdbxBadPassword) {
-                        if (!force) throw Exception("WebDAV 上的 KDBX 主密码与本机不一致，请用新主密码重新解锁")
+                        if (!force) throw Exception("WebDAV 上的保险库使用了另一个主密码，可到设置里用「从 WebDAV 导入」合并")
                         null // 修改主密码后远端仍是旧密码：以本机为准覆盖
                     }
                 } else {
@@ -522,6 +522,39 @@ object App {
                 onDone(null)
             } catch (e: Exception) {
                 onDone(if (e is VaultCrypto.BadPasswordException) "当前主密码不正确" else e.message ?: "修改失败")
+            }
+        }
+    }
+
+    /**
+     * 用「远端 KDBX 的主密码」解密 WebDAV 上的保险库，合并到本机，再用本机主密码重新上传。
+     * 解决两台设备主密码不一致时的导入问题。
+     */
+    fun importRemoteWithPassword(remotePw: String, onDone: (String?) -> Unit) {
+        val localPw = masterPassword ?: run { onDone("未解锁"); return }
+        scope.launch {
+            try {
+                val dav = davClient() ?: throw Exception("未配置 WebDAV")
+                syncStatus = "正在从 WebDAV 导入…"
+                val remoteBytes = withContext(Dispatchers.IO) { dav.getKdbx() }
+                    ?: throw Exception("WebDAV 上没有保险库文件")
+                val remote = withContext(Dispatchers.IO) { KdbxVault.decode(remoteBytes, remotePw) }
+                val local = vault ?: Vault()
+                val merged = mergeVaults(local, remote).first
+                vault = merged
+                val json = vaultJson.encodeToString(Vault.serializer(), merged)
+                withContext(Dispatchers.IO) { dav.putKdbx(KdbxVault.encode(merged, localPw)) }
+                withContext(Dispatchers.IO) {
+                    VaultStore.writeCache(appContext, VaultCrypto.encrypt(localPw, json))
+                }
+                dataVersion++
+                lastSyncAt = System.currentTimeMillis()
+                syncStatus = "已导入并合并 · ${fmtTime(lastSyncAt)}"
+                onDone(null)
+            } catch (e: KdbxVault.KdbxBadPassword) {
+                onDone("远端主密码不正确")
+            } catch (e: Exception) {
+                onDone(e.message ?: "导入失败")
             }
         }
     }
