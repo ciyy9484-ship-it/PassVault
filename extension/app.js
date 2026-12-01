@@ -86,7 +86,8 @@ function loadCfg() {
   try { S.cfg = JSON.parse(localStorage.getItem(LS_CFG)) || {}; } catch { S.cfg = {}; }
   S.cfg.autosync = S.cfg.autosync !== false;
   S.cfg.lockMin = S.cfg.lockMin ?? 5;
-  S.cfg.rememberSess = S.cfg.rememberSess !== false;
+  // 扩展里默认不把主密码写进 sessionStorage（Web 端原为默认记住）
+  S.cfg.rememberSess = S.cfg.rememberSess === true;
   if (S.cfg.theme === undefined) S.cfg.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 function saveCfg() { localStorage.setItem(LS_CFG, JSON.stringify(S.cfg)); applyTheme(); }

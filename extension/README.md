@@ -24,7 +24,7 @@
 
 `popup.html` / `style.css` / `app.js` 由 `web/index.html` 拆出，**逻辑完全复用**：同一套 `docs/vault-format.md` 加密格式（PBKDF2-HMAC-SHA256 310000 + AES-256-GCM）、同一套 TOTP、同一套 WebDAV 同步。`extension.js` / `content.js` 是插件特有的「当前网站匹配 + 填充」层。
 
-Web 端改了之后，重新拆一次这三个文件即可（CSS 末尾的「Chrome 扩展弹窗」段落要保留）。
+Web 端改了之后，重新拆一次这三个文件即可。**两处扩展专属补丁要保留**：`style.css` 末尾的「Chrome 扩展弹窗」段落；`app.js` 的 `loadCfg()` 里 `rememberSess` 默认为 `false`（Web 端默认是 `true`）。另外 `popup.html` 的 `<head>` 里要有 `<link rel="stylesheet" href="style.css">`。
 
 ## 权限说明
 
@@ -36,11 +36,18 @@ Web 端改了之后，重新拆一次这三个文件即可（CSS 末尾的「Chr
 | `clipboardWrite` | 复制密码 / 验证码 |
 | `<all_urls>` | WebDAV 请求不受站点 CORS 限制；填充需要访问当前页面 |
 
-## 安全说明
+## 安全说明（按威胁模型说清楚）
 
-- 保险库密文存在扩展自己的 `localStorage` 里，主密码只在内存/会话中，不写盘
-- 私钥数据不会发给任何第三方；WebDAV 只连你配置的地址
-- 银行、支付等页面可能禁止脚本注入，填充会失败——手动复制更安全
+**网页 / 其他扩展读不到你的保险库。** 扩展页面跑在 `chrome-extension://<固定ID>` 这个独立源里，网站 JS 和内容脚本都碰不到它的 `localStorage`；manifest 里没有 `externally_connectable`、`web_accessible_resources`，也没有常驻后台监听外部消息。填充脚本只在你点「填充」时才注入，而且只收到那一条条目的账号密码——页面拿不到整个保险库。
+
+**本机层面要注意的点：**
+
+- 保险库缓存是**密文**（PBKDF2-HMAC-SHA256 310000 + AES-256-GCM），拿到浏览器配置目录也没有主密码就解不开
+- 主密码默认**不**写进 `sessionStorage`；只有你手动勾「本次会话记住」才会存（扩展版已改默认，Web 端仍是默认记住）
+- **WebDAV 账号密码目前以明文存在扩展配置里**（同样只有这个扩展源能读）。如果你电脑会被别人用、或者用共享浏览器配置，建议别在插件里保存 WebDAV 密码；这一项后续会改成用主密码加密
+- 剪贴板复制是浏览器行为，粘贴到哪由你决定；银行/支付页常禁止脚本注入，填充失败就手动复制
+
+简单说：防网站偷读是够的；防「能操作你电脑的人」还不够，主要是 WebDAV 密码那一项。
 
 ## 版本
 
