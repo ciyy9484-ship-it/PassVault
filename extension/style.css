@@ -272,3 +272,21 @@ main { max-height: 430px; overflow-y: auto; }
   border-radius: 999px;
   z-index: 9999;
 }
+
+/* 待保存登录信息 */
+.pending-panel { background: #fff7e6; }
+[data-theme="dark"] .pending-panel { background: #3a2f1c; }
+.pending-panel .sp-title { color: #b26a00; font-weight: 600; }
+[data-theme="dark"] .pending-panel .sp-title { color: #ffcc80; }
+.sp-user {
+  display: block;
+  font-size: 11px;
+  color: var(--sub);
+  margin-top: 1px;
+}
+.sp-row button.ghost {
+  background: transparent;
+  color: var(--sub);
+  border: 1px solid var(--border);
+}
+.sp-row button.ghost:hover { background: rgba(0, 0, 0, .04); }

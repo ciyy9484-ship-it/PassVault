@@ -31,7 +31,7 @@
 ## 浏览器插件（Chrome / Edge）
 
 `extension/` 是 Manifest V3 浏览器插件，复用 Web 端同一套加密 / TOTP / WebDAV 逻辑：
-解锁保险库、搜索与复制密码、TOTP 倒计时、按当前网站匹配并一键填充。
+解锁保险库、搜索与复制密码、TOTP 倒计时、按当前网站匹配并一键填充，登录后一键保存新账号。
 
 安装：`chrome://extensions` → 开启「开发者模式」→「加载已解压的扩展程序」→ 选 `extension/` 目录。详细说明见 [extension/README.md](extension/README.md)。
 

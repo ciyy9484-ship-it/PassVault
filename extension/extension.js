@@ -1,4 +1,6 @@
-/* PassVault Chrome 扩展附加层：当前网站凭据 + 一键填充
+/* PassVault Chrome 扩展附加层：
+ * 1) 当前网站凭据 + 一键填充
+ * 2) 「待保存」登录信息确认（Bitwarden 式：捕获后必须用户点保存）
  * 保险库解锁 / 加密 / TOTP / WebDAV 全部复用 app.js（与 Web 端同源） */
 (() => {
   const $ = (sel) => document.querySelector(sel);
@@ -8,6 +10,8 @@
 
   let tabId = null;
   let host = "";
+
+  const PENDING_KEY = "pv_pending";
 
   function hostOf(url) {
     try {
@@ -31,7 +35,9 @@
     return itemHosts(item).some((ih) => ih === h || h.endsWith("." + ih) || ih.endsWith("." + h));
   }
 
-  function render() {
+  // ---------- 当前网站 ----------
+
+  function renderSite() {
     const panel = $("#sitePanel");
     if (!panel) return;
     const vault = typeof S !== "undefined" ? S.vault : null;
@@ -75,12 +81,102 @@
     }
   }
 
+  // ---------- 待保存的登录信息 ----------
+
+  async function readPending() {
+    const got = await chrome.storage.local.get(PENDING_KEY);
+    const list = Array.isArray(got[PENDING_KEY]) ? got[PENDING_KEY] : [];
+    const now = Date.now();
+    return list.filter((x) => x && now - Number(x.ts || 0) < 3600000);
+  }
+
+  async function persistPending(list) {
+    await chrome.storage.local.set({ [PENDING_KEY]: list });
+    try { await chrome.runtime.sendMessage({ type: "pv-pending-refresh" }); } catch { /* worker 未醒 */ }
+  }
+
+  async function refreshPending() {
+    const panel = $("#pendingPanel");
+    if (!panel) return;
+    const vault = typeof S !== "undefined" ? S.vault : null;
+    const list = await readPending();
+    if (!vault || !list.length) {
+      panel.hidden = true;
+      panel.innerHTML = "";
+      return;
+    }
+    panel.hidden = false;
+    panel.innerHTML =
+      '<div class="sp-title">待保存的登录信息 · ' + list.length + "</div>" +
+      list.map((rec) => {
+        const label = esc(rec.host || rec.title || "网站");
+        const user = esc(rec.username || "（无账号）");
+        return '<div class="sp-row"><div class="sp-name">🌐 ' + label +
+          '<span class="sp-user">' + user + "</span></div>" +
+          '<button type="button" data-pv-save="' + esc(rec.id) + '">保存</button>' +
+          '<button type="button" class="ghost" data-pv-skip="' + esc(rec.id) + '">忽略</button></div>';
+      }).join("");
+    panel.querySelectorAll("button[data-pv-save]").forEach((btn) => {
+      const rec = list.find((x) => x.id === btn.dataset.pvSave);
+      btn.addEventListener("click", () => saveRecord(rec));
+    });
+    panel.querySelectorAll("button[data-pv-skip]").forEach((btn) => {
+      const rec = list.find((x) => x.id === btn.dataset.pvSkip);
+      btn.addEventListener("click", () => dismiss(rec));
+    });
+  }
+
+  async function dismiss(rec) {
+    const list = await readPending();
+    await persistPending(list.filter((x) => x.id !== rec.id));
+    await refreshPending();
+  }
+
+  async function saveRecord(rec) {
+    if (!rec || !S.vault) return;
+    const existing = S.vault.items.find((it) =>
+      !it.deleted && it.type === "password" &&
+      hostOf(it.fields?.url) === rec.host &&
+      (it.fields?.username || "") === (rec.username || "")
+    );
+    if (existing) {
+      if (!confirm("已存在 " + rec.host + " 的账号「" + (rec.username || "无账号") + "」，更新密码吗？")) return;
+      existing.fields.password = rec.password;
+      existing.updatedAt = Date.now();
+    } else {
+      S.vault.items.push({
+        id: crypto.randomUUID(),
+        type: "password",
+        title: rec.host || rec.title || "新登录",
+        favorite: false,
+        tags: [],
+        deleted: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        fields: {
+          username: rec.username || "",
+          password: rec.password,
+          url: rec.url || ("https://" + rec.host),
+        },
+        entries: [],
+      });
+    }
+    await saveLocalVault(S.vault);
+    await dismiss(rec);
+    if (typeof renderTab === "function") renderTab();
+    if (typeof renderSite === "function") renderSite();
+    if (typeof toast === "function") toast("已保存到保险库");
+  }
+
+  // ---------- 初始化 ----------
+
   function wrapGlobal(name) {
     const original = window[name];
     if (typeof original !== "function") return;
     window[name] = function (...args) {
       const r = original.apply(this, args);
-      render();
+      renderSite();
+      refreshPending();
       return r;
     };
   }
@@ -95,8 +191,8 @@
     } catch { /* 没有标签页权限时只禁用填充 */ }
     wrapGlobal("renderTab");
     wrapGlobal("enterApp");
-    window.addEventListener("load", render);
-    setTimeout(render, 300);
+    window.addEventListener("load", () => { renderSite(); refreshPending(); });
+    setTimeout(() => { renderSite(); refreshPending(); }, 300);
   }
 
   if (document.readyState === "complete") init();

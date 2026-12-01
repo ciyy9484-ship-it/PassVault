@@ -80,7 +80,7 @@ async function totpCode(secretB32, period = 30, digits = 6) {
 function totpRemaining(period = 30) { return period - (Math.floor(Date.now() / 1000) % period); }
 
 /* ---------- 全局状态 ---------- */
-const S = { mpw: null, vault: null, cfg: null, tab: "passwords", notesFilter: "all", search: "", syncing: false, lastSyncOk: null, editing: null, genTarget: null, askPwResolve: null };
+const S = { mpw: null, vault: null, cfg: null, tab: "passwords", notesFilter: "all", search: "", syncing: false, lastSyncOk: null, editing: null, genTarget: null, askPwResolve: null, davPass: null };
 
 function loadCfg() {
   try { S.cfg = JSON.parse(localStorage.getItem(LS_CFG)) || {}; } catch { S.cfg = {}; }
@@ -134,9 +134,35 @@ function davUrl() {
   const dir = (S.cfg.dav.dir || "passvault").replace(/^\/+|\/+$/g, "");
   return { dir, file: `${base}/${dir}/vault.bin`, mkcol: `${base}/${dir}` };
 }
+/* ---------- WebDAV 密码：用主密码加密存储，只在解锁后解密到内存 ---------- */
+async function encryptSecret(text) {
+  return bytesToB64(await encryptVault(S.mpw, text));
+}
+async function decryptSecret(b64) {
+  return await decryptVault(S.mpw, b64ToBytes(b64));
+}
+async function loadDavPass() {
+  S.davPass = null;
+  const d = S.cfg.dav || {};
+  // 老版本明文迁移：拿到主密码后立刻加密，删除明文
+  if (typeof d.password === "string" && d.password) {
+    try {
+      d.passwordEnc = await encryptSecret(d.password);
+      S.davPass = d.password;
+      delete d.password;
+      saveCfg();
+    } catch { /* 迁移失败就先用内存值跑，下次再试 */ S.davPass = d.password; }
+    return;
+  }
+  if (d.passwordEnc) {
+    try { S.davPass = await decryptSecret(d.passwordEnc); } catch { S.davPass = null; }
+  }
+}
 function davHeaders(extra = {}) {
   const h = { ...extra };
-  if (S.cfg.dav.username || S.cfg.dav.password) h.Authorization = "Basic " + btoa(unescape(encodeURIComponent((S.cfg.dav.username || "") + ":" + (S.cfg.dav.password || ""))));
+  const user = S.cfg.dav?.username || "";
+  const pass = S.davPass || "";
+  if (user || pass) h.Authorization = "Basic " + btoa(unescape(encodeURIComponent(user + ":" + pass)));
   return h;
 }
 async function davRaw(url, method, extra, body) {
@@ -259,27 +285,38 @@ async function unlockFlow(password) {
   if (bytes) {
     try {
       const json = await decryptVault(password, bytes);
+      S.mpw = password;
+      await loadDavPass();
       enterApp(password, JSON.parse(json));
       return true;
     } catch (e) {
+      S.mpw = null; S.davPass = null;
       if (e.message === "BAD_PASSWORD") return false;
       throw e;
     }
   }
   if (davConfigured()) {
-    const remoteBytes = await davGet();
-    if (!remoteBytes) throw new Error("WebDAV 上还没有保险库文件，请先「创建新保险库」");
-    const json = await decryptVault(password, remoteBytes);
-    const vault = JSON.parse(json);
-    cachePut(await encryptVault(password, json));
-    enterApp(password, vault);
-    return true;
+    S.mpw = password;
+    await loadDavPass();
+    try {
+      const remoteBytes = await davGet();
+      if (!remoteBytes) throw new Error("WebDAV 上还没有保险库文件，请先「创建新保险库」");
+      const json = await decryptVault(password, remoteBytes);
+      const vault = JSON.parse(json);
+      cachePut(await encryptVault(password, json));
+      enterApp(password, vault);
+      return true;
+    } catch (e) {
+      S.mpw = null; S.davPass = null;
+      throw e;
+    }
   }
   throw new Error("EMPTY");
 }
 async function createVaultFlow(password) {
   const vault = newVault();
   S.mpw = password; S.vault = vault;
+  await loadDavPass();
   cachePut(await encryptVault(password, JSON.stringify(vault)));
   if (davConfigured()) { try { await davMkcol(); await davPut(await encryptVault(password, JSON.stringify(vault))); toast("已上传到 WebDAV"); } catch (e) { toast("WebDAV 上传失败：" + e.message); } }
   enterApp(password, vault);
@@ -581,7 +618,7 @@ function renderSettingsTab() {
     <input id="sDavUrl" value="${esc(d.url || "")}" placeholder="https://…">
     <div class="grid2">
       <div><label>账号</label><input id="sDavUser" value="${esc(d.username || "")}" autocomplete="off"></div>
-      <div><label>密码 / 应用密码</label><input id="sDavPass" type="password" value="${esc(d.password || "")}" autocomplete="off"></div>
+      <div><label>密码 / 应用密码</label><input id="sDavPass" type="password" value="" placeholder="${(d.passwordEnc || d.password) ? "已加密保存（留空不修改）" : "WebDAV 密码"}" autocomplete="off"></div>
     </div>
     <label>目录名</label><input id="sDavDir" value="${esc(d.dir || "passvault")}">
     <div class="row-actions" style="margin-top:10px">
@@ -611,27 +648,35 @@ function renderSettingsTab() {
     <div class="sect">危险区</div>
     <div class="row-actions" style="margin-top:6px"><button class="btn danger" id="sWipe">清空本机数据（不影响 WebDAV）</button></div>
     <div class="note">PassVault v1.1 · AES-256-GCM + PBKDF2(310000) · 主密码不离开本机<br>支持 TOTP 两步验证码 · 与 Android 端共用同一加密格式与 WebDAV 文件</div>`;
-  $("#sDavTest").onclick = async () => { saveDav(); try { await davTest(); toast("连接成功 ✓"); } catch (e) { toast("连接失败：" + e.message + "（若为浏览器 CORS 拦截，请把本页部署到与 WebDAV 同域，或给 WebDAV 加 CORS 响应头）", 4200); } };
-  $("#sSyncNow").onclick = () => { saveDav(); syncNow().catch(() => {}); };
+  $("#sDavTest").onclick = async () => { await saveDav(); try { await davTest(); toast("连接成功 ✓"); } catch (e) { toast("连接失败：" + e.message + "（若为浏览器 CORS 拦截，请把本页部署到与 WebDAV 同域，或给 WebDAV 加 CORS 响应头）", 4200); } };
+  $("#sSyncNow").onclick = async () => { await saveDav(); syncNow().catch(() => {}); };
   $("#sAutosync").onchange = e => { S.cfg.autosync = e.target.checked; saveCfg(); refreshSyncUI(); if (S.cfg.autosync) scheduleSync(); };
   $("#sRemember").onchange = e => { S.cfg.rememberSess = e.target.checked; saveCfg(); };
   $("#sLockMin").onchange = e => { S.cfg.lockMin = +e.target.value; saveCfg(); };
   $("#sTheme").onchange = e => { S.cfg.theme = e.target.value; saveCfg(); };
   $("#sExport").onclick = exportVault;
-  $("#sImport").onclick = () => { saveDav(); $("#fileImport").click(); };
+  $("#sImport").onclick = async () => { await saveDav(); $("#fileImport").click(); };
   $("#sChangePw").onclick = openChangePw;
   $("#sWipe").onclick = () => showConfirm("清空本机数据", "将删除本浏览器中的保险库缓存与设置（WebDAV 上的文件不受影响）。确定吗？", () => {
     cacheClear(); sessionStorage.removeItem(SS_MPW);
     showConfirm("再次确认", "真的要清空吗？此操作不可恢复。", () => location.reload());
   });
 }
-function saveDav() {
-  S.cfg.dav = {
+async function saveDav() {
+  const prev = S.cfg.dav || {};
+  const typed = $("#sDavPass")?.value || "";
+  const dav = {
     url: $("#sDavUrl").value.trim(),
     username: $("#sDavUser").value.trim(),
-    password: $("#sDavPass").value,
     dir: $("#sDavDir").value.trim() || "passvault"
   };
+  if (typed) {
+    dav.passwordEnc = await encryptSecret(typed);
+    S.davPass = typed;
+  } else if (prev.passwordEnc) {
+    dav.passwordEnc = prev.passwordEnc;
+  }
+  S.cfg.dav = dav;
   saveCfg(); refreshSyncUI();
 }
 function refreshSyncUI() {
@@ -746,7 +791,7 @@ $("#genUse").onclick = useGen;
 /* ---------- 锁定 & 自动锁定 ---------- */
 function lockNow() {
   if (S.cfg.autosync && davConfigured() && S.syncing === false) { syncNow({ silent: true }).catch(() => {}); }
-  S.mpw = null; S.vault = null;
+  S.mpw = null; S.vault = null; S.davPass = null;
   sessionStorage.removeItem(SS_MPW);
   $("#app").style.display = "none"; $("#lock").style.display = "flex";
   $("#modeCreate").classList.add("hidden");
