@@ -87,7 +87,8 @@ function loadCfg() {
   S.cfg.autosync = S.cfg.autosync !== false;
   S.cfg.lockMin = S.cfg.lockMin ?? 5;
   // 扩展里默认不把主密码写进 sessionStorage（Web 端原为默认记住）
-  S.cfg.rememberSess = S.cfg.rememberSess === true;
+  // 扩展里默认「关闭浏览器前免输主密码」，实际存放在 chrome.storage.session（内存）
+  S.cfg.rememberSess = S.cfg.rememberSess !== false;
   if (S.cfg.theme === undefined) S.cfg.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 function saveCfg() { localStorage.setItem(LS_CFG, JSON.stringify(S.cfg)); applyTheme(); }
@@ -627,7 +628,7 @@ function renderSettingsTab() {
     </div>
     <label class="chk"><div class="switch"><input type="checkbox" id="sAutosync" ${S.cfg.autosync ? "checked" : ""}><span class="knob"></span></div> 自动同步（修改后自动推送到 WebDAV）</label>
     <div class="sect">安全</div>
-    <label class="chk"><div class="switch"><input type="checkbox" id="sRemember" ${S.cfg.rememberSess ? "checked" : ""}><span class="knob"></span></div> 本会话记住主密码（仅当前标签页）</label>
+    <label class="chk"><div class="switch"><input type="checkbox" id="sRemember" ${S.cfg.rememberSess ? "checked" : ""}><span class="knob"></span></div> 关闭浏览器前免输主密码（只存在内存里）</label>
     <label>自动锁定（无操作后）</label>
     <select id="sLockMin">
       ${[0, 1, 5, 10, 30].map(v => `<option value="${v}" ${S.cfg.lockMin === v ? "selected" : ""}>${v === 0 ? "不自动锁定" : v + " 分钟"}</option>`).join("")}

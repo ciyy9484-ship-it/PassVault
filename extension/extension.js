@@ -13,6 +13,39 @@
 
   const PENDING_KEY = "pv_pending";
 
+  // 会话主密码：存在 chrome.storage.session（内存），浏览器关闭即清空
+  const SESSION_KEY = "pv_mpw";
+
+  function saveSessionPassword(pw) {
+    if (!pw) return;
+    chrome.storage.session.set({ [SESSION_KEY]: pw }).catch(() => {});
+  }
+
+  function clearSessionPassword() {
+    chrome.storage.session.remove(SESSION_KEY).catch(() => {});
+  }
+
+  async function tryAutoUnlock() {
+    if (typeof S === "undefined" || !S.cfg) return false;
+    if (S.cfg.rememberSess === false) return false;
+    if (S.vault) return true;
+    let pw = null;
+    try {
+      const got = await chrome.storage.session.get(SESSION_KEY);
+      pw = got?.[SESSION_KEY] || null;
+    } catch { return false; }
+    if (!pw) return false;
+    if (typeof cacheGet === "function" && !cacheGet()) return false;
+    try {
+      const ok = await unlockFlow(pw);
+      if (!ok) clearSessionPassword();
+      return Boolean(ok);
+    } catch {
+      clearSessionPassword();
+      return false;
+    }
+  }
+
   function hostOf(url) {
     try {
       return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
@@ -181,6 +214,32 @@
     };
   }
 
+  function wrapSession() {
+    const enter = window.enterApp;
+    if (typeof enter === "function") {
+      window.enterApp = function (password, vault) {
+        const r = enter.apply(this, arguments);
+        if (S.cfg?.rememberSess !== false) saveSessionPassword(password);
+        return r;
+      };
+    }
+    const lock = window.lockNow;
+    if (typeof lock === "function") {
+      window.lockNow = function () {
+        clearSessionPassword();
+        return lock.apply(this, arguments);
+      };
+    }
+    document.addEventListener("change", (e) => {
+      if (e.target?.id !== "sRemember") return;
+      if (e.target.checked) {
+        if (S.mpw) saveSessionPassword(S.mpw);
+      } else {
+        clearSessionPassword();
+      }
+    });
+  }
+
   async function init() {
     try {
       const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -191,8 +250,11 @@
     } catch { /* 没有标签页权限时只禁用填充 */ }
     wrapGlobal("renderTab");
     wrapGlobal("enterApp");
+    wrapSession();
     window.addEventListener("load", () => { renderSite(); refreshPending(); });
     setTimeout(() => { renderSite(); refreshPending(); }, 300);
+    // 有会话密码就直接解锁，实现「关插件不锁、关浏览器才锁」
+    setTimeout(() => { tryAutoUnlock().then(() => { renderSite(); refreshPending(); }); }, 50);
   }
 
   if (document.readyState === "complete") init();
