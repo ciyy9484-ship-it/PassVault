@@ -15,6 +15,7 @@ object Prefs {
     private const val K_BIOMETRIC = "biometric"
     private const val K_BIO_BLOB = "bio_blob" // 主密码 Keystore wrap 后的 Base64
     private const val K_LOCK_MIN = "lock_min"
+    private const val K_SYNC_PASS = "sync_pass" // 同步库密码（加密 WebDAV 上的 KDBX），Keystore wrap 后 Base64
     private const val K_BW_SERVER = "bw_server"
     private const val K_BW_EMAIL = "bw_email"
     private const val K_BW_DEVICE = "bw_device"
@@ -55,6 +56,26 @@ object Prefs {
         if (pass.isBlank()) edit.remove(K_DAV_PASS)
         else edit.putString(
             K_DAV_PASS,
+            Base64.encodeToString(KeystoreBox.wrap(pass.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+        )
+        edit.apply()
+    }
+
+    /** 同步库密码：所有设备共用，用来加解密 WebDAV 上的 KDBX；与本地主密码分开 */
+    fun syncPass(ctx: Context): String? {
+        val b64 = sp(ctx).getString(K_SYNC_PASS, null) ?: return null
+        return try {
+            String(KeystoreBox.unwrap(Base64.decode(b64, Base64.DEFAULT)), Charsets.UTF_8)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun setSyncPass(ctx: Context, pass: String) {
+        val edit = sp(ctx).edit()
+        if (pass.isBlank()) edit.remove(K_SYNC_PASS)
+        else edit.putString(
+            K_SYNC_PASS,
             Base64.encodeToString(KeystoreBox.wrap(pass.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
         )
         edit.apply()

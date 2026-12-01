@@ -64,6 +64,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     var davUrl by remember { mutableStateOf(Prefs.davUrl(ctx)) }
     var davUser by remember { mutableStateOf(Prefs.davUser(ctx)) }
     var davPass by remember { mutableStateOf(Prefs.davPass(ctx) ?: "") }
+    var davSyncPw by remember { mutableStateOf("") }
     var davDir by remember { mutableStateOf(Prefs.davDir(ctx)) }
     var autosync by remember { mutableStateOf(Prefs.autosync(ctx)) }
     var biometric by remember { mutableStateOf(Prefs.biometric(ctx)) }
@@ -296,8 +297,41 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     useLabelAsPlaceholder = true,
                                     singleLine = true,
                                 )
+                                TextField(
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    value = davSyncPw,
+                                    onValueChange = { davSyncPw = it },
+                                    label = if (Prefs.syncPass(ctx) != null)
+                                        "同步库密码（已保存，留空不修改）"
+                                    else
+                                        "同步库密码（所有设备共用一个）",
+                                    useLabelAsPlaceholder = true,
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                )
+                                TextButton(
+                                    text = "保存同步库密码",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = davSyncPw.isNotBlank() && davUrl.isNotBlank(),
+                                    onClick = {
+                                        saveDav()
+                                        App.changeSyncPassword(davSyncPw) { err ->
+                                            if (err == null) {
+                                                davSyncPw = ""
+                                                App.toast("同步库密码已保存 ✓")
+                                            } else {
+                                                App.toast("保存失败：$err")
+                                            }
+                                        }
+                                    },
+                                )
                                 Text(
                                     "支持坚果云（https://dav.jianguoyun.com/dav/）、Alist、Nextcloud、InfiniCloud 等。密码以 Android Keystore 加密保存。",
+                                    fontSize = 11.5.sp,
+                                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                                )
+                                Text(
+                                    "「同步库密码」用来加解密 WebDAV 上的 KDBX，和本机主密码是两回事；多台设备填同一个即可，主密码各自不同也没关系。",
                                     fontSize = 11.5.sp,
                                     color = MiuixTheme.colorScheme.onBackgroundVariant,
                                 )

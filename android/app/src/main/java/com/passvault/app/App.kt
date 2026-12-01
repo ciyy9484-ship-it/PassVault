@@ -327,6 +327,8 @@ object App {
             onDone?.invoke("未解锁")
             return
         }
+        // 同步库密码：加密 WebDAV 上的 KDBX，和本机主密码分开；未设置时先沿用主密码（老版本兼容）
+        var dbPw = Prefs.syncPass(appContext)
         syncing = true
         syncStatus = "同步中…"
         scope.launch {
@@ -337,11 +339,21 @@ object App {
                 val remoteBytes = withContext(Dispatchers.IO) { dav.getKdbx() }
                 var remote: Vault? = null
                 if (remoteBytes != null) {
-                    remote = try {
-                        withContext(Dispatchers.IO) { KdbxVault.decode(remoteBytes, pw) }
-                    } catch (e: KdbxVault.KdbxBadPassword) {
-                        if (!force) throw Exception("WebDAV 上的保险库使用了另一个主密码，可到设置里用「从 WebDAV 导入」合并")
-                        null // 修改主密码后远端仍是旧密码：以本机为准覆盖
+                    if (dbPw.isNullOrBlank()) {
+                        // 老版本：远端用主密码加密 → 自动迁移成同步库密码
+                        remote = try {
+                            withContext(Dispatchers.IO) { KdbxVault.decode(remoteBytes, pw) }
+                        } catch (e: KdbxVault.KdbxBadPassword) {
+                            throw Exception("请先在设置里填写「同步库密码」（WebDAV 上数据库的密码）")
+                        }
+                        dbPw = pw
+                        Prefs.setSyncPass(appContext, pw)
+                    } else {
+                        remote = try {
+                            withContext(Dispatchers.IO) { KdbxVault.decode(remoteBytes, dbPw!!) }
+                        } catch (e: KdbxVault.KdbxBadPassword) {
+                            throw Exception("同步库密码不正确，请到设置里修改（或用「从 WebDAV 导入」解一次）")
+                        }
                     }
                 } else {
                     val legacyBytes = withContext(Dispatchers.IO) { dav.get() }
@@ -356,13 +368,18 @@ object App {
                         withContext(Dispatchers.IO) { dav.mkcol() }
                     }
                 }
+                if (dbPw.isNullOrBlank()) {
+                    // 远端还没有数据库：用主密码初始化同步库密码，之后可在设置里改成所有设备共用的固定密码
+                    dbPw = pw
+                    Prefs.setSyncPass(appContext, pw)
+                }
                 val local = vault ?: Vault()
                 val merged = if (remote != null) mergeVaults(local, remote).first else local
                 vault = merged
                 val mergedJson = vaultJson.encodeToString(Vault.serializer(), merged)
                 val needPut = remote == null || mergedJson != vaultJson.encodeToString(Vault.serializer(), remote)
                 if (needPut) {
-                    withContext(Dispatchers.IO) { dav.putKdbx(KdbxVault.encode(merged, pw)) }
+                    withContext(Dispatchers.IO) { dav.putKdbx(KdbxVault.encode(merged, dbPw!!)) }
                 }
                 withContext(Dispatchers.IO) {
                     VaultStore.writeCache(appContext, VaultCrypto.encrypt(pw, mergedJson))
@@ -539,11 +556,17 @@ object App {
                 val remoteBytes = withContext(Dispatchers.IO) { dav.getKdbx() }
                     ?: throw Exception("WebDAV 上没有保险库文件")
                 val remote = withContext(Dispatchers.IO) { KdbxVault.decode(remoteBytes, remotePw) }
+                // 本机还没有同步库密码就沿用远端这份，保证另一台设备不用改密码也能继续同步
+                var dbPw = Prefs.syncPass(appContext)
+                if (dbPw.isNullOrBlank()) {
+                    dbPw = remotePw
+                    Prefs.setSyncPass(appContext, remotePw)
+                }
                 val local = vault ?: Vault()
                 val merged = mergeVaults(local, remote).first
                 vault = merged
                 val json = vaultJson.encodeToString(Vault.serializer(), merged)
-                withContext(Dispatchers.IO) { dav.putKdbx(KdbxVault.encode(merged, localPw)) }
+                withContext(Dispatchers.IO) { dav.putKdbx(KdbxVault.encode(merged, dbPw!!)) }
                 withContext(Dispatchers.IO) {
                     VaultStore.writeCache(appContext, VaultCrypto.encrypt(localPw, json))
                 }
@@ -555,6 +578,53 @@ object App {
                 onDone("远端主密码不正确")
             } catch (e: Exception) {
                 onDone(e.message ?: "导入失败")
+            }
+        }
+    }
+
+    /**
+     * 设置/修改「同步库密码」：用当前同步库密码（或主密码）确认能打开远端后，
+     * 用新密码重新加密上传，并保存到本机。
+     */
+    fun changeSyncPassword(newPw: String, onDone: (String?) -> Unit) {
+        if (newPw.length < 6) { onDone("同步库密码至少 6 位"); return }
+        val localPw = masterPassword ?: run { onDone("未解锁"); return }
+        scope.launch {
+            try {
+                val dav = davClient() ?: throw Exception("未配置 WebDAV")
+                val remoteBytes = withContext(Dispatchers.IO) { dav.getKdbx() }
+                if (remoteBytes != null) {
+                    fun opens(pw: String): Boolean = try {
+                        KdbxVault.decode(remoteBytes, pw)
+                        true
+                    } catch (e: Exception) {
+                        false
+                    }
+                    val opensWithNew = withContext(Dispatchers.IO) { opens(newPw) }
+                    if (opensWithNew) {
+                        // 远端已经是这个密码（新设备首次填写）：直接保存，不用重传
+                        Prefs.setSyncPass(appContext, newPw)
+                        onDone(null)
+                        return@launch
+                    }
+                    val oldPw = Prefs.syncPass(appContext)
+                    val opensWithOld = oldPw != null && withContext(Dispatchers.IO) { opens(oldPw!!) }
+                    val opensWithLocal = withContext(Dispatchers.IO) { opens(localPw) }
+                    if (opensWithOld || opensWithLocal) {
+                        // 改同步库密码（或老版本用主密码加密）：用新密码重新上传
+                        val v = vault ?: Vault()
+                        withContext(Dispatchers.IO) { dav.putKdbx(KdbxVault.encode(v, newPw)) }
+                        Prefs.setSyncPass(appContext, newPw)
+                        onDone(null)
+                        return@launch
+                    }
+                    onDone("这个密码打不开远端数据库，请确认后重试（或用「从 WebDAV 导入」）")
+                    return@launch
+                }
+                Prefs.setSyncPass(appContext, newPw)
+                onDone(null)
+            } catch (e: Exception) {
+                onDone(e.message ?: "保存失败")
             }
         }
     }
