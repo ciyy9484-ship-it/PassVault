@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#3482FF">
+<title>PassVault · 密码保险库</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============ LOCK ============ -->
+<div id="lock">
+  <div class="lock-card">
+    <div class="lock-logo">🔐</div>
+    <h1>PassVault</h1>
+    <div class="hint" id="lockHint">输入主密码解锁保险库</div>
+    <div id="modeUnlock">
+      <input type="password" id="mpw" placeholder="主密码" autocomplete="current-password" style="text-align:center">
+      <div class="msg" id="lockMsg"></div>
+      <label class="chk" style="justify-content:center"><input type="checkbox" id="rememberSess"> 本会话内记住（关闭标签页即失效）</label>
+      <button class="btn primary block" id="btnUnlock" style="margin-top:8px">解 锁</button>
+      <div class="lock-links" id="createLinkWrap">首次使用？<a href="#" id="createLink">创建新保险库</a></div>
+    </div>
+    <div id="modeCreate" class="hidden">
+      <input type="password" id="mpwNew" placeholder="设置主密码" style="margin-bottom:10px">
+      <input type="password" id="mpwNew2" placeholder="确认主密码">
+      <div class="msg" id="createMsg"></div>
+      <button class="btn primary block" id="btnCreate">创建保险库</button>
+      <div class="lock-links"><a href="#" id="backToUnlock">返回解锁</a></div>
+      <div class="note">主密码用于加密全部数据，没有找回功能，请务必牢记。<br>数据将加密保存到本浏览器，并可同步到你的 WebDAV。</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="app">
+  <div id="sitePanel" class="site-panel" hidden></div>
+  <header>
+    <div class="hrow">
+      <div class="title">🔐 PassVault</div>
+      <button class="ibtn" id="btnAdd" title="新增">＋</button>
+      <button class="ibtn" id="btnSync" title="立即同步"><span id="syncIco">⟳</span></button>
+      <button class="ibtn" id="btnLock" title="锁定">🔒</button>
+    </div>
+    <input id="search" placeholder="搜索 名称 / 账号 / 域名 / 备注…">
+    <div id="syncstate">本地模式</div>
+  </header>
+  <main>
+    <div id="tabPasswords"></div>
+    <div id="tabNotes" class="hidden"></div>
+    <div id="tabGen" class="hidden"></div>
+    <div id="tabSettings" class="hidden"></div>
+  </main>
+  <nav id="nav">
+    <button class="navitem on" data-tab="passwords"><span class="ni">🔑</span>密码</button>
+    <button class="navitem" data-tab="notes"><span class="ni">📝</span>笔记</button>
+    <button class="navitem" data-tab="gen"><span class="ni">🎲</span>生成器</button>
+    <button class="navitem" data-tab="settings"><span class="ni">⚙</span>设置</button>
+  </nav>
+</div>
+
+<!-- ============ MODALS ============ -->
+<div class="modal" id="mType"><div class="sheet">
+  <h2>选择类型 <button class="ibtn" data-close>✕</button></h2>
+  <div class="tgrid" id="typeGrid"></div>
+</div></div>
+
+<div class="modal" id="mEdit"><div class="sheet" id="editSheet"></div></div>
+<div class="modal" id="mDetail"><div class="sheet" id="detailSheet"></div></div>
+<div class="modal" id="mGen"><div class="sheet">
+  <h2>密码生成器 <button class="ibtn" data-close>✕</button></h2>
+  <div class="genbox"><div class="pw" id="genPw"></div>
+    <div class="frow"><button class="btn small" id="genRegen">⟳ 重新生成</button><button class="btn small primary" id="genUse">使用</button></div>
+  </div>
+  <label>长度：<span id="genLenV">16</span></label>
+  <input type="range" class="slider" id="genLen" min="6" max="64" value="16">
+  <div class="genopts">
+    <label class="chk"><input type="checkbox" id="gU" checked>大写 A-Z</label>
+    <label class="chk"><input type="checkbox" id="gL" checked>小写 a-z</label>
+    <label class="chk"><input type="checkbox" id="gD" checked>数字 0-9</label>
+    <label class="chk"><input type="checkbox" id="gS">符号 !@#$</label>
+    <label class="chk"><input type="checkbox" id="gE">去掉易混淆 0O1lI</label>
+  </div>
+</div></div>
+<div class="modal" id="mAskPw"><div class="sheet">
+  <h2>输入主密码</h2>
+  <div class="sub" id="askPwHint"></div>
+  <input type="password" id="askPwInput" placeholder="主密码">
+  <div class="msg" style="color:var(--danger);font-size:13px" id="askPwMsg"></div>
+  <div class="row-actions"><button class="btn" data-close>取消</button><button class="btn primary" id="askPwOk">确定</button></div>
+</div></div>
+
+<div id="toasts"></div>
+<input type="file" id="fileImport" accept=".pvault,.bin" class="hidden">
+
+  <script src="app.js"></script>
+  <script src="extension.js"></script>
+</body>
+</html>

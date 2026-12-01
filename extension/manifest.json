@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "PassVault · 密码保险库",
+  "version": "1.7.1",
+  "description": "自托管密码保险库：WebDAV 加密同步、TOTP 动态码、当前网站一键填充。",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "PassVault",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting",
+    "tabs",
+    "clipboardWrite"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqgaNWXJpMloPdLuhz96Mam2RFQ2XFag+i8I0IQt2XLvNbbyklt/1MgJDofZ3Gt9BnLSrwXVoeYDgl8Vle+BHUj1TzXvMzJlVf+UCF27Dez4DxHN+ZCfKewAXYCrZA4cRy7yU0QnBgmt88rtZG3StBH6qtMTKr7TxrVpm1BS+0BLI98K5myEYWy9yS7EjvPOeXx8lfMxRwwGGm/+7dXxYtV742slv4Dbpeat5JS8eNMHbf+GoHAHuGcPqvuALdoMofBr0NwcL0tIh5/a43450J+2Cdl0PC+rE4SDKSInMOBrFhcfwhELFTJnqxDTxrFBvMV4d3sCbexemZaIW4XR1rwIDAQAB"
+}

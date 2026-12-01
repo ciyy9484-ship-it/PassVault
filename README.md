@@ -28,11 +28,19 @@
 
 安装：下载后点开安装（需允许「安装未知应用」），或 `adb install PassVault-vX.Y.Z.apk`。每次发版推送 `vX.Y.Z` tag，由 GitHub Actions 自动构建并挂到 Release。
 
+## 浏览器插件（Chrome / Edge）
+
+`extension/` 是 Manifest V3 浏览器插件，复用 Web 端同一套加密 / TOTP / WebDAV 逻辑：
+解锁保险库、搜索与复制密码、TOTP 倒计时、按当前网站匹配并一键填充。
+
+安装：`chrome://extensions` → 开启「开发者模式」→「加载已解压的扩展程序」→ 选 `extension/` 目录。详细说明见 [extension/README.md](extension/README.md)。
+
 ## 目录结构
 
 ```
 passvault/
 ├── web/index.html          # Web 端（单文件，零依赖，任意静态托管可用）
+├── extension/              # Chrome / Edge Manifest V3 浏览器插件（复用 Web 端逻辑）
 ├── android/                # Android 端（Kotlin + Compose + miuix）
 ├── docs/vault-format.md    # 两端共用的加密格式与同步规范
 ├── tools/                  # 本地测试用：WebDAV 模拟服务器 / 跨端解密模拟脚本
