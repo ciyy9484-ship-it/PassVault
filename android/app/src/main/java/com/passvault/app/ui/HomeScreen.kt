@@ -218,7 +218,6 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
         }
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val scrolling = listState.isScrollInProgress
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     Column(Modifier.padding(padding).fillMaxSize()) {
@@ -347,7 +346,7 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
                         contentPadding = PaddingValues(start = 0.dp, end = 24.dp, top = 2.dp, bottom = 12.dp),
                     ) {
                         items(filtered, key = { it.id }) { item ->
-                            AccountRow(item, scrolling = scrolling, dataVersion = dataVersion)
+                            AccountRow(item, dataVersion = dataVersion)
                         }
                     }
                     // A-Z 字母索引条
@@ -444,9 +443,9 @@ private fun AlphabetIndex(
 
 /** 账号本子风格的扁平账号行：图标 + 标题/账号 + 绿色动态码 + 收藏星 */
 @Composable
-private fun AccountRow(item: VaultItem, scrolling: Boolean, dataVersion: Int) {
+private fun AccountRow(item: VaultItem, dataVersion: Int) {
     val meta = TypeDefs.of(item.type)
-    val favicon = rememberFavicon(item.fields["url"], item.fields["address"], item.fields["host"], enabled = !scrolling)
+    val favicon = rememberFavicon(item.fields["url"], item.fields["address"], item.fields["host"])
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier

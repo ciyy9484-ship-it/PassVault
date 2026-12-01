@@ -309,11 +309,32 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 8.dp),
+                    .padding(top = 4.dp, bottom = 4.dp),
             ) {
-                MdRich(
-                    item.fields["content"]!!,
-                    modifier = Modifier.padding(14.dp),
+                // SelectionContainer：长按可选择文本（系统复制菜单）
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    MdRich(
+                        item.fields["content"]!!,
+                        modifier = Modifier.padding(14.dp),
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        clipboard.setText(AnnotatedString(item.fields["content"]!!))
+                        App.toast("全文已复制")
+                    }
+                    .padding(vertical = 6.dp),
+            ) {
+                Text("📋", fontSize = 14.sp)
+                Text(
+                    "复制全文",
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 8.dp),
                 )
             }
         }
