@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PassVault v1.9.0 功能测试</title>
+<style>
+  :root {
+    --bg:#f5f6f8; --card:#fff; --text:#1f2329; --sub:#8a9099;
+    --accent:#3482ff; --accent-soft:#eef4ff;
+    --border:rgba(0,0,0,.08); --shadow:0 6px 28px rgba(30,50,90,.09);
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; min-height:100vh; padding:36px 16px 64px;
+    background:var(--bg); color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Microsoft YaHei",sans-serif;
+  }
+  .wrap { max-width:520px; margin:0 auto; }
+  header { text-align:center; margin-bottom:24px; }
+  .logo { font-size:44px; line-height:1; }
+  h1 { font-size:21px; margin:10px 0 6px; }
+  .lead { color:var(--sub); font-size:12.5px; line-height:1.7; margin:0; }
+
+  .nav { display:flex; gap:8px; margin-bottom:20px; }
+  .nav a {
+    flex:1; text-align:center; padding:9px 6px; border-radius:10px; text-decoration:none;
+    font-size:12px; font-weight:600; background:#e9ebef; color:#5f6670;
+  }
+  .nav a.on { background:var(--accent); color:#fff; }
+  .nav a:hover { filter:brightness(.97); }
+
+  .card { background:var(--card); border-radius:18px; padding:28px 24px; box-shadow:var(--shadow); }
+  .card h2 { font-size:18px; margin:0 0 4px; }
+  .desc { color:var(--sub); font-size:12.5px; line-height:1.7; margin:0 0 20px; }
+  .tips { background:#f7f9fd; border-radius:10px; padding:11px 13px; font-size:12px; color:#5a6472; line-height:1.7; margin-bottom:18px; }
+  .tips b { color:var(--accent); }
+  label { display:block; font-size:12px; color:var(--sub); margin:14px 0 6px; }
+  input {
+    width:100%; padding:12px; font-size:14px; font-family:inherit;
+    border:1px solid var(--border); border-radius:10px; outline:none; background:#f7f8fa;
+    transition:border-color .15s, background .15s;
+  }
+  input:focus { border-color:var(--accent); background:#fff; }
+  button.submit {
+    width:100%; margin-top:22px; padding:12px; border:0; border-radius:999px;
+    background:var(--accent); color:#fff; font-size:14px; font-family:inherit;
+    cursor:pointer; font-weight:600;
+  }
+  button.submit:hover { filter:brightness(.96); }
+  .status {
+    margin-top:16px; padding:11px 13px; border-radius:10px; background:var(--accent-soft);
+    font-size:12px; color:#2b5cb8; line-height:1.7; display:none; word-break:break-all;
+  }
+  .status.show { display:block; }
+  .foot { text-align:center; color:var(--sub); font-size:11.5px; line-height:1.8; margin-top:22px; }
+  code { background:var(--accent-soft); color:#2b5cb8; padding:1px 5px; border-radius:4px; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">🔐</div>
+    <h1>PassVault v1.9.0 功能测试</h1>
+    <p class="lead">每个用例独立成页，避免多个密码框互相干扰。提交仅模拟，不外传数据。</p>
+  </header>
+
+  <div class="nav">
+    <a href="?case=1" data-nav="1">用例 1 · 登录</a>
+    <a href="?case=2" data-nav="2">用例 2 · 邮箱</a>
+    <a href="?case=3" data-nav="3">用例 3 · 改密</a>
+  </div>
+
+  <!-- 用例 1：标准登录 -->
+  <form class="card scene" id="scene1">
+    <h2>标准登录</h2>
+    <p class="desc">账号 + 密码。应当可填充，提交后进「待保存」。</p>
+    <div class="tips"><b>测填充</b>：点账号框 → 弹菜单 → 点条目自动填。<br><b>测捕获</b>：清空后手动输入新账号密码 → 点登录 → 看插件角标。</div>
+    <label>账号</label>
+    <input name="username" type="text" autocomplete="username" placeholder="you@example.com">
+    <label>密码</label>
+    <input name="password" type="password" autocomplete="current-password" placeholder="输入任意密码">
+    <button class="submit" type="submit">登录</button>
+    <div class="status"></div>
+  </form>
+
+  <!-- 用例 2：邮箱登录 -->
+  <form class="card scene" id="scene2">
+    <h2>邮箱登录</h2>
+    <p class="desc">账号框是 email 类型。同样应当可填充、可捕获。</p>
+    <div class="tips"><b>测填充</b>：点邮箱框 → 弹菜单 → 点条目。<br><b>测捕获</b>：手动输入新邮箱密码 → 点登录。</div>
+    <label>邮箱</label>
+    <input name="email" type="email" autocomplete="username" placeholder="name@example.com">
+    <label>密码</label>
+    <input name="password" type="password" autocomplete="current-password" placeholder="输入任意密码">
+    <button class="submit" type="submit">登录</button>
+    <div class="status"></div>
+  </form>
+
+  <!-- 用例 3：改密页，应跳过 -->
+  <form class="card scene" id="scene3">
+    <h2>修改密码（应跳过）</h2>
+    <p class="desc">页面有 3 个密码框。插件应判定为改密页：不弹填充菜单、不记录待保存。</p>
+    <div class="tips">这是<b>反向测试</b>：填三个密码框并提交后，插件角标数量应保持不变。这是防误捕获的保护。</div>
+    <label>当前密码</label>
+    <input name="oldpassword" type="password" autocomplete="current-password" placeholder="当前密码">
+    <label>新密码</label>
+    <input name="newpassword" type="password" autocomplete="new-password" placeholder="新密码">
+    <label>确认新密码</label>
+    <input name="confirmpassword" type="password" autocomplete="new-password" placeholder="再输入一次">
+    <button class="submit" type="submit">修改密码</button>
+    <div class="status"></div>
+  </form>
+
+  <div class="foot">
+    地址 <code id="addr"></code> · 菜单异常时加 <code>&amp;pvFallback=1</code> 强制降级菜单
+  </div>
+</div>
+
+<script>
+  const params = new URLSearchParams(location.search);
+  const scene = ['1', '2', '3'].includes(params.get('case')) ? params.get('case') : '1';
+  document.querySelectorAll('.scene').forEach((f, i) => f.classList.toggle('hidden', String(i + 1) !== scene));
+  document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === scene));
+  document.getElementById('addr').textContent = location.href;
+
+  document.querySelectorAll('.scene').forEach((form, i) => {
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const pw = form.querySelector('input[type=password]');
+      const user = form.querySelector('input[name=username], input[name=email]');
+      const box = form.querySelector('.status');
+      const n = scene === '3' ? '改密页' : '用例 ' + scene;
+      box.textContent = '[' + n + '] 已提交（模拟）：账号=' + (user && user.value ? user.value : '(无)') +
+        ' · 密码长度=' + (pw ? pw.value.length : 0) + '。' +
+        (scene === '3' ? '三个密码框，插件应保持不捕获。' : '请到插件弹窗「待保存」里确认是否收到记录。');
+      box.classList.add('show');
+    });
+  });
+</script>
+</body>
+</html>
