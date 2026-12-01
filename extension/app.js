@@ -491,6 +491,7 @@ function openDetail(id) {
       touch(); closeModal("mDetail"); toast("已删除");
     });
   };
+  $("#mDetail").classList.add("show");
 }
 window.openUrl = u => { if (!/^https?:\/\//i.test(u)) u = "https://" + u; window.open(u, "_blank"); };
 

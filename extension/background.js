@@ -175,6 +175,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
 
+  // 页面在锁定状态下点「解锁 PassVault」：把弹窗页面开成一个标签页
+  if (msg.type === "pv-open-popup") {
+    if (sender?.id !== chrome.runtime.id) return;
+    chrome.tabs.create({ url: chrome.runtime.getURL("popup.html") }).catch(() => {});
+    reply({ ok: true });
+    return;
+  }
+
   if (msg.type === "pv-vault-updated") {
     vaultCache = { at: 0, pw: "", data: null };
     reply({ ok: true });
