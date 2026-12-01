@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PassVault · 密码保险库",
-  "version": "1.7.5",
+  "version": "1.7.6",
   "description": "自托管密码保险库：WebDAV 加密同步、TOTP 动态码、页面自动填充条、登录捕获。",
   "action": {
     "default_popup": "popup.html",

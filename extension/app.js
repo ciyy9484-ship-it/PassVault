@@ -649,7 +649,7 @@ function renderSettingsTab() {
     <div class="row-actions" style="margin-top:6px"><button class="btn" id="sChangePw">修改主密码</button></div>
     <div class="sect">危险区</div>
     <div class="row-actions" style="margin-top:6px"><button class="btn danger" id="sWipe">清空本机数据（不影响 WebDAV）</button></div>
-    <div class="note">PassVault v1.1 · AES-256-GCM + PBKDF2(310000) · 主密码不离开本机<br>支持 TOTP 两步验证码 · 与 Android 端共用同一加密格式与 WebDAV 文件</div>`;
+    <div class="note">PassVault v${(typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest) ? chrome.runtime.getManifest().version : "1.1"} · AES-256-GCM + PBKDF2(310000) · 主密码不离开本机<br>支持 TOTP 两步验证码 · 与 Android 端共用同一加密格式与 WebDAV 文件</div>`;
   $("#sDavTest").onclick = async () => { await saveDav(); try { await davTest(); toast("连接成功 ✓"); } catch (e) { toast("连接失败：" + e.message + "（若为浏览器 CORS 拦截，请把本页部署到与 WebDAV 同域，或给 WebDAV 加 CORS 响应头）", 4200); } };
   $("#sSyncNow").onclick = async () => { await saveDav(); syncNow().catch(() => {}); };
   $("#sAutosync").onchange = e => { S.cfg.autosync = e.target.checked; saveCfg(); refreshSyncUI(); if (S.cfg.autosync) scheduleSync(); };

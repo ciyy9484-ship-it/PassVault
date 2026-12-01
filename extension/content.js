@@ -16,6 +16,8 @@
   let lastFillAt = 0;
   let credCache = { at: 0, items: [], locked: false };
   let openSeq = 0;
+  const dbg = { lastPayload: null, lastError: null, opens: 0 };
+  try { window.__pvDebug = dbg; } catch { /* 忽略 */ }
 
   // ---------- 基础工具 ----------
 
@@ -78,7 +80,10 @@
     let res = null;
     try {
       res = await chrome.runtime.sendMessage({ type: "pv-site-creds" });
-    } catch { return credCache; }
+    } catch (e) {
+      dbg.lastError = String(e && e.message || e);
+      return credCache;
+    }
     if (!res || !res.ok) return credCache;
     credCache = {
       at: Date.now(),
@@ -86,6 +91,49 @@
       locked: Boolean(res.locked),
     };
     return credCache;
+  }
+
+  // ---------- 输入框内的小图标（插件存活信号 + 手动打开菜单） ----------
+
+  let launcherEl = null;
+
+  function hideLauncher() {
+    if (launcherEl) launcherEl.remove();
+    launcherEl = null;
+  }
+
+  function positionLauncher(input) {
+    if (!launcherEl || !input) return;
+    const r = input.getBoundingClientRect();
+    if (r.width < 60 || r.height < 16) { hideLauncher(); return; }
+    const size = 22;
+    launcherEl.style.top = Math.round(r.top + (r.height - size) / 2) + "px";
+    launcherEl.style.left = Math.round(r.right - size - 6) + "px";
+  }
+
+  function showLauncher(input, target) {
+    hideLauncher();
+    const host = document.createElement("div");
+    host.id = "pv-launcher-host";
+    host.style.cssText = "all:initial;position:fixed;z-index:2147483646;";
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <style>
+        :host { all: initial; }
+        .pvbtn {
+          width: 22px; height: 22px; border-radius: 50%; border: 0; cursor: pointer;
+          background: #3482FF; color: #fff; font-size: 12px; line-height: 22px; padding: 0;
+          box-shadow: 0 1px 4px rgba(0,0,0,.3);
+        }
+        .pvbtn:hover { filter: brightness(1.08); }
+      </style>
+      <button class="pvbtn" title="PassVault 填充">🔐</button>`;
+    const btn = root.querySelector(".pvbtn");
+    btn.addEventListener("mousedown", (e) => e.preventDefault());
+    btn.addEventListener("click", () => { openMenuFor(input, target).catch(() => {}); });
+    (document.documentElement || document.body).appendChild(host);
+    launcherEl = host;
+    positionLauncher(input);
   }
 
   // ---------- 内联菜单 ----------
@@ -182,16 +230,14 @@
   }
 
   async function openMenuFor(input, target) {
+    showLauncher(input, target);
     const seq = ++openSeq;
+    dbg.opens++;
     const payload = await getCreds();
+    dbg.lastPayload = payload;
     if (seq !== openSeq) return;
     if (!document.contains(input)) return;
     if (!payload.items.length && !payload.locked) return;
-    if (payload.locked && !payload.items.length) {
-      // 锁定状态也给一个解锁入口，但每个页面只提示一次
-      if (sessionStorage.getItem("pv_unlock_hinted")) return;
-      sessionStorage.setItem("pv_unlock_hinted", "1");
-    }
     renderMenu(payload, target, input);
   }
 
@@ -254,6 +300,7 @@
       const target = findLoginTarget();
       if (!target) return;
       if (el !== target.pw && el !== target.user) return;
+      showLauncher(el, target);
       openMenuFor(el, target).catch(() => {});
     },
     true
@@ -268,6 +315,7 @@
         const a = document.activeElement;
         if (a === anchorEl) return;
         closeMenu();
+        hideLauncher();
       }, 180);
     },
     true
@@ -277,8 +325,14 @@
     if (e.key === "Escape" && menuEl) closeMenu();
   }, true);
 
-  window.addEventListener("scroll", () => { if (menuEl) positionMenu(); }, true);
-  window.addEventListener("resize", () => { if (menuEl) positionMenu(); }, true);
+  window.addEventListener("scroll", () => {
+    if (menuEl) positionMenu();
+    if (launcherEl && anchorEl) positionLauncher(anchorEl);
+  }, true);
+  window.addEventListener("resize", () => {
+    if (menuEl) positionMenu();
+    if (launcherEl && anchorEl) positionLauncher(anchorEl);
+  }, true);
 
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (!msg || msg.type !== "pv-fill") return;

@@ -274,6 +274,10 @@
       if (t) {
         tabId = t.id;
         host = hostOf(t.url || "");
+        // 插件刚更新/重新加载时，页面里可能还是旧脚本：主动注入一次最新内容脚本
+        if (/^https?:/i.test(t.url || "")) {
+          chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] }).catch(() => {});
+        }
       }
     } catch { /* 没有标签页权限时只禁用填充 */ }
     wrapGlobal("renderTab");
