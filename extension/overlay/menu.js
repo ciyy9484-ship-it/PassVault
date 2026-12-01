@@ -3,6 +3,9 @@ const host = new URLSearchParams(location.search).get("host") || "";
 const body = document.getElementById("body");
 document.getElementById("host").textContent = host;
 
+// 告诉内容脚本菜单已就绪，避免被误判为「iframe 被拦截」
+window.parent.postMessage({ type: "pv-ready" }, "*");
+
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",

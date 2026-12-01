@@ -54,6 +54,7 @@ Web 端改了之后，重新拆一次这三个文件即可。**两处扩展专�
 - 填充菜单不再用 Shadow DOM，而是 `web_accessible_resources` 里的独立扩展页面 `overlay/menu.html`，以 iframe 形式贴在输入框旁边
 - overlay 页面直接向后台 Service Worker 要凭据，选中后通过 `postMessage` 让内容脚本填值
 - 后台作为数据中枢：解密保险库、去重、登录捕获、角标；内容脚本只做页面探测和 DOM 填值
+- v1.8.1：如果 Edge 拦截扩展 iframe，1.4 秒内收不到菜单的 `pv-ready`，自动降级为内容脚本内的 Shadow DOM 菜单；页面加 `?pvFallback=1` 可强制走降级路径用于诊断
 
 保留 PassVault 自己的 KDBX/WebDAV 格式——Bitwarden 的云端 API / 组织 / 文件夹同步不适用于本项目。
 
@@ -74,4 +75,4 @@ Web 端改了之后，重新拆一次这三个文件即可。**两处扩展专�
 
 ## 版本
 
-插件 v1.8.0（保险库格式与 Android 端 v1.7.1 完全一致）
+插件 v1.8.1（保险库格式与 Android 端 v1.7.1 完全一致）

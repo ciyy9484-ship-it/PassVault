@@ -13,6 +13,8 @@
   let overlay = null;
   let anchorEl = null;
   let lastFillAt = 0;
+  let overlayReady = false;
+  let currentHost = "";
 
   function setValue(el, value) {
     const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -63,6 +65,7 @@
     if (overlay) overlay.remove();
     overlay = null;
     anchorEl = null;
+    overlayReady = false;
   }
 
   function positionOverlay() {
@@ -81,6 +84,12 @@
     closeOverlay();
     const host = hostOf(location.href);
     if (!host) return;
+    currentHost = host;
+    // 诊断用：?pvFallback=1 强制走 Shadow DOM 降级菜单
+    if (/[?&]pvFallback=1/.test(location.search)) {
+      activateFallback(input);
+      return;
+    }
     const frame = document.createElement("iframe");
     frame.id = OVERLAY_ID;
     frame.src = chrome.runtime.getURL("overlay/menu.html") + "?host=" + encodeURIComponent(host);
@@ -89,7 +98,66 @@
     (document.body || document.documentElement).appendChild(frame);
     overlay = frame;
     anchorEl = input;
+    overlayReady = false;
     positionOverlay();
+    // Edge 可能拦掉扩展 iframe；1.4s 内没收到菜单的 ready 就降级为 Shadow DOM
+    setTimeout(() => {
+      if (overlay === frame && !overlayReady) activateFallback(input);
+    }, 1400);
+  }
+
+  /** iframe 被拦截时的降级：内容脚本自己渲染菜单 */
+  async function activateFallback(input) {
+    let res = null;
+    try {
+      res = await chrome.runtime.sendMessage({ type: "pv-creds", host: currentHost });
+    } catch { return; }
+    if (!res || (!res.ok && !res.locked)) return;
+    closeOverlay();
+    const hostEl = document.createElement("div");
+    hostEl.id = OVERLAY_ID;
+    hostEl.style.cssText = "all:initial;position:fixed;z-index:2147483647;";
+    const root = hostEl.attachShadow({ mode: "open" });
+    const items = res.items || [];
+    const rows = res.locked
+      ? '<div class="item unlock" id="unlock">🔒 解锁 PassVault</div>'
+      : (items.length
+          ? items.map((c, i) =>
+              '<div class="item" data-i="' + i + '"><span class="u">' +
+              esc(c.username || "(无账号)") + '</span><span class="t">' + esc(c.title || "") + '</span></div>'
+            ).join("")
+          : '<div class="empty">这个站点还没有保存的账号</div>');
+    root.innerHTML =
+      '<style>' +
+      ':host{all:initial}.menu{background:#fff;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.22);' +
+      'padding:6px;font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#1a1a1a}' +
+      '.head{font-size:11px;color:#8a8f99;padding:4px 8px 6px}.item{display:flex;gap:8px;padding:9px 10px;' +
+      'border-radius:8px;cursor:pointer}.item:hover{background:#eef4ff}.u{font-weight:600}.t{color:#8a8f99;' +
+      'font-size:11.5px}.empty{padding:10px;color:#8a8f99}.unlock{color:#2b5cb8;font-weight:600}' +
+      '</style><div class="menu"><div class="head">🔐 PassVault · ' + esc(currentHost) + '</div>' + rows + '</div>';
+    root.querySelectorAll("[data-i]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const c = items[Number(el.dataset.i)];
+        fillTarget(c.username || "", c.password || "");
+      });
+    });
+    const unlock = root.getElementById("unlock");
+    if (unlock) {
+      unlock.addEventListener("click", () => {
+        chrome.runtime.sendMessage({ type: "pv-open-popup" }).catch(() => {});
+        closeOverlay();
+      });
+    }
+    (document.documentElement || document.body).appendChild(hostEl);
+    overlay = hostEl;
+    anchorEl = input;
+    positionOverlay();
+  }
+
+  function esc(s) {
+    return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    })[c]);
   }
 
   function fillTarget(username, password) {
@@ -104,6 +172,10 @@
   window.addEventListener("message", (e) => {
     if (!overlay || e.source !== overlay.contentWindow) return;
     const msg = e.data || {};
+    if (msg.type === "pv-ready") {
+      overlayReady = true;
+      return;
+    }
     if (msg.type === "pv-fill") {
       fillTarget(msg.username || "", msg.password || "");
       return;
