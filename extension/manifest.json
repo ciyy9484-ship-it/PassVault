@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PassVault · 密码保险库",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "自托管密码保险库：Bitwarden 式内容脚本/overlay 架构，WebDAV 加密同步、登录捕获与内联填充。",
   "action": {
     "default_popup": "popup.html",

@@ -98,13 +98,16 @@
     frame.id = OVERLAY_ID;
     frame.src = chrome.runtime.getURL("overlay/menu.html") + "?host=" + encodeURIComponent(host);
     frame.style.cssText =
-      "all:initial;position:fixed;z-index:2147483647;border:0;width:320px;height:260px;background:transparent;";
+      "all:initial;position:fixed;z-index:2147483647;border:0;width:320px;height:260px;background:transparent;visibility:hidden;";
     (document.body || document.documentElement).appendChild(frame);
     overlay = frame;
     positionOverlay();
-    // Edge 可能拦掉扩展 iframe；1.4s 内没收到菜单的 ready 就降级为 Shadow DOM
+    // Keep a blocked frame invisible and discard it before requesting the fallback menu.
     setTimeout(() => {
-      if (overlay === frame && !overlayReady) activateFallback(input);
+      if (overlay !== frame || overlayReady) return;
+      frame.remove();
+      overlay = null;
+      activateFallback(input);
     }, 1400);
   }
 
@@ -114,9 +117,10 @@
     let res = null;
     try {
       res = await chrome.runtime.sendMessage({ type: "pv-creds", host: currentHost });
-    } catch { return; }
-    if (!res?.ok || overlayRevision !== revision || document.activeElement !== input) return;
+    } catch { /* The extension may have been reloaded during the request. */ }
+    if (overlayRevision !== revision || document.activeElement !== input) return;
     closeOverlay();
+    if (!res?.ok) return;
     const hostEl = document.createElement("div");
     hostEl.id = OVERLAY_ID;
     hostEl.style.cssText = "all:initial;position:fixed;z-index:2147483647;";
@@ -173,10 +177,12 @@
   }
 
   window.addEventListener("message", (e) => {
-    if (!overlay || e.source !== overlay.contentWindow) return;
+    if (overlay?.tagName !== "IFRAME" || e.source !== overlay.contentWindow) return;
+    if (e.origin !== new URL(overlay.src).origin) return;
     const msg = e.data || {};
     if (msg.type === "pv-ready") {
       overlayReady = true;
+      overlay.style.visibility = "visible";
       return;
     }
     if (msg.type === "pv-fill") {
@@ -212,7 +218,15 @@
   );
 
   document.addEventListener("mousedown", e => {
-    if (anchorEl && !e.composedPath().includes(overlay)) closeOverlay();
+    const path = e.composedPath();
+    if (anchorEl && !path.includes(anchorEl) && !path.includes(overlay)) closeOverlay();
+  }, true);
+
+  document.addEventListener("click", e => {
+    const input = e.target;
+    if (!TOP || anchorEl || input !== document.activeElement) return;
+    const target = findLoginTarget();
+    if (input === target?.pw || input === target?.user) openOverlay(input);
   }, true);
 
   document.addEventListener("focusout", () => {
