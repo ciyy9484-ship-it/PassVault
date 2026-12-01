@@ -25,6 +25,16 @@
     chrome.storage.session.remove(SESSION_KEY).catch(() => {});
   }
 
+  // 把加密后的保险库同步到 chrome.storage.session，后台才能按域名解密给页面填充
+  function syncVaultToSession() {
+    try {
+      const b64 = localStorage.getItem("pv_cache");
+      if (b64) chrome.storage.session.set({ pv_cache_b64: b64 }).catch(() => {});
+      else chrome.storage.session.remove("pv_cache_b64").catch(() => {});
+      chrome.runtime.sendMessage({ type: "pv-vault-updated" }).catch(() => {});
+    } catch { /* 忽略 */ }
+  }
+
   async function tryAutoUnlock() {
     if (typeof S === "undefined" || !S.cfg) return false;
     if (S.cfg.rememberSess === false) return false;
@@ -220,6 +230,7 @@
       window.enterApp = function (password, vault) {
         const r = enter.apply(this, arguments);
         if (S.cfg?.rememberSess !== false) saveSessionPassword(password);
+        syncVaultToSession();
         return r;
       };
     }
@@ -227,7 +238,24 @@
     if (typeof lock === "function") {
       window.lockNow = function () {
         clearSessionPassword();
+        chrome.storage.session.remove("pv_cache_b64").catch(() => {});
         return lock.apply(this, arguments);
+      };
+    }
+    const cachePutFn = window.cachePut;
+    if (typeof cachePutFn === "function") {
+      window.cachePut = function (bytes) {
+        const r = cachePutFn.apply(this, arguments);
+        setTimeout(syncVaultToSession, 0);
+        return r;
+      };
+    }
+    const saveFn = window.saveLocalVault;
+    if (typeof saveFn === "function") {
+      window.saveLocalVault = async function (vault) {
+        const r = await saveFn.apply(this, arguments);
+        syncVaultToSession();
+        return r;
       };
     }
     document.addEventListener("change", (e) => {
@@ -254,7 +282,13 @@
     window.addEventListener("load", () => { renderSite(); refreshPending(); });
     setTimeout(() => { renderSite(); refreshPending(); }, 300);
     // 有会话密码就直接解锁，实现「关插件不锁、关浏览器才锁」
-    setTimeout(() => { tryAutoUnlock().then(() => { renderSite(); refreshPending(); }); }, 50);
+    setTimeout(() => {
+      tryAutoUnlock().then(() => {
+        if (S.vault) syncVaultToSession();
+        renderSite();
+        refreshPending();
+      });
+    }, 50);
   }
 
   if (document.readyState === "complete") init();
