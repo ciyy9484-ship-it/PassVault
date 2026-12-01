@@ -8,6 +8,7 @@ android/.idea/
 
 # 本地测试用 WebDAV 存储目录
 tools/dav_root/
+/tools/extension-kdbx/node_modules/
 
 # 杂项
 *.log

@@ -14,6 +14,7 @@
   let anchorEl = null;
   let lastFillAt = 0;
   let overlayReady = false;
+  let overlayRevision = 0;
   let currentHost = "";
 
   function setValue(el, value) {
@@ -62,6 +63,7 @@
   }
 
   function closeOverlay() {
+    overlayRevision++;
     if (overlay) overlay.remove();
     overlay = null;
     anchorEl = null;
@@ -71,11 +73,12 @@
   function positionOverlay() {
     if (!overlay || !anchorEl) return;
     const r = anchorEl.getBoundingClientRect();
-    const width = 320;
-    const height = 260;
+    const { width, height } = overlay.getBoundingClientRect();
     const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
-    let top = r.bottom + 6;
-    if (top + height > window.innerHeight - 8) top = Math.max(8, r.top - height - 6);
+    const above = r.top - height - 6;
+    const below = r.bottom + 6;
+    const top = anchorEl.type === "password" && above >= 8 ? above
+      : below + height <= window.innerHeight - 8 ? below : Math.max(8, above);
     overlay.style.left = Math.round(left) + "px";
     overlay.style.top = Math.round(top) + "px";
   }
@@ -85,6 +88,7 @@
     const host = hostOf(location.href);
     if (!host) return;
     currentHost = host;
+    anchorEl = input;
     // 诊断用：?pvFallback=1 强制走 Shadow DOM 降级菜单
     if (/[?&]pvFallback=1/.test(location.search)) {
       activateFallback(input);
@@ -97,8 +101,6 @@
       "all:initial;position:fixed;z-index:2147483647;border:0;width:320px;height:260px;background:transparent;";
     (document.body || document.documentElement).appendChild(frame);
     overlay = frame;
-    anchorEl = input;
-    overlayReady = false;
     positionOverlay();
     // Edge 可能拦掉扩展 iframe；1.4s 内没收到菜单的 ready 就降级为 Shadow DOM
     setTimeout(() => {
@@ -108,11 +110,12 @@
 
   /** iframe 被拦截时的降级：内容脚本自己渲染菜单 */
   async function activateFallback(input) {
+    const revision = overlayRevision;
     let res = null;
     try {
       res = await chrome.runtime.sendMessage({ type: "pv-creds", host: currentHost });
     } catch { return; }
-    if (!res || (!res.ok && !res.locked)) return;
+    if (!res?.ok || overlayRevision !== revision || document.activeElement !== input) return;
     closeOverlay();
     const hostEl = document.createElement("div");
     hostEl.id = OVERLAY_ID;
@@ -208,36 +211,26 @@
     true
   );
 
-  document.addEventListener(
-    "mousedown",
-    (e) => {
-      if (!overlay) return;
-      if (e.composedPath && e.composedPath().includes(overlay)) return;
-      closeOverlay();
-    },
-    true
-  );
+  document.addEventListener("mousedown", e => {
+    if (anchorEl && !e.composedPath().includes(overlay)) closeOverlay();
+  }, true);
 
-  document.addEventListener(
-    "focusout",
-    () => {
-      if (!overlay) return;
-      setTimeout(() => {
-        if (!overlay) return;
-        if (document.activeElement === anchorEl) return;
-        closeOverlay();
-      }, 200);
-    },
-    true
-  );
+  document.addEventListener("focusout", () => {
+    if (!anchorEl) return;
+    const revision = overlayRevision;
+    setTimeout(() => {
+      if (overlayRevision !== revision) return;
+      if (document.activeElement !== anchorEl && document.activeElement !== overlay) closeOverlay();
+    }, 200);
+  }, true);
 
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (e.key === "Escape" && overlay) closeOverlay();
-    },
-    true
-  );
+  document.addEventListener("input", e => {
+    if (e.isTrusted && e.target === anchorEl) closeOverlay();
+  }, true);
+
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && anchorEl) closeOverlay();
+  }, true);
 
   window.addEventListener("scroll", () => { if (overlay) positionOverlay(); }, true);
   window.addEventListener("resize", () => { if (overlay) positionOverlay(); }, true);

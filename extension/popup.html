@@ -18,17 +18,16 @@
     <div id="modeUnlock">
       <input type="password" id="mpw" placeholder="主密码" autocomplete="current-password" style="text-align:center">
       <div class="msg" id="lockMsg"></div>
-      <label class="chk" style="justify-content:center"><input type="checkbox" id="rememberSess"> 本会话内记住（关闭标签页即失效）</label>
       <button class="btn primary block" id="btnUnlock" style="margin-top:8px">解 锁</button>
-      <div class="lock-links" id="createLinkWrap">首次使用？<a href="#" id="createLink">创建新保险库</a></div>
+      <div class="lock-links" id="createLinkWrap">首次使用？<a href="#" id="createLink">创建本地保险库</a></div>
     </div>
     <div id="modeCreate" class="hidden">
       <input type="password" id="mpwNew" placeholder="设置主密码" style="margin-bottom:10px">
       <input type="password" id="mpwNew2" placeholder="确认主密码">
       <div class="msg" id="createMsg"></div>
-      <button class="btn primary block" id="btnCreate">创建保险库</button>
+      <button class="btn primary block" id="btnCreate">创建本地保险库</button>
       <div class="lock-links"><a href="#" id="backToUnlock">返回解锁</a></div>
-      <div class="note">主密码用于加密全部数据，没有找回功能，请务必牢记。<br>数据将加密保存到本浏览器，并可同步到你的 WebDAV。</div>
+      <div class="note">主密码用于加密全部数据，没有找回功能，请务必牢记。<br>创建后可在设置中连接 Android 使用的 WebDAV 同步库。</div>
     </div>
   </div>
 </div>
@@ -96,6 +95,8 @@
 <div id="toasts"></div>
 <input type="file" id="fileImport" accept=".pvault,.bin" class="hidden">
 
+  <script src="vendor/kdbx-bundle.js"></script>
+  <script src="kdbx.js"></script>
   <script src="app.js"></script>
   <script src="extension.js"></script>
 </body>

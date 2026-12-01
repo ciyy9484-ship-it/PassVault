@@ -1,10 +1,10 @@
 "use strict";
 /* ============================================================
- * PassVault Web 端 — 与 Android 端共用 docs/vault-format.md 规范
+ * PassVault 扩展：本地 PVLT 缓存 + Android WebDAV KDBX 同步
  * ============================================================ */
 
 const DEFAULT_ITERS = 310000;
-const LS_CFG = "pv_cfg", LS_CACHE = "pv_cache", SS_MPW = "pv_mpw";
+const LS_CFG = "pv_cfg", LS_CACHE = "pv_cache", SESSION_PW = "pv_mpw", SESSION_CACHE = "pv_cache_b64";
 
 /* ---------- 小工具 ---------- */
 const $ = s => document.querySelector(s);
@@ -23,9 +23,16 @@ function b64ToBytes(s) { const bin = atob(s); const b = new Uint8Array(bin.lengt
 function u32be(n) { return new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]); }
 function readU32be(b) { return (b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3]) >>> 0; }
 async function copyText(t) {
+  if (!S.mpw) return;
+  const epoch = S.epoch;
   try { await navigator.clipboard.writeText(t); }
-  catch { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
-  toast("已复制");
+  catch {
+    if (S.epoch !== epoch) return;
+    const ta = document.createElement("textarea");
+    ta.value = t; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+  }
+  if (S.epoch === epoch) toast("已复制");
 }
 function fmtTime(ts) { if (!ts) return ""; const d = new Date(ts); const p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; }
 function daysLeft(dateStr) { if (!dateStr) return null; const d = new Date(dateStr + "T00:00:00"); if (isNaN(d)) return null; return Math.ceil((d - now()) / 86400000); }
@@ -80,32 +87,96 @@ async function totpCode(secretB32, period = 30, digits = 6) {
 function totpRemaining(period = 30) { return period - (Math.floor(Date.now() / 1000) % period); }
 
 /* ---------- 全局状态 ---------- */
-const S = { mpw: null, vault: null, cfg: null, tab: "passwords", notesFilter: "all", search: "", syncing: false, lastSyncOk: null, editing: null, genTarget: null, askPwResolve: null, davPass: null };
+const S = { mpw: null, vault: null, cfg: null, tab: "passwords", notesFilter: "all", search: "", lastSyncOk: null, syncError: null, editing: null, genTarget: null, askPwResolve: null, davPass: null, syncPass: null, op: null, epoch: 0 };
 
 function loadCfg() {
   try { S.cfg = JSON.parse(localStorage.getItem(LS_CFG)) || {}; } catch { S.cfg = {}; }
   S.cfg.autosync = S.cfg.autosync !== false;
   S.cfg.lockMin = S.cfg.lockMin ?? 5;
-  // 扩展里默认不把主密码写进 sessionStorage（Web 端原为默认记住）
-  // 扩展里默认「关闭浏览器前免输主密码」，实际存放在 chrome.storage.session（内存）
   S.cfg.rememberSess = S.cfg.rememberSess !== false;
   if (S.cfg.theme === undefined) S.cfg.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
-function saveCfg() { localStorage.setItem(LS_CFG, JSON.stringify(S.cfg)); applyTheme(); }
+let openCache, openCfg;
+function saveCfg(cfg = S.cfg) {
+  if (sharedStateChanged()) { invalidatePopup(); throw new Error("本机设置已更新，请重新解锁后再试"); }
+  const encoded = JSON.stringify(cfg);
+  localStorage.setItem(LS_CFG, encoded);
+  openCfg = encoded;
+  S.cfg = cfg;
+  applyTheme();
+}
+function sharedStateChanged() {
+  return localStorage.getItem(LS_CACHE) !== openCache || localStorage.getItem(LS_CFG) !== openCfg;
+}
 function applyTheme() { document.documentElement.dataset.theme = S.cfg.theme; }
-function davConfigured() { return !!(S.cfg.dav && S.cfg.dav.url); }
+function davConfigured() { return !!S.cfg.dav?.url; }
 
-/* ---------- 本地缓存（存的是加密后的 vault.bin 字节） ---------- */
+// 同一弹窗只允许一个异步写入者。锁定立即撤销其提交权限并中止网络。
+function cancelOp() {
+  const op = S.op;
+  S.op = null;
+  op?.controller.abort();
+  settlePw(null);
+}
+function checkOp(op) {
+  if (S.op === op && sharedStateChanged()) invalidatePopup();
+  if (S.op !== op) throw new DOMException("操作已取消", "AbortError");
+}
+async function runOp(kind, fn, onError = e => toast(e.message)) {
+  if (S.op || (kind !== "unlock" && !S.mpw)) return false;
+  if (sharedStateChanged()) { invalidatePopup(); return false; }
+  const op = { kind, controller: new AbortController() };
+  S.op = op;
+  try { return await fn(op); }
+  catch (e) { if (S.op === op) onError(e); return false; }
+  finally { if (S.op === op) { S.op = null; refreshSyncUI(); } }
+}
+function prepareChange() {
+  if (S.op?.kind === "sync" || S.op?.kind === "test") { cancelOp(); refreshSyncUI(); }
+  if (S.op || !S.mpw) { toast("请等待当前操作完成"); return false; }
+  return true;
+}
+
+/* ---------- 本地 PVLT 缓存及扩展会话 ---------- */
 function cacheGet() { const b = localStorage.getItem(LS_CACHE); return b ? b64ToBytes(b) : null; }
-function cachePut(bytes) { localStorage.setItem(LS_CACHE, bytesToB64(bytes)); }
-function cacheClear() { localStorage.removeItem(LS_CACHE); }
-
-async function saveLocalVault(vault) {
-  S.vault = vault;
-  const json = JSON.stringify(vault);
-  const bytes = await encryptVault(S.mpw, json);
+function cachePut(bytes) {
+  const encoded = bytesToB64(bytes);
+  localStorage.setItem(LS_CACHE, encoded);
+  openCache = encoded;
+}
+let sessionQueue = Promise.resolve();
+let sessionVersion = 0;
+function publishSession() {
+  const pw = S.cfg.rememberSess && S.mpw;
+  const cache = pw && localStorage.getItem(LS_CACHE);
+  const version = ++sessionVersion;
+  const publish = async () => {
+    if (version !== sessionVersion || !globalThis.chrome?.storage?.session) return;
+    if (pw && cache) {
+      if (sharedStateChanged()) return;
+      await chrome.storage.session.set({ [SESSION_PW]: pw, [SESSION_CACHE]: cache });
+    } else await chrome.storage.session.remove([SESSION_PW, SESSION_CACHE]);
+    chrome.runtime.sendMessage({ type: "pv-vault-updated" }).catch(() => {});
+  };
+  sessionQueue = sessionQueue.then(() => globalThis.navigator?.locks
+    ? navigator.locks.request("passvault-session", publish) : publish()).catch(() => {});
+  return sessionQueue;
+}
+function commitVault(vault, bytes) {
   cachePut(bytes);
-  scheduleSync();
+  S.vault = vault;
+  publishSession();
+  renderTab({ keepSettings: true });
+}
+async function saveLocalVault(vault) {
+  if (!prepareChange()) return false;
+  return runOp("local", async op => {
+    const bytes = await encryptVault(S.mpw, JSON.stringify(vault));
+    checkOp(op);
+    commitVault(vault, bytes);
+    scheduleSync();
+    return true;
+  });
 }
 
 /* ---------- 数据模型 ---------- */
@@ -113,89 +184,144 @@ function newVault() { return { app: "passvault", format: 1, rev: 1, updatedAt: n
 function newItem(type) {
   return { id: genId(), type, title: "", favorite: false, tags: [], deleted: false, createdAt: now(), updatedAt: now(), fields: {}, entries: [] };
 }
-function mergeVaults(local, remote) {
-  const map = new Map();
-  for (const it of local.items || []) map.set(it.id, it);
-  let localAhead = false;
-  for (const it of remote.items || []) {
-    const cur = map.get(it.id);
-    if (!cur) { map.set(it.id, it); continue; }
-    if ((it.updatedAt || 0) > (cur.updatedAt || 0)) { map.set(it.id, it); }
-    else if ((it.updatedAt || 0) < (cur.updatedAt || 0)) { localAhead = true; }
+function validateVault(vault) {
+  const record = x => x && typeof x === "object" && !Array.isArray(x);
+  if (vault?.app !== "passvault" || vault.format !== 1 || !Array.isArray(vault.items)) throw new Error("保险库格式无效");
+  const ids = new Set();
+  for (const it of vault.items) {
+    if (typeof it?.id !== "string" || !it.id || ids.has(it.id) || typeof it.type !== "string" || !it.type ||
+        typeof it.title !== "string" || !Number.isSafeInteger(it.updatedAt) || it.updatedAt < 0 || !record(it.fields) ||
+        Object.values(it.fields).some(value => typeof value !== "string") ||
+        (it.deleted !== undefined && typeof it.deleted !== "boolean") ||
+        (it.tags !== undefined && (!Array.isArray(it.tags) || it.tags.some(t => typeof t !== "string"))) ||
+        (it.entries !== undefined && (!Array.isArray(it.entries) || it.entries.some(e => !record(e))))) throw new Error("保险库条目格式无效");
+    ids.add(it.id);
   }
-  for (const it of local.items || []) if (!(remote.items || []).some(r => r.id === it.id)) localAhead = true;
-  const items = [...map.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  const vault = { app: "passvault", format: 1, rev: Math.max(local.rev || 0, remote.rev || 0) + 1, updatedAt: now(), items };
-  return { vault, localAhead };
+  return vault;
+}
+function mergeVaults(local, remote) {
+  const remoteIds = new Set(remote.items.map(it => it.id));
+  const map = new Map(local.items.map(it => [it.id, it]));
+  let localAhead = local.items.some(it => !remoteIds.has(it.id));
+  let remoteAhead = false;
+  for (const it of remote.items) {
+    const cur = map.get(it.id);
+    const localWins = cur && (cur.updatedAt > it.updatedAt || (cur.updatedAt === it.updatedAt && cur.deleted && !it.deleted));
+    if (localWins) localAhead = true;
+    else {
+      map.set(it.id, it);
+      if (!cur || JSON.stringify(cur) !== JSON.stringify(it)) remoteAhead = true;
+    }
+  }
+  const items = [...map.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  return { vault: { ...remote, ...local, items, rev: Math.max(local.rev || 0, remote.rev || 0) + 1, updatedAt: now() }, localAhead, remoteAhead };
+}
+function editedItem(it, changes) {
+  return { ...it, ...changes, updatedAt: Math.max(now(), it.updatedAt + 1) };
+}
+async function saveItem(it) {
+  const items = S.vault.items.some(x => x.id === it.id) ? S.vault.items.map(x => x.id === it.id ? it : x) : [it, ...S.vault.items];
+  return saveLocalVault({ ...S.vault, items, rev: S.vault.rev + 1, updatedAt: now() });
 }
 
 /* ---------- WebDAV ---------- */
-function davUrl() {
-  const base = (S.cfg.dav.url || "").replace(/\/+$/, "");
-  const dir = (S.cfg.dav.dir || "passvault").replace(/^\/+|\/+$/g, "");
-  return { dir, file: `${base}/${dir}/vault.bin`, mkcol: `${base}/${dir}` };
+function davUrl(dav) {
+  let url;
+  try { url = new URL(dav.url); } catch { throw new Error("请输入有效的 WebDAV 服务器地址"); }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error("WebDAV 地址必须是无凭据、查询参数或片段的 HTTP(S) URL");
+  const segments = (dav.dir || "passvault").replace(/^\/+|\/+$/g, "").split("/");
+  if (segments.some(s => !s || s === "." || s === ".." || s.includes("\\"))) throw new Error("WebDAV 目录名无效");
+  url.pathname = url.pathname.replace(/\/+$/, "") + "/" + segments.map(encodeURIComponent).join("/");
+  return { dir: url.href, file: url.href + "/passvault.kdbx", legacy: url.href + "/vault.bin" };
 }
-/* ---------- WebDAV 密码：用主密码加密存储，只在解锁后解密到内存 ---------- */
-async function encryptSecret(text) {
-  return bytesToB64(await encryptVault(S.mpw, text));
+const encryptSecret = async (pw, value) => bytesToB64(await encryptVault(pw, value));
+const decryptSecret = (pw, value) => decryptVault(pw, b64ToBytes(value));
+async function readDavSecrets(pw) {
+  const dav = S.cfg.dav || {};
+  const read = async value => { try { return value ? await decryptSecret(pw, value) : null; } catch { return null; } };
+  const [storedDavPass, syncPass] = await Promise.all([read(dav.passwordEnc), read(dav.syncPasswordEnc)]);
+  const legacy = typeof dav.password === "string" && dav.password ? dav.password : null;
+  if (!legacy) return { davPass: storedDavPass, syncPass, migrated: null };
+  const { password, ...rest } = dav;
+  return { davPass: legacy, syncPass, migrated: { ...rest, passwordEnc: await encryptSecret(pw, legacy) } };
 }
-async function decryptSecret(b64) {
-  return await decryptVault(S.mpw, b64ToBytes(b64));
+function davContext(op) {
+  const paths = davUrl(S.cfg.dav);
+  const username = S.cfg.dav.username || "";
+  if (S.cfg.dav.passwordEnc && S.davPass === null) throw new Error("无法解密已保存的 WebDAV 密码，请在设置中重新输入");
+  const auth = username || S.davPass ? "Basic " + bytesToB64(new TextEncoder().encode(username + ":" + (S.davPass || ""))) : null;
+  return { paths, auth, op };
 }
-async function loadDavPass() {
-  S.davPass = null;
-  const d = S.cfg.dav || {};
-  // 老版本明文迁移：拿到主密码后立刻加密，删除明文
-  if (typeof d.password === "string" && d.password) {
-    try {
-      d.passwordEnc = await encryptSecret(d.password);
-      S.davPass = d.password;
-      delete d.password;
-      saveCfg();
-    } catch { /* 迁移失败就先用内存值跑，下次再试 */ S.davPass = d.password; }
-    return;
+async function davRaw({ op, auth }, url, method, extra = {}, body) {
+  checkOp(op);
+  const headers = new Headers(extra);
+  if (auth) headers.set("Authorization", auth);
+  try {
+    // Fetch 会在跨源 GET 重定向时移除 Authorization；omit 禁止携带或保存 Cookie。
+    const res = await fetch(url, { method, headers, body, credentials: "omit", redirect: method === "GET" ? "follow" : "error", cache: "no-store", referrerPolicy: "no-referrer", signal: op.controller.signal });
+    checkOp(op);
+    return res;
+  } catch (e) {
+    checkOp(op);
+    throw new Error(method + " 请求失败：请检查网络、访问权限和服务器重定向设置");
   }
-  if (d.passwordEnc) {
-    try { S.davPass = await decryptSecret(d.passwordEnc); } catch { S.davPass = null; }
+}
+function httpError(action, res) {
+  return new Error(action + "失败：HTTP " + res.status + (res.status === 401 ? "（检查 WebDAV 账号或应用密码）" : res.status === 403 ? "（检查访问权限）" : ""));
+}
+async function davGet(ctx, path, label) {
+  const res = await davRaw(ctx, path, "GET", { Accept: "application/octet-stream" });
+  if (res.status === 404) {
+    await res.body?.cancel();
+    const probe = await davRaw(ctx, path, "PROPFIND", { Depth: "0" });
+    await probe.body?.cancel();
+    if (probe.status === 404 && !probe.redirected && probe.url === path) return null;
+    throw new Error(label + "下载返回 404，但无法确认原路径不存在（PROPFIND " + probe.status + "）；请检查下载链接或权限，未上传");
   }
-}
-function davHeaders(extra = {}) {
-  const h = { ...extra };
-  const user = S.cfg.dav?.username || "";
-  const pass = S.davPass || "";
-  if (user || pass) h.Authorization = "Basic " + btoa(unescape(encodeURIComponent(user + ":" + pass)));
-  return h;
-}
-async function davRaw(url, method, extra, body) {
-  const res = await fetch(url, { method, headers: davHeaders(extra), body });
-  return res;
+  if (res.status !== 200) throw httpError(label + "下载", res);
+  const value = res.headers.get("ETag");
+  const etag = res.url && new URL(res.url).origin === new URL(path).origin && /^"[\x21\x23-\x7e\x80-\xff]*"$/.test(value || "") ? value : null;
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  checkOp(ctx.op);
+  return { bytes, etag };
 }
 async function davTest() {
-  const { mkcol } = davUrl();
-  const res = await davRaw(mkcol, "PROPFIND", { Depth: "0" });
-  if (res.status === 207 || res.ok) return true;
-  if (res.status === 404) { // 目录还不存在：能收到 404 说明服务可达，尝试建目录
-    const r2 = await davRaw(mkcol, "MKCOL");
-    if (r2.ok || r2.status === 201 || r2.status === 405) return true;
-    throw new Error("目录不存在且创建失败（HTTP " + r2.status + "），请手动在网盘里建目录");
+  return runOp("test", async op => {
+    const ctx = davContext(op);
+    const res = await davRaw(ctx, ctx.paths.dir, "PROPFIND", { Depth: "0" });
+    if (!res.ok && res.status !== 404) throw httpError("连接", res);
+    toast(res.status === 404 ? "服务可达，目录尚不存在" : "连接成功");
+  });
+}
+async function davPut(ctx, bytes, original) {
+  if (!original) {
+    const dir = await davRaw(ctx, ctx.paths.dir, "PROPFIND", { Depth: "0" });
+    if (dir.status === 404) {
+      const res = await davRaw(ctx, ctx.paths.dir, "MKCOL");
+      if (!res.ok && res.status !== 405) throw httpError("创建目录", res);
+    } else if (!dir.ok) throw httpError("检查目录", dir);
   }
-  throw new Error(`HTTP ${res.status}${res.status === 401 ? "（账号或密码错误）" : res.status === 403 || res.status === 405 ? "（请检查 URL 是否指向 WebDAV 服务）" : ""}`);
+  const conditions = original ? (original.etag ? { "If-Match": original.etag } : {}) : { "If-None-Match": "*" };
+  const res = await davRaw(ctx, ctx.paths.file, "PUT", { "Content-Type": "application/x-kdbx", ...conditions }, bytes);
+  if (res.status === 412) throw new Error("远端保险库刚被其他设备更新。本机修改已保留，请点击「立即同步」重新下载合并");
+  if (!res.ok) throw httpError("上传", res);
 }
-async function davGet() {
-  const { file } = davUrl();
-  const res = await davRaw(file, "GET", { Accept: "application/octet-stream" });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`下载失败 HTTP ${res.status}`);
-  return new Uint8Array(await res.arrayBuffer());
-}
-async function davMkcol() {
-  const { mkcol } = davUrl();
-  await davRaw(mkcol, "MKCOL").catch(() => {});
-}
-async function davPut(bytes) {
-  const { file } = davUrl();
-  const res = await davRaw(file, "PUT", { "Content-Type": "application/octet-stream" }, bytes);
-  if (!res.ok) throw new Error(`上传失败 HTTP ${res.status}`);
+async function readLegacy(ctx, silent) {
+  const old = await davGet(ctx, ctx.paths.legacy, "旧库 vault.bin");
+  if (!old) return null;
+  const decode = async pw => validateVault(JSON.parse(await decryptVault(pw, old.bytes)));
+  const instructions = "请用旧主密码解锁旧库，或在旧版扩展导出 .pvault 后妥善备份；旧文件不会被覆盖";
+  try { return await decode(S.mpw); }
+  catch (e) {
+    if (e.message !== "BAD_PASSWORD") throw new Error("旧库 vault.bin 无法解析，已停止迁移，请先备份并检查该文件");
+  }
+  checkOp(ctx.op);
+  if (silent) throw new Error("旧库 vault.bin 需要旧主密码，请点击「立即同步」进行迁移");
+  const pw = await askPw("迁移 vault.bin：请输入旧版扩展的主密码");
+  checkOp(ctx.op);
+  if (!pw) throw new Error("已取消迁移。" + instructions);
+  try { return await decode(pw); }
+  catch { throw new Error("无法解密或验证旧库。" + instructions); }
 }
 
 /* ---------- 同步 ---------- */
@@ -205,48 +331,54 @@ function setSyncState(txt, spinning) {
 }
 let syncTimer = null;
 function scheduleSync() {
-  if (!davConfigured() || !S.cfg.autosync || !S.mpw) { setSyncState(davConfigured() ? "本地模式（自动同步已关）" : "本地模式（未配置 WebDAV）", false); return; }
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => syncNow({ silent: true }).catch(e => { setSyncState("同步失败：" + e.message, false); }), 1500);
+  if (davConfigured() && S.syncPass && S.cfg.autosync && S.mpw) syncTimer = setTimeout(() => syncNow({ silent: true }), 1500);
 }
-async function syncNow({ silent = false, force = false } = {}) {
-  if (!davConfigured()) { if (!silent) toast("请先在设置里配置 WebDAV"); return; }
-  if (S.syncing) return;
-  const mpw = S.mpw; // 立即捕获，避免锁定置空后读到 null
-  if (!mpw) return;
-  S.syncing = true;
-  try {
+async function syncNow({ silent = false } = {}) {
+  if (!S.mpw) return;
+  if (!davConfigured() || !S.syncPass) {
+    if (!silent) toast(!davConfigured() ? "请先在设置里配置 WebDAV" : "请在设置中输入并保存同步库密码");
+    return;
+  }
+  if (S.op) { if (!silent) toast("请等待当前操作完成"); return; }
+  clearTimeout(syncTimer);
+  return runOp("sync", async op => {
+    S.syncError = null;
     setSyncState("正在同步…", true);
-    const remoteBytes = await davGet();
-    let remote = null;
-    if (remoteBytes) {
-      try { remote = JSON.parse(await decryptVault(mpw, remoteBytes)); }
-      catch (e) {
-        if (!(force && e.message === "BAD_PASSWORD")) throw e;
-        remote = null; // 修改主密码后远端仍是旧密码：以本机为准覆盖
+    const ctx = davContext(op), syncPass = S.syncPass, mpw = S.mpw;
+    const codec = globalThis.PassVaultKdbx;
+    if (!codec) throw new Error("KDBX 组件未加载，请重新安装完整扩展");
+    const original = await davGet(ctx, ctx.paths.file, "同步库");
+    let remote, db = null;
+    if (original) {
+      try {
+        const decoded = await codec.read(original.bytes, syncPass);
+        remote = validateVault(decoded.vault);
+        db = decoded.db;
+      } catch (e) {
+        if (e.code === "KDBX_BAD_PASSWORD") throw new Error("同步库密码错误：请在设置中输入与 Android 相同的同步库密码；未上传");
+        throw new Error("无法读取 KDBX 同步库（文件损坏或不受支持）；未上传");
       }
+    } else remote = await readLegacy(ctx, silent);
+    checkOp(op);
+    const merged = remote ? mergeVaults(S.vault, remote) : { vault: S.vault };
+    if (!original || merged.localAhead) {
+      const bytes = await codec.write(merged.vault, syncPass, db);
+      checkOp(op);
+      await davPut(ctx, bytes, original);
     }
-    else await davMkcol();
-    const local = S.vault || newVault();
-    let merged = local, localAhead = false;
-    if (remote) { const r = mergeVaults(local, remote); merged = r.vault; localAhead = r.localAhead; }
-    S.vault = merged;
-    const mergedJson = JSON.stringify(merged);
-    if (!remote || mergedJson !== JSON.stringify(remote)) {
-      const bytes = await encryptVault(mpw, mergedJson);
-      await davPut(bytes);
+    if (merged.remoteAhead) {
+      const encrypted = await encryptVault(mpw, JSON.stringify(merged.vault));
+      checkOp(op);
+      commitVault(merged.vault, encrypted);
     }
-    cachePut(await encryptVault(mpw, mergedJson));
     S.lastSyncOk = now();
-    setSyncState(`已同步 · ${fmtTime(S.lastSyncOk)}`, false);
     if (!silent) toast("同步完成");
-    renderTab();
-  } catch (e) {
-    const friendly = e.message === "BAD_PASSWORD" ? "WebDAV 上的文件主密码与本机不一致" : e.message;
-    setSyncState("同步失败：" + friendly, false);
-    if (!silent) toast("同步失败：" + friendly);
-    throw e;
-  } finally { S.syncing = false; }
+    return true;
+  }, e => {
+    S.syncError = e.message;
+    if (!silent) toast("同步失败：" + e.message, 4400);
+  });
 }
 
 /* ---------- 类型元数据 ---------- */
@@ -262,7 +394,7 @@ const TYPES = {
 /* 密码 tab 只放 password；其余类型归「笔记」tab */
 const NOTES_TYPES = ["panel", "vps", "domain", "cert", "note", "custom"];
 const TYPE_LABEL = { all: "全部", fav: "收藏", password: "密码", panel: "面板", vps: "VPS", domain: "域名", cert: "证书", note: "笔记", custom: "自定义" };
-function typeMeta(t) { return TYPES[t] || TYPES.custom; }
+function typeMeta(t) { return Object.hasOwn(TYPES, t) ? TYPES[t] : { ...TYPES.custom, label: "其他类型" }; }
 function itemSummary(it) {
   const f = it.fields || {};
   if (it.type === "password") return f.username || f.url || "";
@@ -272,67 +404,49 @@ function itemSummary(it) {
   if (it.type === "cert") return [f.domain, f.issuer, f.expiresAt ? "到期 " + f.expiresAt : ""].filter(Boolean).join(" · ");
   if (it.type === "note") return (f.content || "").slice(0, 60);
   if (it.type === "custom") return (it.entries || []).map(e => e.key).join(" / ");
-  return Object.values(f || {}).join(" · ").slice(0, 60);
+  return f.pkRpId || "";
 }
 
 /* ---------- 解锁 / 创建 ---------- */
 function showLockHint() {
-  const hasCache = !!cacheGet();
-  $("#lockHint").textContent = hasCache ? "输入主密码解锁本机保险库" : davConfigured() ? "输入主密码，从 WebDAV 拉取保险库" : "输入主密码开始使用";
-  $("#createLinkWrap").classList.toggle("hidden", hasCache || davConfigured());
+  const hasCache = !!localStorage.getItem(LS_CACHE);
+  $("#lockHint").textContent = hasCache ? "输入主密码解锁本机保险库" : "先创建本地保险库，再配置 WebDAV 同步";
+  $("#createLinkWrap").classList.toggle("hidden", hasCache);
+  $("#btnUnlock").disabled = !hasCache;
 }
-async function unlockFlow(password) {
+async function unlockFlow(password, op) {
   const bytes = cacheGet();
-  if (bytes) {
-    try {
-      const json = await decryptVault(password, bytes);
-      S.mpw = password;
-      await loadDavPass();
-      enterApp(password, JSON.parse(json));
-      return true;
-    } catch (e) {
-      S.mpw = null; S.davPass = null;
-      if (e.message === "BAD_PASSWORD") return false;
-      throw e;
-    }
-  }
-  if (davConfigured()) {
-    S.mpw = password;
-    await loadDavPass();
-    try {
-      const remoteBytes = await davGet();
-      if (!remoteBytes) throw new Error("WebDAV 上还没有保险库文件，请先「创建新保险库」");
-      const json = await decryptVault(password, remoteBytes);
-      const vault = JSON.parse(json);
-      cachePut(await encryptVault(password, json));
-      enterApp(password, vault);
-      return true;
-    } catch (e) {
-      S.mpw = null; S.davPass = null;
-      throw e;
-    }
-  }
-  throw new Error("EMPTY");
+  if (!bytes) throw new Error("请先创建本地保险库");
+  let vault;
+  try { vault = validateVault(JSON.parse(await decryptVault(password, bytes))); }
+  catch (e) { if (e.message === "BAD_PASSWORD") return false; throw e; }
+  const secrets = await readDavSecrets(password);
+  checkOp(op);
+  enterApp(password, vault, secrets);
+  scheduleSync();
+  return true;
 }
-async function createVaultFlow(password) {
+async function createVaultFlow(password, op) {
+  if (cacheGet()) throw new Error("本机已有保险库，请返回解锁");
   const vault = newVault();
-  S.mpw = password; S.vault = vault;
-  await loadDavPass();
-  cachePut(await encryptVault(password, JSON.stringify(vault)));
-  if (davConfigured()) { try { await davMkcol(); await davPut(await encryptVault(password, JSON.stringify(vault))); toast("已上传到 WebDAV"); } catch (e) { toast("WebDAV 上传失败：" + e.message); } }
-  enterApp(password, vault);
+  const [encrypted, secrets] = await Promise.all([encryptVault(password, JSON.stringify(vault)), readDavSecrets(password)]);
+  checkOp(op);
+  cachePut(encrypted);
+  S.tab = "settings";
+  enterApp(password, vault, secrets);
 }
-function enterApp(password, vault) {
-  S.mpw = password; S.vault = vault;
-  if ($("#rememberSess").checked || S.cfg.rememberSess) sessionStorage.setItem(SS_MPW, password);
+function enterApp(password, vault, secrets) {
+  if (secrets.migrated) saveCfg({ ...S.cfg, dav: secrets.migrated });
+  S.mpw = password; S.vault = vault; S.davPass = secrets.davPass; S.syncPass = secrets.syncPass;
+  for (const id of ["mpw", "mpwNew", "mpwNew2"]) $("#" + id).value = "";
+  publishSession();
   $("#lock").style.display = "none"; $("#app").style.display = "block";
   resetActivity();
-  renderTab(); refreshSyncUI();
-  scheduleSync();
+  renderTab();
 }
 
 /* ---------- 渲染：Tab ---------- */
-function renderTab() {
+function renderTab({ keepSettings = false } = {}) {
   document.querySelectorAll(".navitem").forEach(b => b.classList.toggle("on", b.dataset.tab === S.tab));
   $("#tabPasswords").classList.toggle("hidden", S.tab !== "passwords");
   $("#tabNotes").classList.toggle("hidden", S.tab !== "notes");
@@ -342,15 +456,15 @@ function renderTab() {
   if (S.tab === "passwords") renderPasswords();
   if (S.tab === "notes") renderNotes();
   if (S.tab === "gen") renderGenTab();
-  if (S.tab === "settings") renderSettingsTab();
+  if (S.tab === "settings" && !keepSettings) renderSettingsTab();
   refreshSyncUI();
 }
 
-function visibleItems(types) {
+function visibleItems(matchesType) {
   const q = S.search.trim().toLowerCase();
   return (S.vault.items || [])
     .filter(it => !it.deleted)
-    .filter(it => types.includes(it.type))
+    .filter(it => matchesType(it.type))
     .filter(it => !q || [it.title, itemSummary(it), ...(it.tags || []), ...Object.values(it.fields || {})].join(" ").toLowerCase().includes(q))
     .sort((a, b) => (b.favorite - a.favorite) || ((b.updatedAt || 0) - (a.updatedAt || 0)));
 }
@@ -360,8 +474,8 @@ function itemCard(it, opts = {}) {
   const s = itemSummary(it);
   const hasPw = it.fields && it.fields.password;
   const hasUser = it.fields && it.fields.username;
-  const totp = (it.fields && it.fields.totpSecret) ? `<div class="totpc" data-totp="${it.id}" style="margin-top:4px">⏱ <span data-code>······</span> <span class="cd" data-cd></span></div>` : "";
-  return `<div class="item" data-id="${it.id}">
+  const totp = (it.fields && it.fields.totpSecret) ? `<div class="totpc" data-totp="${esc(it.id)}" style="margin-top:4px">⏱ <span data-code>······</span> <span class="cd" data-cd></span></div>` : "";
+  return `<div class="item" data-id="${esc(it.id)}">
     <div class="ticon" style="background:${m.color}">${m.emoji}</div>
     <div class="meta"><div class="t">${esc(it.title)}${it.favorite ? '<span class="star">★</span>' : ""}${it.tags && it.tags.length ? '<span style="font-size:11px;color:var(--sub)">#' + it.tags.map(esc).join(" #") + "</span>" : ""}</div><div class="s">${esc(s)}</div>${totp}</div>
     <div class="acts">
@@ -373,7 +487,7 @@ function itemCard(it, opts = {}) {
 }
 
 function renderPasswords() {
-  const items = visibleItems(["password"]);
+  const items = visibleItems(t => t === "password");
   $("#tabPasswords").innerHTML = items.length
     ? items.map(it => itemCard(it)).join("")
     : `<div class="empty"><div class="big">🔑</div>还没有密码条目，点右上角 ＋ 新增</div>`;
@@ -384,8 +498,7 @@ function renderNotes() {
   const counts = {};
   for (const c of cats) counts[c] = (S.vault.items || []).filter(it => !it.deleted && (c === "all" || it.type === c)).length;
   const chips = cats.map(c => `<button class="chip ${S.notesFilter === c ? "on" : ""}" data-cat="${c}">${TYPE_LABEL[c]}${counts[c] ? ` <b>${counts[c]}</b>` : ""}</button>`).join("");
-  const types = S.notesFilter === "all" ? NOTES_TYPES : [S.notesFilter];
-  const items = visibleItems(types);
+  const items = visibleItems(t => S.notesFilter === "all" ? t !== "password" : t === S.notesFilter);
   const list = items.length
     ? items.map(it => itemCard(it)).join("")
     : `<div class="empty"><div class="big">📝</div>这里记录 VPS / 面板 / 域名 / 证书等基础设施信息<br>点右上角 ＋ 新增</div>`;
@@ -423,12 +536,14 @@ function renderGenTab() {
 /* ---------- TOTP 定时刷新 ---------- */
 setInterval(async () => {
   if (!S.vault) return;
+  const vault = S.vault;
   const live = document.querySelectorAll("[data-totp]");
   if (!live.length) return;
   for (const box of live) {
-    const it = S.vault.items.find(x => x.id === box.dataset.totp);
+    const it = vault.items.find(x => x.id === box.dataset.totp);
     if (!it || !it.fields || !it.fields.totpSecret) continue;
     const code = await totpCode(it.fields.totpSecret);
+    if (S.vault !== vault || !box.isConnected) return;
     const cd = totpRemaining();
     const c = box.querySelector("[data-code]"), d = box.querySelector("[data-cd]");
     if (c) c.textContent = code ? code.replace(/^(\d{3})(?=\d)/, "$1 ") : "无效密钥";
@@ -441,12 +556,12 @@ setInterval(async () => {
 /* ---------- 详情 ---------- */
 function openDetail(id) {
   const it = S.vault.items.find(x => x.id === id);
-  if (!it) return;
+  if (!it || it.deleted) return;
   const m = typeMeta(it.type);
   const rows = [];
   if (it.type === "custom") {
     for (const e of it.entries || []) rows.push({ k: e.key, v: e.value, secret: e.secret, mono: e.secret });
-  } else {
+  } else if (Object.hasOwn(TYPES, it.type)) {
     const labels = { username: "账号", password: "密码", totpSecret: "2FA 密钥", url: "网址", host: "主机", port: "端口", key: "SSH 私钥", provider: "服务商", expiresAt: "到期", domain: "域名", registrar: "注册商", dnsProvider: "DNS", issuer: "签发机构", content: "内容", notes: "备注" };
     for (const [k, v] of Object.entries(it.fields || {})) if (v && k !== "totpSecret") rows.push({ k: labels[k] || k, v, secret: k === "password" || k === "key", mono: k === "password" || k === "key", url: k === "url", date: k === "expiresAt" });
   }
@@ -466,7 +581,7 @@ function openDetail(id) {
     <div style="margin:14px 0 4px">
       ${totpRow}
       ${rows.map((r, i) => `<div class="dfield"><div class="fk">${esc(r.k)}</div><div class="fv ${r.mono ? "mono" : ""} ${r.secret ? "blur" : ""}" id="dfv${i}">${esc(r.v)}</div>
-        ${r.url ? `<button class="ibtn" onclick="openUrl('${esc(r.v)}')">↗</button>` : ""}
+        ${r.url ? `<button class="ibtn" data-openi="${i}">↗</button>` : ""}
         ${r.secret ? `<button class="ibtn" data-reveal="dfv${i}">👁</button>` : ""}
         <button class="ibtn" data-copyi="${i}">📋</button>
       </div>`).join("")}
@@ -476,24 +591,35 @@ function openDetail(id) {
       <button class="btn" id="dEdit">✏️ 编辑</button>
       <button class="btn danger" id="dDel">🗑 删除</button>
     </div>`;
-  window._detailRows = rows;
+  $("#detailSheet").querySelectorAll("[data-openi]").forEach(b => b.onclick = () => openUrl(rows[+b.dataset.openi].v));
   $("#detailSheet").querySelectorAll("[data-copyi]").forEach(b => b.onclick = () => copyText(rows[+b.dataset.copyi].v));
   $("#detailSheet").querySelectorAll("[data-reveal]").forEach(b => b.onclick = () => $("#" + b.dataset.reveal).classList.toggle("blur"));
   if (it.fields && it.fields.totpSecret) {
     $("#totpCopyKey").onclick = () => copyText(it.fields.totpSecret);
-    $("#totpCopyCode").onclick = async () => { const c = await totpCode(it.fields.totpSecret); if (c) copyText(c); };
+    $("#totpCopyCode").onclick = async () => { const epoch = S.epoch; const c = await totpCode(it.fields.totpSecret); if (c && S.epoch === epoch && S.mpw) copyText(c); };
   }
-  $("#dFav").onclick = () => { it.favorite = !it.favorite; it.updatedAt = now(); S.vault.rev++; touch(); closeModal("mDetail"); };
-  $("#dEdit").onclick = () => { closeModal("mDetail"); openEdit(it); };
+  const latest = () => {
+    const current = S.vault?.items.find(x => x.id === id);
+    if (!current || current.deleted) { toast("条目已删除"); return null; }
+    if (JSON.stringify(current) !== JSON.stringify(it)) { openDetail(id); toast("条目已同步更新，请检查后再操作"); return null; }
+    return current;
+  };
+  $("#dFav").onclick = async () => {
+    const current = latest(), sheetAction = $("#dFav");
+    if (current && await saveItem(editedItem(current, { favorite: !current.favorite })) && sheetAction.isConnected) openDetail(id);
+  };
+  $("#dEdit").onclick = () => { const current = latest(); if (current) { closeModal("mDetail"); openEdit(current); } };
   $("#dDel").onclick = () => {
-    showConfirm("删除条目", `确定删除「${it.title}」吗？删除会同步到其他设备。`, () => {
-      it.deleted = true; it.updatedAt = now(); S.vault.rev++;
-      touch(); closeModal("mDetail"); toast("已删除");
+    const current = latest();
+    if (!current) return;
+    const sheetAction = $("#dDel");
+    showConfirm("删除条目", `确定删除「${current.title}」吗？删除会同步到其他设备。`, async () => {
+      if (await saveItem(editedItem(current, { deleted: true })) && sheetAction.isConnected) { closeModal("mDetail"); toast("已删除"); }
     });
   };
   $("#mDetail").classList.add("show");
 }
-window.openUrl = u => { if (!/^https?:\/\//i.test(u)) u = "https://" + u; window.open(u, "_blank"); };
+function openUrl(u) { if (!/^https?:\/\//i.test(u)) u = "https://" + u; window.open(u, "_blank", "noopener,noreferrer"); }
 
 /* ---------- 新增 / 编辑 ---------- */
 function openTypePicker() {
@@ -503,7 +629,7 @@ function openTypePicker() {
   $("#mType").classList.add("show");
 }
 function openEdit(existing, type, opts = {}) {
-  const it = existing || newItem(type || "password");
+  const it = existing ? structuredClone(existing) : newItem(type || "password");
   if (opts.title) it.title = opts.title;
   const m = typeMeta(it.type);
   const isCustom = it.type === "custom";
@@ -516,7 +642,7 @@ function openEdit(existing, type, opts = {}) {
     html += `<label>键值对（勾选表示敏感值）</label><div id="eEntries"></div>
       <button class="btn small" id="eAddEntry">＋ 添加键值对</button>`;
   } else {
-    for (const [k, lbl, kind] of m.fields) {
+    for (const [k, lbl, kind] of m.fields || []) {
       if (kind === "textarea") html += `<label>${lbl}</label><textarea id="ef_${k}" data-k="${k}">${esc(it.fields[k] || "")}</textarea>`;
       else if (kind === "date") html += `<label>${lbl}</label><input type="date" id="ef_${k}" data-k="${k}" value="${esc(it.fields[k] || "")}">`;
       else {
@@ -531,7 +657,7 @@ function openEdit(existing, type, opts = {}) {
     <label class="chk" style="margin-top:14px"><input type="checkbox" id="eFav" ${it.favorite ? "checked" : ""}> 收藏</label>
     <div class="row-actions"><button class="btn" data-close>取消</button><button class="btn primary" id="eSave">保存</button></div>`;
   $("#editSheet").innerHTML = html;
-  S.editing = { it, existed: !!existing };
+  S.editing = { it, existing, initial: Object.fromEntries([...$("#editSheet").querySelectorAll("[data-k], #eTitle, #eTags")].map(el => [el.id, el.value])) };
   if (isCustom) {
     const renderEntries = () => {
       const list = it.entries || [];
@@ -562,27 +688,35 @@ function openEdit(existing, type, opts = {}) {
   $("#eSave").onclick = () => saveEdit();
   $("#mEdit").classList.add("show");
 }
-function saveEdit() {
-  const { it, existed } = S.editing;
-  const title = $("#eTitle").value.trim();
-  if (!title) { toast("请填写名称"); return; }
-  it.title = title;
-  if (it.type === "custom") { /* entries 已实时写入 it.entries */ }
-  else {
-    const m = typeMeta(it.type);
-    for (const [k] of m.fields) { const el = $(`#ef_${k}`); if (el) it.fields[k] = el.value.trim(); }
-    if (it.type === "note") it.fields.content = $("#ef_content").value;
+async function saveEdit() {
+  const editing = S.editing;
+  if (!editing || !S.vault) return;
+  const { it, existing, initial } = editing;
+  const current = existing && S.vault.items.find(x => x.id === existing.id);
+  if (existing && (!current || current.deleted || JSON.stringify(current) !== JSON.stringify(existing))) {
+    toast("该条目已被同步更新。请保留当前输入，关闭后重新打开条目再编辑", 4200);
+    return;
   }
-  it.tags = $("#eTags").value.split(/[,，]/).map(s => s.trim()).filter(Boolean);
-  it.favorite = $("#eFav").checked;
-  it.updatedAt = now();
-  if (!existed) S.vault.items.unshift(it);
-  S.vault.rev++; S.vault.updatedAt = now();
-  touch();
-  closeModal("mEdit");
-  toast(existed ? "已保存" : "已添加");
+  const title = $("#eTitle").value;
+  if (!title.trim()) { toast("请填写名称"); return; }
+  const tags = $("#eTags").value;
+  const fields = { ...it.fields };
+  for (const el of $("#editSheet").querySelectorAll("[data-k]")) {
+    if (el.value !== initial[el.id]) fields[el.dataset.k] = el.value;
+  }
+  const result = editedItem(current || it, {
+    title: title === initial.eTitle ? it.title : title.trim(), fields,
+    tags: tags === initial.eTags ? it.tags : tags.split(/[,，]/).map(s => s.trim()).filter(Boolean),
+    favorite: $("#eFav").checked,
+    ...(it.type === "custom" ? { entries: it.entries } : {})
+  });
+  const sheet = $("#editSheet");
+  sheet.inert = true;
+  const ok = await saveItem(result);
+  sheet.inert = false;
+  if (S.editing !== editing) return;
+  if (ok) { closeModal("mEdit"); toast(existing ? "已保存" : "已添加"); }
 }
-function touch() { saveLocalVault(S.vault).then(() => { renderTab(); }); }
 
 /* ---------- 生成器 ---------- */
 function openGen() {
@@ -623,7 +757,10 @@ function renderSettingsTab() {
       <div><label>密码 / 应用密码</label><input id="sDavPass" type="password" value="" placeholder="${(d.passwordEnc || d.password) ? "已加密保存（留空不修改）" : "WebDAV 密码"}" autocomplete="off"></div>
     </div>
     <label>目录名</label><input id="sDavDir" value="${esc(d.dir || "passvault")}">
+    <label for="sSyncPass">同步库密码</label>
+    <input id="sSyncPass" type="password" placeholder="${d.syncPasswordEnc ? "已加密保存（留空不修改）" : "与 Android 的同步库密码相同"}" autocomplete="new-password">
     <div class="row-actions" style="margin-top:10px">
+      <button class="btn" id="sDavSave">保存设置</button>
       <button class="btn" id="sDavTest">测试连接</button>
       <button class="btn" id="sSyncNow">⟳ 立即同步</button>
     </div>
@@ -644,49 +781,71 @@ function renderSettingsTab() {
       <button class="btn" id="sExport">⬇ 导出 .pvault</button>
       <button class="btn" id="sImport">⬆ 导入 / 恢复</button>
     </div>
-    <div class="note">导出文件即 WebDAV 上的加密文件，需主密码才能打开。</div>
+    <div class="note">本地 .pvault 备份用主密码打开。WebDAV 使用独立加密的 passvault.kdbx。</div>
     <div class="sect">主密码</div>
     <div class="row-actions" style="margin-top:6px"><button class="btn" id="sChangePw">修改主密码</button></div>
     <div class="sect">危险区</div>
     <div class="row-actions" style="margin-top:6px"><button class="btn danger" id="sWipe">清空本机数据（不影响 WebDAV）</button></div>
-    <div class="note">PassVault v${(typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest) ? chrome.runtime.getManifest().version : "1.1"} · AES-256-GCM + PBKDF2(310000) · 主密码不离开本机<br>支持 TOTP 两步验证码 · 与 Android 端共用同一加密格式与 WebDAV 文件</div>`;
-  $("#sDavTest").onclick = async () => { await saveDav(); try { await davTest(); toast("连接成功 ✓"); } catch (e) { toast("连接失败：" + e.message + "（若为浏览器 CORS 拦截，请把本页部署到与 WebDAV 同域，或给 WebDAV 加 CORS 响应头）", 4200); } };
-  $("#sSyncNow").onclick = async () => { await saveDav(); syncNow().catch(() => {}); };
-  $("#sAutosync").onchange = e => { S.cfg.autosync = e.target.checked; saveCfg(); refreshSyncUI(); if (S.cfg.autosync) scheduleSync(); };
-  $("#sRemember").onchange = e => { S.cfg.rememberSess = e.target.checked; saveCfg(); };
-  $("#sLockMin").onchange = e => { S.cfg.lockMin = +e.target.value; saveCfg(); };
-  $("#sTheme").onchange = e => { S.cfg.theme = e.target.value; saveCfg(); };
+    <div class="note">PassVault v${(typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest) ? chrome.runtime.getManifest().version : "1.1"} · AES-256-GCM + PBKDF2(310000) · 主密码不离开本机<br>WebDAV 与 Android 共用 passvault.kdbx，由独立的同步库密码加密</div>`;
+  $("#sDavSave").onclick = async () => { const epoch = S.epoch; if (await saveDav() && S.epoch === epoch) toast("设置已保存"); };
+  $("#sDavTest").onclick = async () => { const epoch = S.epoch; if (await saveDav({ requireUrl: true }) && S.epoch === epoch) await davTest(); };
+  $("#sSyncNow").onclick = async () => { const epoch = S.epoch; if (await saveDav({ requireUrl: true }) && S.epoch === epoch) await syncNow(); };
+  const preference = (id, key, read, applied = () => {}) => {
+    $("#" + id).onchange = e => {
+      try { saveCfg({ ...S.cfg, [key]: read(e.target) }); applied(); }
+      catch (error) { if (S.mpw) { toast(error.message); e.target[typeof S.cfg[key] === "boolean" ? "checked" : "value"] = S.cfg[key]; } }
+    };
+  };
+  preference("sAutosync", "autosync", el => el.checked, () => { refreshSyncUI(); scheduleSync(); });
+  preference("sRemember", "rememberSess", el => el.checked, publishSession);
+  preference("sLockMin", "lockMin", el => +el.value);
+  preference("sTheme", "theme", el => el.value);
   $("#sExport").onclick = exportVault;
-  $("#sImport").onclick = async () => { await saveDav(); $("#fileImport").click(); };
+  $("#sImport").onclick = () => $("#fileImport").click();
   $("#sChangePw").onclick = openChangePw;
-  $("#sWipe").onclick = () => showConfirm("清空本机数据", "将删除本浏览器中的保险库缓存与设置（WebDAV 上的文件不受影响）。确定吗？", () => {
-    cacheClear(); sessionStorage.removeItem(SS_MPW);
-    showConfirm("再次确认", "真的要清空吗？此操作不可恢复。", () => location.reload());
+  $("#sWipe").onclick = () => showConfirm("清空本机数据", "将删除本浏览器中的保险库缓存与设置（WebDAV 上的文件不受影响）。确定吗？", async () => {
+    lockNow();
+    localStorage.removeItem(LS_CACHE);
+    localStorage.removeItem(LS_CFG);
+    showLockHint();
+    await sessionQueue;
+    location.reload();
   });
 }
-async function saveDav() {
-  const prev = S.cfg.dav || {};
-  const typed = $("#sDavPass")?.value || "";
-  const dav = {
-    url: $("#sDavUrl").value.trim(),
-    username: $("#sDavUser").value.trim(),
-    dir: $("#sDavDir").value.trim() || "passvault"
-  };
-  if (typed) {
-    dav.passwordEnc = await encryptSecret(typed);
-    S.davPass = typed;
-  } else if (prev.passwordEnc) {
-    dav.passwordEnc = prev.passwordEnc;
-  }
-  S.cfg.dav = dav;
-  saveCfg(); refreshSyncUI();
+async function saveDav({ requireUrl = false } = {}) {
+  if (!prepareChange()) return false;
+  clearTimeout(syncTimer);
+  return runOp("config", async op => {
+    const nodes = ["sDavUrl", "sDavUser", "sDavDir", "sDavPass", "sSyncPass"].map(id => $("#" + id));
+    const values = nodes.map(el => el.value);
+    const [url, username, dir, davPass, syncPass] = values;
+    const dav = { ...S.cfg.dav, url: url.trim(), username: username.trim(), dir: dir.trim() || "passvault" };
+    if (requireUrl || dav.url) davUrl(dav);
+    const [davEnc, syncEnc] = await Promise.all([
+      davPass ? encryptSecret(S.mpw, davPass) : dav.passwordEnc,
+      syncPass ? encryptSecret(S.mpw, syncPass) : dav.syncPasswordEnc
+    ]);
+    checkOp(op);
+    if (nodes.some((el, i) => !el.isConnected || el.value !== values[i])) throw new Error("设置表单已变化，请重新保存");
+    if (davEnc) dav.passwordEnc = davEnc;
+    if (syncEnc) dav.syncPasswordEnc = syncEnc;
+    saveCfg({ ...S.cfg, dav });
+    if (davPass) S.davPass = davPass;
+    if (syncPass) S.syncPass = syncPass;
+    S.lastSyncOk = null; S.syncError = null;
+    renderSettingsTab();
+    return true;
+  });
 }
 function refreshSyncUI() {
-  if (S.syncing) return;
+  if (S.op?.kind === "sync") return;
   if (!davConfigured()) setSyncState("本地模式（未配置 WebDAV）", false);
-  else if (!S.cfg.autosync) setSyncState("WebDAV 已配置 · 手动同步", false);
-  else setSyncState(S.lastSyncOk ? `已同步 · ${fmtTime(S.lastSyncOk)}` : "WebDAV 已配置 · 自动同步开启", false);
+  else if (!S.syncPass) setSyncState("本地模式（请在设置中保存同步库密码）", false);
+  else if (S.syncError) setSyncState("同步失败：" + S.syncError, false);
+  else if (S.lastSyncOk) setSyncState(`已同步 · ${fmtTime(S.lastSyncOk)}`, false);
+  else setSyncState(S.cfg.autosync ? "WebDAV 已配置 · 自动同步开启" : "WebDAV 已配置 · 手动同步", false);
 }
+
 function exportVault() {
   const bytes = cacheGet();
   if (!bytes) { toast("没有可导出的数据"); return; }
@@ -700,53 +859,85 @@ function exportVault() {
 }
 $("#fileImport").onchange = async e => {
   const f = e.target.files[0]; e.target.value = "";
-  if (!f) return;
-  const bytes = new Uint8Array(await f.arrayBuffer());
-  importBytes(bytes);
+  if (!f || !prepareChange()) return;
+  await runOp("import", async op => {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    checkOp(op);
+    const decode = async pw => validateVault(JSON.parse(await decryptVault(pw, bytes)));
+    let remote;
+    try { remote = await decode(S.mpw); }
+    catch (e) {
+      checkOp(op);
+      if (e.message !== "BAD_PASSWORD") throw new Error("导入失败：不是有效的 .pvault 备份");
+      const pw = await askPw("请输入该 .pvault 备份的主密码");
+      checkOp(op);
+      if (!pw) return;
+      try { remote = await decode(pw); }
+      catch { throw new Error("无法解密或验证备份文件"); }
+    }
+    checkOp(op);
+    const { vault } = mergeVaults(S.vault, remote);
+    const encrypted = await encryptVault(S.mpw, JSON.stringify(vault));
+    checkOp(op);
+    commitVault(vault, encrypted);
+    scheduleSync();
+    toast(`导入完成，合并后共 ${vault.items.filter(i => !i.deleted).length} 条`);
+  });
 };
-async function importBytes(bytes) {
-  const tryPw = async pw => {
-    const json = await decryptVault(pw, bytes);
-    return JSON.parse(json);
-  };
-  let remote;
-  try { remote = await tryPw(sessionStorage.getItem(SS_MPW) || prompt("该备份文件的主密码：")); }
-  catch (e1) {
-    if (e1.message !== "BAD_PASSWORD") { toast("导入失败：" + e1.message); return; }
-    const pw = await askPw("导入备份需要该文件的主密码");
-    if (!pw) return;
-    try { remote = await tryPw(pw); } catch { toast("主密码错误"); return; }
-  }
-  const r = mergeVaults(S.vault, remote);
-  await saveLocalVault(r.vault);
-  renderTab();
-  toast(`导入完成，合并后共 ${(r.vault.items || []).filter(i => !i.deleted).length} 条`);
-}
 function askPw(hint) {
   return new Promise(resolve => {
     S.askPwResolve = resolve;
     $("#askPwHint").textContent = hint;
     $("#askPwInput").value = ""; $("#askPwMsg").textContent = "";
     $("#mAskPw").classList.add("show");
-    setTimeout(() => $("#askPwInput").focus(), 80);
+    $("#askPwInput").focus();
   });
 }
-$("#askPwOk").onclick = () => { const v = $("#askPwInput").value; $("#mAskPw").classList.remove("show"); S.askPwResolve && S.askPwResolve(v); };
+function settlePw(value) {
+  const resolve = S.askPwResolve;
+  S.askPwResolve = null;
+  $("#mAskPw").classList.remove("show");
+  $("#askPwInput").value = "";
+  resolve?.(value);
+}
+$("#askPwOk").onclick = () => settlePw($("#askPwInput").value);
+$("#askPwInput").onkeydown = e => { if (e.key === "Enter") settlePw(e.target.value); };
 function openChangePw() {
-  showConfirm("修改主密码", "修改会重新加密数据并同步到 WebDAV，其他设备下次同步时需要输入新主密码。继续吗？", async () => {
-    const old = await askPw("输入当前主密码");
-    if (!old) return;
-    const bytes = cacheGet();
-    try { if (bytes) await decryptVault(old, bytes); } catch { toast("当前主密码不正确"); return; }
-    const nw = await askPw("输入新主密码");
-    if (!nw || nw.length < 6) { toast("新主密码至少 6 位"); return; }
-    const nw2 = await askPw("再次输入新主密码");
-    if (nw !== nw2) { toast("两次输入不一致"); return; }
-    S.mpw = nw;
-    sessionStorage.setItem(SS_MPW, nw);
-    await saveLocalVault(S.vault);
-    if (S.cfg.autosync && davConfigured()) try { await syncNow({ silent: true, force: true }); } catch {}
-    toast("主密码已修改 ✓");
+  showConfirm("修改主密码", "将用新主密码重新加密本机数据和已保存的凭据。WebDAV 同步仍使用当前同步库密码。继续吗？", () => {
+    if (!prepareChange()) return;
+    clearTimeout(syncTimer);
+    runOp("password", async op => {
+      const old = await askPw("输入当前主密码");
+      checkOp(op);
+      if (old === null) return;
+      if (old !== S.mpw) throw new Error("当前主密码不正确");
+      const nw = await askPw("输入新主密码");
+      checkOp(op);
+      if (nw === null) return;
+      if (nw.length < 6) throw new Error("新主密码至少 6 位");
+      const confirmPw = await askPw("再次输入新主密码");
+      checkOp(op);
+      if (confirmPw === null) return;
+      if (nw !== confirmPw) throw new Error("两次输入不一致");
+      const dav = S.cfg.dav && { ...S.cfg.dav };
+      if ((dav?.passwordEnc && S.davPass === null) || (dav?.syncPasswordEnc && S.syncPass === null)) throw new Error("有已保存的密码无法解密，请在设置中重新输入后再修改主密码");
+      const [bytes, davEnc, syncEnc] = await Promise.all([
+        encryptVault(nw, JSON.stringify(S.vault)),
+        S.davPass === null ? null : encryptSecret(nw, S.davPass),
+        S.syncPass === null ? null : encryptSecret(nw, S.syncPass)
+      ]);
+      checkOp(op);
+      if (davEnc) dav.passwordEnc = davEnc;
+      if (syncEnc) dav.syncPasswordEnc = syncEnc;
+      // Chromium localStorage 单次写入原子；双 key 更新失败时回滚旧配置。
+      const oldCfg = S.cfg;
+      if (dav) saveCfg({ ...oldCfg, dav });
+      try { cachePut(bytes); } catch (e) { if (dav) saveCfg(oldCfg); throw e; }
+      S.mpw = nw;
+      S.epoch++;
+      publishSession();
+      toast("主密码已修改");
+    });
   });
 }
 
@@ -756,16 +947,21 @@ function showConfirm(title, text, onOk) {
 }
 
 /* ---------- 通用事件 ---------- */
-function closeModal(id) { $("#" + id).classList.remove("show"); }
+function closeModal(id) {
+  if (id === "mAskPw") { settlePw(null); return; }
+  $("#" + id).classList.remove("show");
+  if (id === "mEdit") { S.editing = null; $("#editSheet").replaceChildren(); }
+  if (id === "mDetail") $("#detailSheet").replaceChildren();
+}
 document.addEventListener("click", e => {
   const m = e.target.closest(".modal");
-  if (m && (e.target === m || e.target.closest("[data-close]"))) { m.classList.remove("show"); if (m.id === "mAskPw" && S.askPwResolve) { S.askPwResolve(null); S.askPwResolve = null; } }
+  if (m && (e.target === m || e.target.closest("[data-close]"))) closeModal(m.id);
 });
 document.querySelectorAll(".navitem").forEach(b => b.onclick = () => { S.tab = b.dataset.tab; renderTab(); });
 $("#search").addEventListener("input", e => { S.search = e.target.value; if (S.tab === "passwords") renderPasswords(); if (S.tab === "notes") renderNotes(); });
 document.getElementById("app").addEventListener("click", e => {
   const row = e.target.closest(".item");
-  if (!row) return;
+  if (!row || !S.vault) return;
   const id = row.dataset.id;
   const act = e.target.closest("[data-act]");
   const it = S.vault.items.find(x => x.id === id);
@@ -774,7 +970,7 @@ document.getElementById("app").addEventListener("click", e => {
     e.stopPropagation();
     if (act.dataset.act === "copyPw") copyText(it.fields.password || "");
     if (act.dataset.act === "copyUser") copyText(it.fields.username || "");
-    if (act.dataset.act === "fav") { it.favorite = !it.favorite; it.updatedAt = now(); S.vault.rev++; touch(); }
+    if (act.dataset.act === "fav") saveItem(editedItem(it, { favorite: !it.favorite }));
     return;
   }
   openDetail(id);
@@ -791,16 +987,35 @@ $("#genRegen").onclick = genPw;
 $("#genUse").onclick = useGen;
 
 /* ---------- 锁定 & 自动锁定 ---------- */
-function lockNow() {
-  if (S.cfg.autosync && davConfigured() && S.syncing === false) { syncNow({ silent: true }).catch(() => {}); }
-  S.mpw = null; S.vault = null; S.davPass = null;
-  sessionStorage.removeItem(SS_MPW);
+const popupChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("passvault-popup") : null;
+if (popupChannel) popupChannel.onmessage = e => { if (e.data === "locked") lockNow({ clearSession: false }); };
+function invalidatePopup() {
+  lockNow({ clearSession: false });
+  openCache = localStorage.getItem(LS_CACHE);
+  openCfg = localStorage.getItem(LS_CFG);
+  loadCfg(); applyTheme();
+  $("#lockMsg").textContent = "本机数据已在另一窗口更新，请重新解锁";
+}
+window.addEventListener("storage", e => { if ((e.key === LS_CACHE || e.key === LS_CFG || e.key === null) && sharedStateChanged()) invalidatePopup(); });
+function lockNow({ clearSession = true } = {}) {
+  cancelOp(); clearTimeout(syncTimer);
+  S.epoch++;
+  S.mpw = null; S.vault = null; S.davPass = null; S.syncPass = null;
+  S.lastSyncOk = null; S.syncError = null; S.genTarget = null;
+  if (clearSession) { publishSession(); popupChannel?.postMessage("locked"); }
+  else sessionVersion++;
   $("#app").style.display = "none"; $("#lock").style.display = "flex";
+  document.querySelectorAll(".modal.show").forEach(m => closeModal(m.id));
+  for (const id of ["tabPasswords", "tabNotes", "tabGen", "tabSettings", "editSheet", "detailSheet", "sitePanel", "pendingPanel", "genPw", "toasts"]) $("#" + id).replaceChildren();
   $("#modeCreate").classList.add("hidden");
   $("#modeUnlock").classList.remove("hidden");
-  $("#mpw").value = ""; $("#lockMsg").textContent = "";
+  for (const id of ["mpw", "mpwNew", "mpwNew2", "search"]) $("#" + id).value = "";
+  S.search = "";
+  $("#lockMsg").textContent = ""; $("#createMsg").textContent = "";
+  $("#btnCreate").disabled = false;
   showLockHint();
 }
+
 let lastActivity = now();
 function resetActivity() { lastActivity = now(); }
 ["pointerdown", "keydown", "wheel"].forEach(ev => document.addEventListener(ev, resetActivity, { passive: true }));
@@ -812,43 +1027,49 @@ setInterval(() => {
 /* ---------- 解锁按钮 ---------- */
 $("#btnUnlock").onclick = async () => {
   const pw = $("#mpw").value;
-  if (!pw) return;
+  if (!pw || S.op || S.mpw) return;
+  const epoch = S.epoch;
   $("#btnUnlock").disabled = true; $("#lockMsg").textContent = "";
   try {
-    const ok = await unlockFlow(pw);
-    if (!ok) {
-      $("#lockMsg").textContent = "主密码错误";
-      $(".lock-card").classList.add("shake");
-      setTimeout(() => $(".lock-card").classList.remove("shake"), 400);
-    }
-  } catch (e) {
-    $("#lockMsg").textContent = e.message === "EMPTY" ? "" : "出错：" + e.message;
-    if (e.message === "EMPTY") { $("#modeUnlock").classList.add("hidden"); $("#modeCreate").classList.remove("hidden"); }
-  } finally { $("#btnUnlock").disabled = false; }
+    await runOp("unlock", async op => {
+      const ok = await unlockFlow(pw, op);
+      checkOp(op);
+      if (!ok) $("#lockMsg").textContent = "主密码错误";
+    }, e => { $("#lockMsg").textContent = "出错：" + e.message; });
+  } finally { if (S.epoch === epoch) showLockHint(); }
 };
 $("#mpw").addEventListener("keydown", e => { if (e.key === "Enter") $("#btnUnlock").click(); });
-$("#createLink").onclick = e => { e.preventDefault(); $("#modeUnlock").classList.add("hidden"); $("#modeCreate").classList.remove("hidden"); };
-$("#backToUnlock").onclick = e => { e.preventDefault(); $("#modeCreate").classList.add("hidden"); $("#modeUnlock").classList.remove("hidden"); };
+$("#createLink").onclick = e => { e.preventDefault(); if (!S.op) { $("#modeUnlock").classList.add("hidden"); $("#modeCreate").classList.remove("hidden"); } };
+$("#backToUnlock").onclick = e => { e.preventDefault(); if (!S.op) { $("#modeCreate").classList.add("hidden"); $("#modeUnlock").classList.remove("hidden"); } };
 $("#btnCreate").onclick = async () => {
+  if (S.op || S.mpw) return;
   const a = $("#mpwNew").value, b = $("#mpwNew2").value;
   const msg = $("#createMsg");
   if (a.length < 6) { msg.textContent = "主密码至少 6 位"; return; }
   if (a !== b) { msg.textContent = "两次输入不一致"; return; }
+  const epoch = S.epoch;
   msg.textContent = "";
   $("#btnCreate").disabled = true;
-  try { await createVaultFlow(a); } catch (e) { msg.textContent = "出错：" + e.message; } finally { $("#btnCreate").disabled = false; }
+  try { await runOp("unlock", op => createVaultFlow(a, op), e => { msg.textContent = "出错：" + e.message; }); }
+  finally { if (S.epoch === epoch) $("#btnCreate").disabled = false; }
 };
 ["mpwNew", "mpwNew2"].forEach(id => $("#" + id).addEventListener("keydown", e => { if (e.key === "Enter") $("#btnCreate").click(); }));
-document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".modal.show").forEach(m => m.classList.remove("show")); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") {
+  if (S.askPwResolve) settlePw(null);
+  else document.querySelectorAll(".modal.show").forEach(m => closeModal(m.id));
+} });
 
 /* ---------- 启动 ---------- */
+openCache = localStorage.getItem(LS_CACHE);
+openCfg = localStorage.getItem(LS_CFG);
 loadCfg();
 applyTheme();
+sessionStorage.removeItem(SESSION_PW); // 清理旧版弹窗的重复会话记录
 showLockHint();
-/* 会话内记住的主密码自动解锁 */
-(async () => {
-  const pw = sessionStorage.getItem(SS_MPW);
-  if (pw && cacheGet()) {
-    try { const ok = await unlockFlow(pw); if (!ok) sessionStorage.removeItem(SS_MPW); } catch { sessionStorage.removeItem(SS_MPW); }
-  }
-})();
+if (S.cfg.rememberSess && localStorage.getItem(LS_CACHE) && globalThis.chrome?.storage?.session) {
+  runOp("unlock", async op => {
+    const got = await chrome.storage.session.get(SESSION_PW);
+    checkOp(op);
+    if (got[SESSION_PW] && !(await unlockFlow(got[SESSION_PW], op))) { checkOp(op); publishSession(); }
+  }, () => publishSession());
+}

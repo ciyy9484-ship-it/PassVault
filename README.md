@@ -30,10 +30,11 @@
 
 ## 浏览器插件（Chrome / Edge）
 
-`extension/` 是 Manifest V3 浏览器插件，复用 Web 端同一套加密 / TOTP / WebDAV 逻辑：
-解锁保险库、搜索与复制密码、TOTP 倒计时、按当前网站匹配并一键填充，登录后一键保存新账号。
+`extension/` 是 Chrome / Edge 的 Manifest V3 浏览器插件，支持解锁保险库、搜索和复制密码、TOTP、自动填充和登录后保存新账号。
 
-安装：`chrome://extensions` → 开启「开发者模式」→「加载已解压的扩展程序」→ 选 `extension/` 目录。详细说明见 [extension/README.md](extension/README.md)。
+在 `chrome://extensions` 或 `edge://extensions` 开启「开发者模式」，点击「加载解压缩的扩展」，选择 `extension/` 目录。
+
+从扩展 v1.9.0 起，扩展和 Android 共用 WebDAV 上的 `passvault.kdbx`。在扩展设置中填入相同的 WebDAV 地址、目录和「同步库密码」，两端可各自使用自己的本机主密码。[扩展使用说明](extension/README.md)
 
 ## 目录结构
 
