@@ -39,7 +39,11 @@ object TypeDefs {
         TypeMeta("custom", "自定义", "📦", Color(0xFFFF2D55)),
     )
 
-    fun of(type: String): TypeMeta = all.find { it.type == type } ?: all.last()
+    /** 通行密钥不在手动新建的类型列表里，只用于展示 */
+    val passkey = TypeMeta("passkey", "通行密钥", "🔑", Color(0xFF5856D6))
+
+    fun of(type: String): TypeMeta =
+        all.find { it.type == type } ?: if (type == "passkey") passkey else all.last()
 }
 
 fun itemSummary(it: VaultItem): String {
@@ -52,6 +56,8 @@ fun itemSummary(it: VaultItem): String {
         "domain" -> listOf(f["domain"], f["registrar"], f["expiresAt"]?.let { "到期 $it" })
             .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
         "cert" -> listOf(f["domain"], f["issuer"], f["expiresAt"]?.let { "到期 $it" })
+            .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+        "passkey" -> listOf(f["pkUserName"], f["pkRpId"])
             .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
         "note" -> (f["content"] ?: "").take(60)
         "custom" -> it.entries.map { it.key }.filter { it.isNotBlank() }.joinToString(" / ")

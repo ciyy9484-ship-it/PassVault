@@ -165,6 +165,7 @@ object KdbxVault {
                 groupOf("密码", PredefinedIcon.Key, listOf("password")),
                 groupOf("笔记", PredefinedIcon.Note, listOf("note")),
                 groupOf("其他", PredefinedIcon.Package, listOf("panel", "vps", "domain", "cert", "custom")),
+                groupOf("通行密钥", PredefinedIcon.Star, listOf("passkey")),
                 // 回收站：已删除条目带 PV_Deleted 标记，让删除跨设备传播
                 Group(
                     uuid = UUID.randomUUID(),

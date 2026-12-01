@@ -24,6 +24,27 @@
             </intent-filter>
         </activity>
 
+        <!-- 通行密钥提供方（Android 14+ Credential Manager） -->
+        <service
+            android:name=".passkey.PasskeyProviderService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.credentials.CredentialProviderService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.credentials.provider"
+                android:resource="@xml/credential_provider" />
+        </service>
+
+        <activity
+            android:name=".passkey.PasskeyActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.PV" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.passvault.app.files"

@@ -52,6 +52,7 @@ private val SETTINGS_SUBS = mapOf(
     "security" to "安全",
     "bitwarden" to "Bitwarden",
     "backup" to "备份与导入导出",
+    "passkeys" to "通行密钥",
     "about" to "关于",
 )
 
@@ -212,6 +213,11 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     title = "💾 备份与导入导出",
                     summary = "KDBX / Bitwarden JSON / CSV / .pvault",
                     onClick = { settingsSub = "backup" }
+                )
+                SuperArrow(
+                    title = "🔑 通行密钥",
+                    summary = "系统通行密钥提供方 · 自检 · 已保存条目",
+                    onClick = { settingsSub = "passkeys" }
                 )
             }
             SmallTitle(text = "其他")
@@ -507,6 +513,10 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 onClick = { importLauncher.launch(arrayOf("*/*")) }
                             )
                         }
+                    }
+
+                    "passkeys" -> {
+                        PasskeySettingsSection()
                     }
 
                     "about" -> {

@@ -7,6 +7,7 @@
 - **密码页**：网站账号密码，支持 **2FA 动态验证码（TOTP）**——列表和详情实时显示 6 位码 + 倒计时，一键复制
 - **笔记页**：记录 VPS（IP/SSH/密钥/到期）、宝塔 / 1Panel 面板、域名、证书、自由笔记与自定义键值对；＋ 号默认新建「笔记」
 - **生成器页**：随机密码生成（长度 / 字符集 / 去混淆）
+- **通行密钥（Passkey）**：Android 14+ 可作为系统通行密钥提供方（Credential Manager），支持创建与登录，私钥随保险库同步
 - 两端统一为**底部导航栏**布局（密码 / 笔记 / 生成器 / 设置）
 
 > 数据加密后存放在**你自己**的 WebDAV 网盘（坚果云 / Alist / Nextcloud / InfiniCloud…），本项目没有服务器、没有账号体系，主密码不经过任何第三方。
@@ -23,9 +24,9 @@
 
 ## 下载安装（Android）
 
-最新 APK 直接从仓库下载：[`releases/PassVault-v1.6.4.apk`](releases/PassVault-v1.6.4.apk)（约 9.5MB，release 构建，debug 签名可直接安装）。
+最新 APK 在 [GitHub Releases](https://github.com/ciyy9484-ship-it/PassVault/releases) 页签下载（release 构建，debug 签名可直接安装）。
 
-安装：下载后点开安装（需允许「安装未知应用」），或 `adb install PassVault-v1.6.4.apk`。更新版本时替换同目录的 APK 文件并递增版本号。
+安装：下载后点开安装（需允许「安装未知应用」），或 `adb install PassVault-vX.Y.Z.apk`。每次发版推送 `vX.Y.Z` tag，由 GitHub Actions 自动构建并挂到 Release。
 
 ## 目录结构
 
