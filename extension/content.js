@@ -335,6 +335,10 @@
   }, true);
 
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg && msg.type === "pv-ping") {
+      reply({ ok: true, href: location.href });
+      return;
+    }
     if (!msg || msg.type !== "pv-fill") return;
     const inputs = Array.from(document.querySelectorAll("input:not([type=hidden]), textarea"))
       .filter(visible);

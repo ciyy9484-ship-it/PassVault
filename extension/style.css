@@ -290,3 +290,16 @@ main { max-height: 430px; overflow-y: auto; }
   border: 1px solid var(--border);
 }
 .sp-row button.ghost:hover { background: rgba(0, 0, 0, .04); }
+
+/* 页面脚本状态条 */
+.pv-diag {
+  display: flex; align-items: center; gap: 8px; justify-content: space-between;
+  margin: 8px 12px 0; padding: 8px 12px; border-radius: 10px; font-size: 12px;
+}
+.pv-diag.ok { background: #e8f7ec; color: #1d6b35; }
+.pv-diag.bad { background: #fdecea; color: #a12622; flex-direction: column; align-items: flex-start; }
+.pv-diag-sub { font-size: 11px; opacity: .8; margin-top: 2px; word-break: break-all; }
+.pv-diag button {
+  border: 0; border-radius: 999px; padding: 4px 12px; font-size: 12px; cursor: pointer;
+  background: #a12622; color: #fff; margin-top: 4px;
+}

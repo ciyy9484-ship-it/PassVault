@@ -211,6 +211,47 @@
     if (typeof toast === "function") toast("已保存到保险库");
   }
 
+  // ---------- 页面脚本状态 ----------
+
+  async function checkPageScript() {
+    const box = document.getElementById("pvDiag");
+    if (!box) return;
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+    if (!tab || tab.id == null || !/^https?:/i.test(tab.url || "")) { box.hidden = true; return; }
+    tabId = tab.id;
+
+    let injectErr = "";
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+    } catch (err) {
+      injectErr = String((err && err.message) || err);
+    }
+
+    let ping = null;
+    try {
+      ping = await chrome.tabs.sendMessage(tabId, { type: "pv-ping" });
+    } catch (err) {
+      if (!injectErr) injectErr = String((err && err.message) || err);
+    }
+
+    box.hidden = false;
+    if (ping && ping.ok) {
+      box.className = "pv-diag ok";
+      box.innerHTML = `<span>✅ 页面脚本已连接</span><span class="pv-diag-sub">${esc(host || "")}</span>`;
+      return;
+    }
+
+    const denied = /Cannot access|not allowed|无法访问|权限/i.test(injectErr);
+    box.className = "pv-diag bad";
+    box.innerHTML = `<div><b>⚠ 页面脚本未运行</b><div class="pv-diag-sub">${esc(injectErr || "未收到响应")}</div></div>
+      <button type="button" id="pvDiagFix">重试</button>` +
+      (denied ? `<div class="pv-diag-sub">Edge 没允许扩展访问这个站点：到扩展详情页把「站点访问权限」改成「在所有网站上」。</div>` : "");
+    const btn = box.querySelector("#pvDiagFix");
+    if (btn) btn.onclick = () => checkPageScript();
+  }
+
+  try { window.__pvCheck = checkPageScript; } catch { /* 忽略 */ }
+
   // ---------- 初始化 ----------
 
   function wrapGlobal(name) {
@@ -276,7 +317,7 @@
         host = hostOf(t.url || "");
         // 插件刚更新/重新加载时，页面里可能还是旧脚本：主动注入一次最新内容脚本
         if (/^https?:/i.test(t.url || "")) {
-          chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] }).catch(() => {});
+          checkPageScript().catch(() => {});
         }
       }
     } catch { /* 没有标签页权限时只禁用填充 */ }
