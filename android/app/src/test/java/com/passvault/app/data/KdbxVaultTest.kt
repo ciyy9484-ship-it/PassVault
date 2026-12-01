@@ -56,6 +56,20 @@ class KdbxVaultTest {
     }
 
     @Test
+    fun `manual note order survives kdbx round trip`() {
+        val src = sampleVault()
+        val note = src.items.single { it.type == "note" }
+        val other = VaultItem(id = "33333333-3333-3333-3333-333333333333", type = "note", title = "另一条笔记")
+        src.items.add(other)
+        assertTrue(moveNote(listOf(note, other), other.id, note.id, afterTarget = false, NoteSort.Updated))
+        val back = KdbxVault.decode(KdbxVault.encode(src, "fixture-key"), "fixture-key")
+        val sorted = back.items.filter { it.type == "note" }.sortedWith(NoteSort.Manual.comparator(true))
+        assertEquals(listOf(other.id, note.id), sorted.map { it.id })
+        assertTrue(sorted.all { it.noteOrder != null })
+        assertEquals(note.fields["content"], sorted.last().fields["content"])
+    }
+
+    @Test
     fun `deleted items propagate through kdbx`() {
         val src = sampleVault()
         val del = VaultItem(id = "33333333-3333-3333-3333-333333333333").apply {

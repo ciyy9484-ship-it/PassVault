@@ -16,8 +16,8 @@ android {
         applicationId = "com.passvault.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.7.5"
+        versionCode = 23
+        versionName = "1.7.6"
     }
 
     buildTypes {
@@ -44,6 +44,7 @@ dependencies {
     implementation(compose.foundation)
     implementation(compose.ui)
     implementation(compose.runtime)
+    implementation("sh.calvin.reorderable:reorderable:3.1.0")
 
     implementation("top.yukonga.miuix.kmp:miuix-android:0.8.8")
 

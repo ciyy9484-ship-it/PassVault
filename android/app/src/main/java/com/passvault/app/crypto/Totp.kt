@@ -4,7 +4,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.pow
 
-/** RFC 6238 TOTP：Base32 密钥 + HMAC-SHA1 / 30s 周期 / 6 位数字（与 Web 端一致）；
+/** RFC 6238 TOTP：Base32 密钥 + HMAC-SHA1 / 30s 周期 / 6 位数字。
  *  支持 Steam 令牌：密钥带 steam:// 前缀时用 Steam 字母表输出 5 位（Steam Guard 同款） */
 object Totp {
 

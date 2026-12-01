@@ -19,12 +19,15 @@ import com.passvault.app.data.DavConfig
 import com.passvault.app.data.Interop
 import com.passvault.app.data.KdbxVault
 import com.passvault.app.data.KeystoreBox
+import com.passvault.app.data.NOTES_TYPES
+import com.passvault.app.data.NoteSort
 import com.passvault.app.data.Prefs
 import com.passvault.app.data.AppLog
 import com.passvault.app.data.Vault
 import com.passvault.app.data.VaultItem
 import com.passvault.app.data.VaultStore
 import com.passvault.app.data.WebDavClient
+import com.passvault.app.data.moveNote
 import com.passvault.app.data.vaultJson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +35,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import java.io.File
@@ -67,6 +72,8 @@ object App {
 
     private var masterPassword: String? = null
     private var syncJob: Job? = null
+    private var syncPending = false
+    private val cacheWriteMutex = Mutex()
 
     fun init(ctx: Context) {
         appContext = ctx.applicationContext
@@ -242,15 +249,29 @@ object App {
         persist()
     }
 
+    internal fun reorderNote(sourceId: String, targetId: String, afterTarget: Boolean, sort: NoteSort) {
+        val v = vault ?: return
+        val notes = v.items.filter { !it.deleted && it.type in NOTES_TYPES }
+        if (!moveNote(notes, sourceId, targetId, afterTarget, sort)) return
+        v.rev += 1
+        v.updatedAt = System.currentTimeMillis()
+        dataVersion++
+        persist()
+    }
+
+    private suspend fun writeCache(pw: String, snapshot: String) = cacheWriteMutex.withLock {
+        withContext(Dispatchers.IO) {
+            VaultStore.writeCache(appContext, VaultCrypto.encrypt(pw, snapshot))
+        }
+    }
+
     /** 重新加密并写本地缓存，然后按需调度同步 */
     fun persist() {
         val pw = masterPassword ?: return
         val v = vault ?: return
         scope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    VaultStore.writeCache(appContext, VaultCrypto.encrypt(pw, vaultJson.encodeToString(Vault.serializer(), v)))
-                }
+                writeCache(pw, vaultJson.encodeToString(Vault.serializer(), v))
                 scheduleSync()
             } catch (e: Exception) {
                 syncStatus = "本地保存失败：" + e.message
@@ -265,7 +286,7 @@ object App {
         syncJob?.cancel()
         syncJob = scope.launch {
             delay(1500)
-            syncNow(true)
+            if (syncing) syncPending = true else syncNow(true)
         }
     }
 
@@ -386,12 +407,10 @@ object App {
                 val mergedJson = vaultJson.encodeToString(Vault.serializer(), merged)
                 val needPut = remote == null || mergedJson != vaultJson.encodeToString(Vault.serializer(), remote)
                 AppLog.log("sync", "合并完成：local=" + local.items.size + " remote=" + (remote?.items?.size ?: 0) + " merged=" + merged.items.size + " needPut=" + needPut)
+                writeCache(pw, mergedJson)
                 if (needPut) {
                     withContext(Dispatchers.IO) { dav.putKdbx(KdbxVault.encode(merged, dbPw!!)) }
                     AppLog.log("sync", "已上传 KDBX")
-                }
-                withContext(Dispatchers.IO) {
-                    VaultStore.writeCache(appContext, VaultCrypto.encrypt(pw, mergedJson))
                 }
                 lastSyncAt = System.currentTimeMillis()
                 syncStatus = "已同步 · ${fmtTime(lastSyncAt)}"
@@ -402,6 +421,10 @@ object App {
                 AppLog.log("sync", "失败：$err", e)
             } finally {
                 syncing = false
+                if (syncPending) {
+                    syncPending = false
+                    if (unlocked) scheduleSync()
+                }
                 if (!silent) {
                     if (err == null) toast("同步成功 ✓") else toast("同步失败：$err")
                 }
@@ -579,10 +602,8 @@ object App {
                 val merged = mergeVaults(local, remote).first
                 vault = merged
                 val json = vaultJson.encodeToString(Vault.serializer(), merged)
+                writeCache(localPw, json)
                 withContext(Dispatchers.IO) { dav.putKdbx(KdbxVault.encode(merged, dbPw!!)) }
-                withContext(Dispatchers.IO) {
-                    VaultStore.writeCache(appContext, VaultCrypto.encrypt(localPw, json))
-                }
                 dataVersion++
                 lastSyncAt = System.currentTimeMillis()
                 syncStatus = "已导入并合并 · ${fmtTime(lastSyncAt)}"

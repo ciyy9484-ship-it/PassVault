@@ -560,7 +560,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 )
                                 SuperArrow(
                                     title = "导出 .pvault 文件",
-                                    summary = "PassVault 加密备份，可导入 Web 端",
+                                    summary = "PassVault 加密备份，可导入本应用",
                                     onClick = {
                                         val name = "passvault-" +
                                             SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".pvault"
@@ -676,7 +676,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     "Bitwarden 协议 — 云端同步与端到端加密参考\n" + 
                                     "Monica— 界面交互与 Steam 令牌实现参考\n" + 
                                     "Keyguard — Bitwarden 客户端行为参考\n" + 
-                                    "kdbxweb + hash-wasm — Web 端与跨端互解验证\n",
+                                    "kdbxweb + hash-wasm — KDBX 格式兼容性验证\n",
                                     fontSize = 12.sp,
                                     color = MiuixTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(top = 8.dp),

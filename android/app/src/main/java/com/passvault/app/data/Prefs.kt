@@ -32,6 +32,12 @@ object Prefs {
     fun bioBlob(ctx: Context): String? = sp(ctx).getString(K_BIO_BLOB, null)
     fun lockMin(ctx: Context) = sp(ctx).getInt(K_LOCK_MIN, 5)
 
+    internal fun noteSort(ctx: Context): NoteSort =
+        NoteSort.entries.firstOrNull { it.name == sp(ctx).getString("note_sort", null) } ?: NoteSort.Manual
+
+    internal fun setNoteSort(ctx: Context, sort: NoteSort) =
+        sp(ctx).edit().putString("note_sort", sort.name).apply()
+
     fun setDav(ctx: Context, url: String, user: String, pass: String, dir: String) {
         sp(ctx).edit()
             .putString(K_DAV_URL, url.trim())

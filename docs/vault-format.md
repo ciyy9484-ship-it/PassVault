@@ -1,13 +1,11 @@
-# PassVault 保险库文件格式（Web 端 / Android 端通用规范）
+# PassVault 保险库文件格式
 
-两端共用同一个 WebDAV 文件实现同步，本文是两端的兼容契约。任何一端修改必须遵循本规范。
+## WebDAV 与本机备份
 
-## 文件名
+- WebDAV 的默认同步路径为 `/passvault/passvault.kdbx`，目录可在设置中修改。文件使用标准 KDBX4，由同步库密码加密。PassVault 保留字段通过 `PV_Data` 等字段写入 KDBX。
+- 本机缓存和 `.pvault` 导出文件使用下文的 PVLT 格式，由本机主密码加密。远端尚未建立 KDBX 时，Android 仍可读取旧版 `vault.bin` 以迁移数据。
 
-WebDAV 上的默认路径：`/passvault/vault.bin`（可在两端各自配置目录）。
-导出文件扩展名：`.pvault`，内容与 `vault.bin` 完全一致。
-
-## 二进制结构（加密层）
+## PVLT 二进制结构
 
 ```
 偏移  长度   字段
@@ -24,9 +22,7 @@ WebDAV 上的默认路径：`/passvault/vault.bin`（可在两端各自配置目
 - 明文：UTF-8 编码的 JSON
 - 解密失败（tag 校验不过）即视为“主密码错误或文件损坏”
 
-两端的兼容实现：
-- Web 端：WebCrypto `crypto.subtle`（PBKDF2 / AES-GCM 原生支持）
-- Android 端：`javax.crypto` 的 `PBKDF2WithHmacSHA256` + `AES/GCM/NoPadding`
+Android 使用 `javax.crypto` 提供的 `PBKDF2WithHmacSHA256` 和 `AES/GCM/NoPadding`。
 
 ## 明文 JSON 结构
 
@@ -73,7 +69,7 @@ WebDAV 上的默认路径：`/passvault/vault.bin`（可在两端各自配置目
 未知 `type` 按原文展示并按 `custom` 处理；未知字段一律保留不丢弃（前向兼容）。
 
 **TOTP 约定**：RFC 6238，HMAC-SHA1，周期 30s，6 位数字；`totpSecret` 为 Base32 编码（RFC 4648，无空格）。
-**UI 分组约定**（两端一致）：「密码」页只显示 `password` 类型；「笔记」页显示 panel / vps / domain / cert / note / custom。
+**UI 分组约定**：「密码」页只显示 `password` 类型；「笔记」页显示 panel / vps / domain / cert / note / custom。
 
 ## Bitwarden 导入约定（Android 端）
 
@@ -81,7 +77,7 @@ Android 端「Bitwarden 登录拉取」把 Bitwarden / Vaultwarden 条目解密�
 
 - `fields["bwId"]`：记录 Bitwarden 条目 id。重复拉取按它增量更新（内容一致跳过、变化就地更新），不会重复建条
 - 类型映射：Login → `password`；SecureNote → `note`（`content` = 解密后的备注）；Card / Identity → `custom`（用 `entries`）
-- Bitwarden 自定义字段 → `entries`（Hidden 字段 `secret=true`；Boolean 字段存 `"true"`/`"false"`）。注意：`entries` 规范上仅 `custom` 类型使用，其他类型写入 `entries` 属于前向兼容扩展——Web 端当前不展示这些字段（数据保留不丢），Android 详情页会展示
+- Bitwarden 自定义字段 → `entries`（Hidden 字段 `secret=true`；Boolean 字段存 `"true"`/`"false"`）。其他条目类型也可以在 `entries` 中保留从 Bitwarden 导入的自定义字段
 - Bitwarden 文件夹名 → 条目 `tags`（单标签）
 - 组织共享条目（organizationId 非空）与回收站条目跳过不导入；Bitwarden 侧的删除不会传播（已拉取的副本保留）
 - 仅支持 PBKDF2 KDF 账户（kdf=0/1）；Argon2id 暂不支持
@@ -89,7 +85,7 @@ Android 端「Bitwarden 登录拉取」把 Bitwarden / Vaultwarden 条目解密�
 
 ## 合并与同步策略
 
-1. 拉取远端 `vault.bin` → 用主密码解密
+1. 拉取远端 `passvault.kdbx` 并用同步库密码解密。确认 KDBX 尚未建立时，再检查旧版 `vault.bin`
 2. 本地与远端按 `id` 合并：同一 `id` 取 `updatedAt` 较大的一方；只有一方存在的直接纳入
 3. 合并结果同时写入本地缓存与远端（若合并结果与远端不同才 PUT，避免无谓写入）
 4. 编辑保存：更新条目 `updatedAt` → 重新加密 → 写本地缓存 → 若开启自动同步则去抖推送（推送前先执行一次合并流程）
@@ -99,6 +95,6 @@ Android 端「Bitwarden 登录拉取」把 Bitwarden / Vaultwarden 条目解密�
 
 ## 安全边界
 
-- 主密码只存在于内存（Web 端可选“本会话记住”，用 sessionStorage，关标签页即清除；Android 端可选用生物识别 + Android Keystore 包裹密钥）
-- 本地缓存（Web 端 localStorage / Android filesDir）保存的都是加密后的 `vault.bin` 字节，不存明文
-- Web 端 WebDAV 账号密码保存在浏览器 localStorage（base64 混淆，非强加密），Android 端用 Android Keystore 加密保存
+- 主密码在解锁后保存在内存中。启用生物识别时，应用使用 Android Keystore 加密保存解锁所需的数据
+- 应用私有目录中的 `vault.bin` 缓存保存 PVLT 密文
+- WebDAV 登录密码和同步库密码使用 Android Keystore 加密保存

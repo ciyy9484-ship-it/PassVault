@@ -46,6 +46,7 @@ object KdbxVault {
     const val FIELD_CREATED_AT = "PV_CreatedAt"
     const val FIELD_UPDATED_AT = "PV_UpdatedAt"
     const val FIELD_DATA = "PV_Data"
+    private const val DATA_NOTE_ORDER = "_pvNoteOrder"
     const val FIELD_DELETED = "PV_Deleted"
     const val TRASH_GROUP = "回收站"
     const val FIELD_TOTP = "TOTP"
@@ -89,7 +90,9 @@ object KdbxVault {
             val f = item.fields
             val notes = if (item.type == "note") f["content"].orEmpty() else f["notes"].orEmpty()
             val standard = setOf("username", "password", "url", "notes", "content", "totpSecret")
-            val extra = f.filterKeys { it !in standard }.filterValues { it.isNotBlank() }
+            val extra = f.filterKeys { it !in standard && it != DATA_NOTE_ORDER }
+                .filterValues { it.isNotBlank() }.toMutableMap()
+            item.noteOrder?.let { extra[DATA_NOTE_ORDER] = it.toString() }
             val totpSecret = f["totpSecret"].orEmpty()
 
             val imageRefs = mutableListOf<BinaryReference>()
@@ -255,7 +258,9 @@ object KdbxVault {
         }
         val totpField = text(FIELD_TOTP)
         if (totpField.isNotBlank()) fields["totpSecret"] = otpauthToSecret(totpField)
-        for ((k, v) in dataExtra) fields[k] = v
+        for ((k, v) in dataExtra) {
+            if (k != DATA_NOTE_ORDER) fields[k] = v
+        }
         for (k in fields.keys.toList()) {
             if (fields[k].isNullOrBlank()) fields.remove(k)
         }
@@ -300,6 +305,7 @@ object KdbxVault {
             ?: (entry.times?.creationTime?.toEpochMilli() ?: System.currentTimeMillis())
         item.updatedAt = text(FIELD_UPDATED_AT).toLongOrNull()
             ?: (entry.times?.lastModificationTime?.toEpochMilli() ?: System.currentTimeMillis())
+        item.noteOrder = dataExtra[DATA_NOTE_ORDER]?.toLongOrNull()
         item.fields.putAll(fields)
         return item
     }

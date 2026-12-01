@@ -24,10 +24,81 @@ data class VaultItem(
     var updatedAt: Long = 0,
     var fields: MutableMap<String, String> = mutableMapOf(),
     var entries: MutableList<FieldEntry> = mutableListOf(),
+    var noteOrder: Long? = null,
 ) {
     fun touch() {
-        updatedAt = System.currentTimeMillis()
+        updatedAt = maxOf(System.currentTimeMillis(), updatedAt + 1)
     }
+}
+
+internal val NOTES_TYPES = listOf("panel", "vps", "domain", "cert", "note", "custom")
+
+internal enum class NoteSort(val label: String) {
+    Manual("手动排序"),
+    Updated("最近更新"),
+    Created("创建时间"),
+    Title("按标题");
+
+    fun comparator(hasManualOrder: Boolean): Comparator<VaultItem> {
+        val updated = compareByDescending<VaultItem> { it.favorite }.thenByDescending { it.updatedAt }
+        return when (this) {
+            Manual -> if (hasManualOrder) {
+                // New and imported items without a rank appear first, newest first.
+                compareBy<VaultItem> { it.noteOrder != null }
+                    .thenBy { it.noteOrder }
+                    .thenByDescending { it.createdAt }
+            } else updated
+            Updated -> updated
+            Created -> compareByDescending { it.createdAt }
+            Title -> compareBy { it.title }
+        }.thenBy { it.id }
+    }
+}
+
+internal fun moveNote(
+    notes: List<VaultItem>,
+    sourceId: String,
+    targetId: String,
+    afterTarget: Boolean,
+    displayedSort: NoteSort,
+): Boolean {
+    if (sourceId == targetId) return false
+    val hasManualOrder = notes.any { it.noteOrder != null }
+    val baseSort = if (hasManualOrder) NoteSort.Manual else displayedSort
+    val ordered = notes.sortedWith(baseSort.comparator(hasManualOrder)).toMutableList()
+    val source = ordered.firstOrNull { it.id == sourceId } ?: return false
+    val target = ordered.firstOrNull { it.id == targetId } ?: return false
+    val originalIndex = ordered.indexOf(source)
+    ordered.removeAt(originalIndex)
+    val destination = ordered.indexOf(target) + if (afterTarget) 1 else 0
+    if (originalIndex == destination && hasManualOrder) return false
+    ordered.add(destination, source)
+
+    fun rank(item: VaultItem, value: Long) {
+        if (item.noteOrder != value) {
+            item.noteOrder = value
+            item.touch()
+        }
+    }
+
+    val step = 1_000_000L
+    // With an existing order only the moved card needs a new rank between its neighbors.
+    // Seed the order (or restore gaps) when those neighbors cannot provide a rank.
+    val before = ordered.getOrNull(destination - 1)
+    val after = ordered.getOrNull(destination + 1)
+    val lower = before?.noteOrder
+    val upper = after?.noteOrder
+    val newRank = when {
+        lower != null && upper != null && upper > lower && upper - 1 > lower ->
+            // Average without overflowing even if a downloaded rank is near a Long limit.
+            (lower and upper) + ((lower xor upper) shr 1)
+        upper != null && (before == null || lower == null) && upper >= Long.MIN_VALUE + step -> upper - step
+        lower != null && after == null && lower <= Long.MAX_VALUE - step -> lower + step
+        else -> null
+    }
+    if (newRank != null) rank(source, newRank)
+    else ordered.forEachIndexed { index, item -> rank(item, index * step) }
+    return true
 }
 
 @Serializable

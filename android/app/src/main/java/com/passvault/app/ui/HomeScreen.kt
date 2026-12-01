@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,9 +39,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -48,9 +52,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
+import com.passvault.app.data.NOTES_TYPES
+import com.passvault.app.data.NoteSort
+import com.passvault.app.data.Prefs
 import com.passvault.app.data.VaultItem
 import com.passvault.app.ui.PwGen
 import kotlinx.coroutines.launch
+import sh.calvin.reorderable.DragGestureDetector
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyStaggeredGridState
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -76,8 +86,6 @@ private val NAV_ITEMS = listOf(
     Triple("⚙", "设置", 2),
 )
 
-/** 密码 tab 只显示 password 类型，其余归「笔记」tab */
-val NOTES_TYPES = listOf("panel", "vps", "domain", "cert", "note", "custom")
 val CAT_LABEL = mapOf("all" to "全部", "panel" to "面板", "vps" to "VPS", "domain" to "域名", "cert" to "证书", "note" to "笔记", "custom" to "自定义")
 
 @Composable
@@ -531,12 +539,16 @@ private fun TotpFlatCode(secret: String) {
 
 @Composable
 private fun NotesTab(padding: androidx.compose.foundation.layout.PaddingValues) {
-    val dataVersion = App.dataVersion // 原地修改后驱动刷新
     var searchOn by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("all") }
     var onlyFav by remember { mutableStateOf(false) }
-    var sort by remember { mutableStateOf(0) } // 0=最近更新 1=创建时间 2=标题
+    var sort by remember { mutableStateOf(Prefs.noteSort(App.appContext)) }
+    fun selectSort(value: NoteSort) {
+        if (sort == value) return
+        sort = value
+        Prefs.setNoteSort(App.appContext, value)
+    }
     var showFilterDialog by remember { mutableStateOf(false) }
     var showMoreDialog by remember { mutableStateOf(false) }
     val v = App.vault
@@ -587,6 +599,7 @@ private fun NotesTab(padding: androidx.compose.foundation.layout.PaddingValues) 
             search = search,
             onlyFav = onlyFav,
             sort = sort,
+            onManualSort = { selectSort(NoteSort.Manual) },
         )
     }
 
@@ -640,21 +653,24 @@ private fun NotesTab(padding: androidx.compose.foundation.layout.PaddingValues) 
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
             )
-            listOf("最近更新", "创建时间", "按标题").forEachIndexed { i, label ->
+            NoteSort.entries.forEach { option ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { sort = i; showMoreDialog = false }
+                        .clickable {
+                            selectSort(option)
+                            showMoreDialog = false
+                        }
                         .padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        label,
+                        option.label,
                         fontSize = 15.sp,
-                        color = if (sort == i) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                        color = if (sort == option) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
-                    if (sort == i) Text(" ✓", color = MiuixTheme.colorScheme.primary, fontSize = 14.sp)
+                    if (sort == option) Text(" ✓", color = MiuixTheme.colorScheme.primary, fontSize = 14.sp)
                 }
             }
         }
@@ -668,53 +684,112 @@ private fun NoteGrid(
     filter: String,
     search: String,
     onlyFav: Boolean,
-    sort: Int,
+    sort: NoteSort,
+    onManualSort: () -> Unit,
 ) {
-    val q = search.trim().lowercase()
-    val types = if (filter == "all") NOTES_TYPES else listOf(filter)
-    val list = (App.vault?.items ?: emptyList())
-        .filter { !it.deleted && types.contains(it.type) }
-        .filter { !onlyFav || it.favorite }
-        .filter {
-            q.isBlank() || listOf(
-                it.title,
-                itemSummary(it),
-                it.tags.joinToString(" "),
-                it.fields.values.joinToString(" "),
-            ).joinToString(" ").lowercase().contains(q)
-        }
-        .sortedWith(
-            when (sort) {
-                1 -> compareByDescending<VaultItem> { it.createdAt }
-                2 -> compareBy<VaultItem> { it.title }
-                else -> compareByDescending<VaultItem> { it.favorite }.thenByDescending { it.updatedAt }
+    val vault = App.vault
+    val dataVersion = App.dataVersion
+    val list = remember(vault, dataVersion, filter, search, onlyFav, sort) {
+        val q = search.trim().lowercase()
+        val notes = vault?.items.orEmpty().filter { !it.deleted && it.type in NOTES_TYPES }
+        notes.filter { filter == "all" || it.type == filter }
+            .filter { !onlyFav || it.favorite }
+            .filter {
+                q.isBlank() || listOf(
+                    it.title,
+                    itemSummary(it),
+                    it.tags.joinToString(" "),
+                    it.fields.values.joinToString(" "),
+                ).joinToString(" ").lowercase().contains(q)
             }
-        )
+            .sortedWith(sort.comparator(notes.any { it.noteOrder != null }))
+    }
     if (list.isEmpty()) {
         Column(modifier.fillMaxWidth()) {
             EmptyView("这里记录 VPS / 面板 / 域名 / 证书等基础设施信息\n点右下角 ＋ 新增")
         }
         return
     }
+    val gridState = rememberLazyStaggeredGridState()
+    val haptics = LocalHapticFeedback.current
+    var drag by remember(filter, search, onlyFav, sort) { mutableStateOf<NoteDrag?>(null) }
+    val reorderState = rememberReorderableLazyStaggeredGridState(gridState) { from, to ->
+        val active = drag ?: return@rememberReorderableLazyStaggeredGridState
+        val fromIndex = active.cards.indexOfFirst { it.id == from.key }
+        val toIndex = active.cards.indexOfFirst { it.id == to.key }
+        if (from.key == active.sourceId && fromIndex >= 0 && toIndex >= 0 && fromIndex != toIndex) {
+            val cards = active.cards.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+            drag = active.copy(
+                cards = cards,
+                targetId = active.cards[toIndex].id.takeUnless { toIndex == active.startIndex },
+                afterTarget = fromIndex < toIndex,
+            )
+        }
+    }
+    val gestureDetector = remember(filter, search, onlyFav, sort) {
+        DragGestureDetector { onStart, onEnd, onCancel, onDrag ->
+            detectDragGesturesAfterLongPress(
+                onDragStart = onStart,
+                onDragEnd = {
+                    drag = drag?.copy(released = true)
+                    onEnd()
+                },
+                onDragCancel = onCancel,
+                onDrag = onDrag,
+            )
+        }
+    }
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Fixed(2),
         modifier = modifier.fillMaxWidth(),
+        state = gridState,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalItemSpacing = 10.dp,
     ) {
-        items(list, key = { it.id }) { item ->
-            NoteCard(item)
+        items(drag?.cards ?: list, key = { it.id }) { item ->
+            ReorderableItem(reorderState, key = item.id) { isDragging ->
+                NoteCard(
+                    item = item,
+                    modifier = Modifier.draggableHandle(
+                        enabled = (drag?.cards ?: list).size > 1,
+                        dragGestureDetector = gestureDetector,
+                        onDragStarted = {
+                            drag = NoteDrag(item.id, list, list.indexOf(item))
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                        onDragStopped = {
+                            val active = drag
+                            drag = null
+                            if (active?.sourceId == item.id && active.released && active.targetId != null) {
+                                App.reorderNote(item.id, active.targetId, active.afterTarget, sort)
+                                onManualSort()
+                            }
+                        },
+                    ).graphicsLayer {
+                        alpha = if (isDragging) 0.9f else 1f
+                    },
+                )
+            }
         }
     }
 }
 
+private data class NoteDrag(
+    val sourceId: String,
+    val cards: List<VaultItem>,
+    val startIndex: Int,
+    val targetId: String? = null,
+    val afterTarget: Boolean = false,
+    val released: Boolean = false,
+)
+
 /** 参照截图的笔记卡片：图标 + 标题 + 字段预览 + 日期/收藏角标 */
 @Composable
-private fun NoteCard(item: VaultItem) {
+private fun NoteCard(item: VaultItem, modifier: Modifier) {
     val meta = TypeDefs.of(item.type)
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         onClick = {
             App.detailId = item.id
         },

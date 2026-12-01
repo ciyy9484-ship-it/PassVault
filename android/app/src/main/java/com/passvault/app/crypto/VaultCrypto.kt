@@ -9,7 +9,7 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * 与 Web 端共用 docs/vault-format.md 规范：
+ * 本机缓存及 .pvault 备份格式见 docs/vault-format.md。
  * PBKDF2-HMAC-SHA256 (16B salt, 310000 iters) -> AES-256-GCM (12B nonce, 128bit tag)
  */
 object VaultCrypto {
