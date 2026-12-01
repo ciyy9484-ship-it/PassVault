@@ -238,13 +238,28 @@ object PasskeyCrypto {
 
     /**
      * 手写 JSON（字段全部可控、无需转义），避免依赖 org.json，方便纯 JVM 单测。
-     * 字段与 Bitwarden / AOSP 的 Android 通行密钥实现一致。
+     *
+     * - 原生 App 流：带 androidPackageName + crossOrigin:false（GMS 既定做法）
+     * - 浏览器中介流（系统给了 clientDataHash）：两者都不带，让 RP 用自己那份
+     *   clientDataJSON 算哈希，否则 Microsoft 等站点会验签失败
      */
-    fun clientDataJson(type: String, challengeB64: String, origin: String, packageName: String): ByteArray {
-        val s = "{\"type\":\"" + type +
+    fun clientDataJson(
+        type: String,
+        challengeB64: String,
+        origin: String,
+        packageName: String? = null,
+        includeCrossOrigin: Boolean = true,
+    ): ByteArray {
+        var s = "{\"type\":\"" + type +
             "\",\"challenge\":\"" + challengeB64 +
-            "\",\"origin\":\"" + origin +
-            "\",\"androidPackageName\":\"" + packageName + "\"}"
+            "\",\"origin\":\"" + origin + "\""
+        if (!packageName.isNullOrBlank()) {
+            s += ",\"androidPackageName\":\"" + packageName + "\""
+        }
+        if (includeCrossOrigin) {
+            s += ",\"crossOrigin\":false"
+        }
+        s += "}"
         return s.toByteArray(Charsets.UTF_8)
     }
 

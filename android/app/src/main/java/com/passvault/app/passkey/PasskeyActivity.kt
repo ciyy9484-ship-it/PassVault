@@ -125,10 +125,23 @@ class PasskeyActivity : ComponentActivity() {
         }
     }
 
-    private fun originOf(info: CallingAppInfo?): String {
-        val cert = info?.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
-        return PasskeyCrypto.originOf(cert)
+    /** Google 的浏览器签名白名单（AndroidX 1.6 起解析特权 origin 必须显式提供） */
+    private fun privilegedAppsJson(): String? = try {
+        assets.open("passkey_privileged_apps.json").bufferedReader().use { it.readText() }
+    } catch (_: Exception) {
+        null
     }
+
+    private fun resolveOrigin(
+        requestJson: String,
+        info: CallingAppInfo?,
+        rpId: String,
+    ): String = PasskeyOriginResolver.resolve(
+        requestJson = requestJson,
+        callingAppInfo = info,
+        rpIdFallback = rpId,
+        privilegedAppsJson = privilegedAppsJson(),
+    ).origin
 
     // ---------- 完成 / 取消 ----------
 
@@ -196,7 +209,7 @@ class PasskeyActivity : ComponentActivity() {
         val uvRequired = json.optJSONObject("authenticatorSelection")
             ?.optString("userVerification") == "required"
         val packageName = req.callingAppInfo.packageName
-        val origin = originOf(req.callingAppInfo)
+        val origin = resolveOrigin(calling.requestJson, req.callingAppInfo, rpId)
 
         val keyPair = PasskeyCrypto.generateKey()
         val credIdBytes = PasskeyCrypto.randomBytes(32)
@@ -272,13 +285,22 @@ class PasskeyActivity : ComponentActivity() {
         var flags = 0x01 or 0x08 or 0x10 // UP | BE | BS
         if (uvRequired || record.uv) flags = flags or 0x04
         val authData = PasskeyCrypto.authenticatorData(rpId, flags, newCount)
+
+        // 浏览器中介时系统给的是浏览器那份 clientDataJSON 的哈希：签名必须用它，
+        // 且返回的 clientDataJSON 不能塞 androidPackageName / crossOrigin（否则 RP 验签对不上）
+        val providedHash = option.clientDataHash
+        val isBrowserFlow = providedHash != null && providedHash.isNotEmpty()
+        val origin = resolveOrigin(option.requestJson, req.callingAppInfo, rpId)
         val clientData = PasskeyCrypto.clientDataJson(
-            "webauthn.get",
-            challenge,
-            originOf(req.callingAppInfo),
-            req.callingAppInfo.packageName,
+            type = "webauthn.get",
+            challengeB64 = challenge,
+            origin = origin,
+            packageName = if (isBrowserFlow) null else req.callingAppInfo.packageName,
+            includeCrossOrigin = !isBrowserFlow,
         )
-        val signed = authData + PasskeyCrypto.sha256(clientData)
+        val clientDataHash = providedHash?.takeIf { it.isNotEmpty() }
+            ?: PasskeyCrypto.sha256(clientData)
+        val signed = authData + clientDataHash
         val signature = PasskeyCrypto.sign(privateKey, signed)
 
         val response = JSONObject().apply {

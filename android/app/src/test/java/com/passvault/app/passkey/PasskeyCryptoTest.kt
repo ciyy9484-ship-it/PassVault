@@ -127,7 +127,25 @@ class PasskeyCryptoTest {
         assertTrue(s.contains("\"challenge\":\"Y2hhbA\""))
         assertTrue(s.contains("\"origin\":\"$origin\""))
         assertTrue(s.contains("\"androidPackageName\":\"com.example.app\""))
+        assertTrue(s.contains("\"crossOrigin\":false"))
         assertTrue(origin.startsWith("android:apk-key-hash:"))
+    }
+
+    @Test
+    fun `浏览器流 clientDataJSON 不带包名和 crossOrigin`() {
+        val s = String(
+            PasskeyCrypto.clientDataJson(
+                type = "webauthn.get",
+                challengeB64 = "Y2hhbA",
+                origin = "https://example.com",
+                packageName = null,
+                includeCrossOrigin = false,
+            ),
+            Charsets.UTF_8,
+        )
+        assertTrue(s.contains("\"origin\":\"https://example.com\""))
+        assertFalse(s.contains("androidPackageName"))
+        assertFalse(s.contains("crossOrigin"))
     }
 
     @Test
