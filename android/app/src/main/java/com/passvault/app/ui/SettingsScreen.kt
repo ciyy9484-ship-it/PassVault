@@ -513,7 +513,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         SmallTitle(text = "关于")
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp)) {
-                                Text("PassVault v1.2", fontSize = 14.sp)
+                                Text("PassVault v" + (runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"), fontSize = 14.sp)
                                 Text(
                                     "本地优先的密码保险库 · Android 端 WebDAV 同步为标准 KDBX4（KeePass 兼容）\n本机缓存：AES-256-GCM + PBKDF2(310000) · 支持 TOTP 两步验证\n规范详见 docs/vault-format.md",
                                     fontSize = 12.sp,
@@ -521,6 +521,35 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     modifier = Modifier.padding(top = 6.dp),
                                 )
                             }
+                        SmallTitle(text = "修改主密码")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SuperArrow(
+                                title = "修改主密码",
+                                summary = "校验旧密码后重新加密本机数据，并强制覆盖 WebDAV 上的加密文件",
+                                onClick = {
+                                    oldPw = ""; newPw = ""; newPw2 = ""
+                                    showChangePw = true
+                                }
+                            )
+                        }
+                        SmallTitle(text = "致谢")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text("本项目站在这些开源项目的肩膀上：", fontSize = 12.sp, color = MiuixTheme.colorScheme.onBackgroundVariant)
+                                Text(
+                                    "miuix — Miuix 风格 Compose UI 框架\n" + 
+                                    "kotpass — KDBX4 格式读写\n" + 
+                                    "ZXing + CameraX — 2FA 扫码\n" + 
+                                    "Bitwarden 协议 — 云端同步与端到端加密参考\n" + 
+                                    "Monica— 界面交互与 Steam 令牌实现参考\n" + 
+                                    "Keyguard — Bitwarden 客户端行为参考\n" + 
+                                    "kdbxweb + hash-wasm — Web 端与跨端互解验证\n",
+                                    fontSize = 12.sp,
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                            }
+                        }
                         }
                     }
                 }
