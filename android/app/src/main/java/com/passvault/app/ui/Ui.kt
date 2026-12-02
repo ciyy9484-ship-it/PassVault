@@ -171,7 +171,7 @@ object TotpTicker {
 /** 列表卡片上的 TOTP 动态验证码角标（共享心跳刷新；点击即复制验证码） */
 @Composable
 fun TotpChip(secret: String, modifier: Modifier = Modifier) {
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     // 30s 窗口内 code 只依赖窗口序号：每个窗口只重算一次
     val window = remember(secret) { androidx.compose.runtime.mutableLongStateOf(-1L) }
     val codeState = remember(secret) { androidx.compose.runtime.mutableStateOf("······") }
@@ -190,7 +190,7 @@ fun TotpChip(secret: String, modifier: Modifier = Modifier) {
         modifier = modifier.clickable {
             val code = codeState.value
             if (code.isNotBlank() && code != "······" && code != "无效密钥") {
-                clipboard.setText(androidx.compose.ui.text.AnnotatedString(code))
+                copySensitive(context, code)
                 App.toast("已复制验证码 $code")
             } else {
                 App.toast("验证码还没就绪")
@@ -229,4 +229,22 @@ private fun TotpCountdownText() {
             modifier = Modifier.alpha(0.7f),
         )
     }
+}
+
+/**
+ * 复制敏感内容（密码 / 验证码 / 私钥）：
+ * 标记 EXTRA_IS_SENSITIVE，让系统剪贴板预览和部分输入法不展示明文。
+ */
+fun copySensitive(context: android.content.Context, text: String): Boolean = try {
+    val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+    if (cm == null) false else {
+        val clip = android.content.ClipData.newPlainText("PassVault", text)
+        clip.description.extras = android.os.PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
+        cm.setPrimaryClip(clip)
+        true
+    }
+} catch (_: Exception) {
+    false
 }

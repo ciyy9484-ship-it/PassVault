@@ -71,7 +71,9 @@ class WebDavClient(private val cfg: DavConfig) {
 
     /** 日志里只保留短路径，避免把签名 URL 整个写进去 */
     private fun shortUrl(u: String): String {
-        val path = u.substringAfter("://", u).substringAfter("/", "")
+        // 去掉 query/fragment，避免把签名 URL 的 token 写进可复制的日志
+        val clean = u.substringBefore('?').substringBefore('#')
+        val path = clean.substringAfter("://", clean).substringAfter("/", "")
         return "/" + path.take(80) + if (path.length > 80) "…" else ""
     }
 

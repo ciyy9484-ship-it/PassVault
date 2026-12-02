@@ -96,7 +96,7 @@ fun PasswordGeneratorSheet(
         current = PwGen.gen(length, PwGen.Opt(u, l, d, s, c))
     }
 
-    val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(
@@ -245,7 +245,7 @@ fun PasswordGeneratorSheet(
 
                 Button(
                     onClick = {
-                        clipboard.setText(AnnotatedString(current))
+                        copySensitive(context, current)
                         App.toast(if (onUse != null) "已复制并填入" else "已复制")
                         onUse?.invoke(current)
                         close()

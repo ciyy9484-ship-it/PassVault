@@ -322,25 +322,7 @@ private fun PasswordsTab(
                 singleLine = true,
             )
             if (category == CAT_2FA) {
-                // TOTP 周期倒计时进度条（30s 窗口剩余比例）
-                val tick = TotpTicker.tick
-                val frac = if (tick in 1..30) tick / 30f else 1f
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(end = 22.dp, bottom = 4.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.15f)),
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(frac.coerceIn(0f, 1f))
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(MiuixTheme.colorScheme.primary),
-                    )
-                }
+                TotpWindowBar()
             }
             Box(Modifier.weight(1f)) {
                 if (filtered.isEmpty()) {
@@ -380,6 +362,29 @@ private fun PasswordsTab(
 private const val CAT_2FA = "2fa"
 private const val CAT_ALL = "all"
 private const val CAT_FAV = "fav"
+
+/** 只读 TotpTicker 的进度条：每秒只重组这一小块，不带动整个密码页 */
+@Composable
+private fun TotpWindowBar() {
+    val tick = TotpTicker.tick
+    val frac = if (tick in 1..30) tick / 30f else 1f
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(end = 22.dp, bottom = 4.dp)
+            .height(3.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.15f)),
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(frac.coerceIn(0f, 1f))
+                .clip(RoundedCornerShape(2.dp))
+                .background(MiuixTheme.colorScheme.primary),
+        )
+    }
+}
 
 /** A-Z 字母索引条（账号本子右侧那种）：点击跳转，长按后上下滑动连续定位 */
 @Composable
@@ -510,7 +515,7 @@ private fun AccountRow(item: VaultItem, dataVersion: Int) {
 /** 动态密码扁平展示（绿色、字间留空、点击复制）——账号本子动态密码页样式 */
 @Composable
 private fun TotpFlatCode(secret: String) {
-    val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val window = remember(secret) { mutableStateOf(-1L) }
     var code by remember(secret) { mutableStateOf("") }
     LaunchedEffect(secret) {
@@ -534,7 +539,7 @@ private fun TotpFlatCode(secret: String) {
             modifier = Modifier
                 .padding(top = 4.dp)
                 .clickable {
-                    clipboard.setText(AnnotatedString(code))
+                    copySensitive(context, code)
                     App.toast("已复制验证码 $code")
                 },
         )

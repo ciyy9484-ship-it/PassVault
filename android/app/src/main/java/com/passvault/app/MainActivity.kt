@@ -4,7 +4,12 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.fragment.app.FragmentActivity
 import com.passvault.app.ui.BwLoginScreen
 import com.passvault.app.ui.EditScreen
@@ -16,11 +21,22 @@ import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 class MainActivity : FragmentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         App.init(this)
         setContent { PassVaultApp() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        App.onAppForeground()
+    }
+
+    override fun onStop() {
+        App.onAppBackground()
+        super.onStop()
     }
 }
 
@@ -28,12 +44,26 @@ class MainActivity : FragmentActivity() {
 fun PassVaultApp() {
     val dark = isSystemInDarkTheme()
     MiuixTheme(colors = if (dark) darkColorScheme() else lightColorScheme()) {
-        when (App.screen) {
-            Screen.LOCK -> LockScreen()
-            Screen.HOME -> MainScreen()
-            Screen.EDIT -> EditScreen()
-            Screen.BW_LOGIN -> BwLoginScreen()
-            Screen.QR_SCAN -> QrScanScreen()
+        // 根层观察触摸事件，刷新「最后操作时间」；不消费事件，不影响子组件
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                            App.markActivity()
+                        }
+                    }
+                },
+        ) {
+            when (App.screen) {
+                Screen.LOCK -> LockScreen()
+                Screen.HOME -> MainScreen()
+                Screen.EDIT -> EditScreen()
+                Screen.BW_LOGIN -> BwLoginScreen()
+                Screen.QR_SCAN -> QrScanScreen()
+            }
         }
     }
 }

@@ -169,11 +169,17 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            try {
-                pendingImport = ctx.contentResolver.openInputStream(uri)?.readBytes()
-                importPw = ""
-            } catch (e: Exception) {
-                App.toast("读取文件失败：" + e.message)
+            // 大文件读取放 IO，避免选完文件后主线程卡住
+            App.scope.launch(Dispatchers.IO) {
+                try {
+                    val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    withContext(Dispatchers.Main) {
+                        pendingImport = bytes
+                        importPw = ""
+                    }
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) { App.toast("读取文件失败：" + e.message) }
+                }
             }
         }
     }

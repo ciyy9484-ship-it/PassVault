@@ -48,6 +48,20 @@ object FaviconCache {
     private const val MAX_MEMORY_CACHE_SIZE = 60
 
     private val memoryCache = LruCache<String, ImageBitmap>(MAX_MEMORY_CACHE_SIZE)
+    /** 失败负缓存：10 分钟内不再对同一域名发起三轮请求 */
+    private val failures = HashMap<String, Long>()
+    private const val FAIL_TTL_MS = 10 * 60 * 1000L
+
+    private fun failedRecently(key: String): Boolean = synchronized(failures) {
+        val at = failures[key] ?: return false
+        if (System.currentTimeMillis() - at < FAIL_TTL_MS) return true
+        failures.remove(key)
+        false
+    }
+
+    private fun markOk(key: String) = synchronized(failures) { failures.remove(key) }
+
+    private fun markFailed(key: String) = synchronized(failures) { failures[key] = System.currentTimeMillis() }
 
     /** 由条目任意字段内容中提取首个可用域名（url / address / 自定义含 http 的值） */
     fun domainFor(vararg candidates: String?): String? {
@@ -87,6 +101,7 @@ object FaviconCache {
         if (domain.isBlank()) return null
         val key = cacheKey(domain)
         memoryCache.get(key)?.let { return it }
+        if (failedRecently(key)) return null
         return withContext(Dispatchers.IO) {
             val cacheDir = File(context.cacheDir, CACHE_DIR_NAME)
             if (!cacheDir.exists()) cacheDir.mkdirs()
@@ -95,6 +110,7 @@ object FaviconCache {
                 BitmapFactory.decodeFile(cacheFile.absolutePath)?.let {
                     val bmp = it.asImageBitmap()
                     memoryCache.put(key, bmp)
+                    markOk(key)
                     return@withContext bmp
                 }
             }
@@ -107,8 +123,10 @@ object FaviconCache {
                 }
                 val image = bmp.asImageBitmap()
                 memoryCache.put(key, image)
+                markOk(key)
                 return@withContext image
             }
+            markFailed(key)
             null
         }
     }

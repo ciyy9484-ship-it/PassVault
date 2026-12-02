@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +23,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
+import com.passvault.app.data.Prefs
 import com.passvault.app.rememberActivity
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -30,6 +32,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.extra.SuperDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -39,10 +42,21 @@ fun LockScreen() {
     var creating by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
+    var showRestore by remember { mutableStateOf(false) }
+    var restoreUrl by remember { mutableStateOf("") }
+    var restoreUser by remember { mutableStateOf("") }
+    var restoreDavPass by remember { mutableStateOf("") }
+    var restoreDir by remember { mutableStateOf("passvault") }
+    var restoreRemotePw by remember { mutableStateOf("") }
+    var restoreLocalPw by remember { mutableStateOf("") }
+    var restoreLocalPw2 by remember { mutableStateOf("") }
+    var restoreMsg by remember { mutableStateOf("") }
+    var restoring by remember { mutableStateOf(false) }
     val hasCache = remember { App.hasLocalCache() }
     val davSet = remember { App.davConfigured() }
     val bioAvailable = remember { App.canBiometricUnlock() }
     val activity = rememberActivity()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
 
     fun doUnlock() {
         if (pw.isBlank() || loading) return
@@ -150,7 +164,15 @@ fun LockScreen() {
                             if (msg.isNotBlank()) {
                                 Text(msg, fontSize = 13.sp, color = MiuixTheme.colorScheme.error)
                             }
-                            if (!hasCache && !davSet) {
+                            if (!hasCache) {
+                                TextButton(
+                                    text = "从 WebDAV 恢复",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        restoreMsg = ""
+                                        showRestore = true
+                                    }
+                                )
                                 TextButton(
                                     text = "首次使用？创建新保险库",
                                     modifier = Modifier.fillMaxWidth(),
@@ -194,6 +216,119 @@ fun LockScreen() {
                                 onClick = { creating = false; msg = "" }
                             )
                         }
+                    }
+                }
+            }
+            SuperDialog(
+                show = showRestore,
+                title = "从 WebDAV 恢复",
+                onDismissRequest = { if (!restoring) showRestore = false },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "用远端保险库的「同步库密码」解锁，再设置本机主密码。",
+                        fontSize = 12.5.sp,
+                        color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    )
+                    if (!davSet) {
+                        TextField(
+                            value = restoreUrl,
+                            onValueChange = { restoreUrl = it },
+                            label = "WebDAV 地址（如 https://dav.jianguoyun.com/dav/）",
+                            useLabelAsPlaceholder = true,
+                            singleLine = true,
+                        )
+                        TextField(
+                            value = restoreUser,
+                            onValueChange = { restoreUser = it },
+                            label = "WebDAV 账号",
+                            useLabelAsPlaceholder = true,
+                            singleLine = true,
+                        )
+                        TextField(
+                            value = restoreDavPass,
+                            onValueChange = { restoreDavPass = it },
+                            label = "WebDAV 密码 / 应用密码",
+                            useLabelAsPlaceholder = true,
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        )
+                        TextField(
+                            value = restoreDir,
+                            onValueChange = { restoreDir = it },
+                            label = "目录名",
+                            useLabelAsPlaceholder = true,
+                            singleLine = true,
+                        )
+                    }
+                    TextField(
+                        value = restoreRemotePw,
+                        onValueChange = { restoreRemotePw = it },
+                        label = "同步库密码（远端）",
+                        useLabelAsPlaceholder = true,
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
+                    TextField(
+                        value = restoreLocalPw,
+                        onValueChange = { restoreLocalPw = it },
+                        label = "本机主密码（至少 6 位）",
+                        useLabelAsPlaceholder = true,
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
+                    TextField(
+                        value = restoreLocalPw2,
+                        onValueChange = { restoreLocalPw2 = it },
+                        label = "确认本机主密码",
+                        useLabelAsPlaceholder = true,
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    )
+                    if (restoreMsg.isNotBlank()) {
+                        Text(restoreMsg, fontSize = 13.sp, color = MiuixTheme.colorScheme.error)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { showRestore = false },
+                            modifier = Modifier.weight(1f),
+                            enabled = !restoring,
+                        ) { Text("取消") }
+                        Button(
+                            onClick = {
+                                when {
+                                    restoring -> Unit
+                                    !davSet && restoreUrl.isBlank() -> restoreMsg = "请填写 WebDAV 地址"
+                                    restoreLocalPw.length < 6 -> restoreMsg = "本机主密码至少 6 位"
+                                    restoreLocalPw != restoreLocalPw2 -> restoreMsg = "两次输入不一致"
+                                    else -> {
+                                        restoring = true
+                                        restoreMsg = ""
+                                        if (!davSet) {
+                                            Prefs.setDav(ctx, restoreUrl, restoreUser, restoreDavPass, restoreDir)
+                                        }
+                                        App.restoreFromRemote(restoreRemotePw, restoreLocalPw) { err ->
+                                            restoring = false
+                                            if (err == null) {
+                                                showRestore = false
+                                                restoreRemotePw = ""
+                                                restoreLocalPw = ""
+                                                restoreLocalPw2 = ""
+                                            } else {
+                                                restoreMsg = err
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = !restoring,
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                        ) { Text(if (restoring) "恢复中…" else "恢复") }
                     }
                 }
             }

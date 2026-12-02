@@ -22,6 +22,11 @@ object NoteImages {
     private const val DIR = "notes"
     private val memory = LruCache<String, ImageBitmap>(24)
 
+    /** 清空内存图片缓存（清空本机数据时调用） */
+    fun clearMemory() {
+        memory.evictAll()
+    }
+
     fun dir(ctx: android.content.Context): File {
         val d = File(ctx.filesDir, DIR)
         if (!d.exists()) d.mkdirs()

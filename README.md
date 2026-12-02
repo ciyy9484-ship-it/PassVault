@@ -89,7 +89,8 @@ gradle assembleRelease          # 或用 Android Studio 打开 android/ 目录
 - **主页 ⟳ 一键双拉**：同时执行 WebDAV 同步与 Bitwarden 增量拉取
 - WebDAV 账号密码用 **Android Keystore** 加密保存，不落明文
 - 自动同步：修改后 1.5 秒自动推送（推送前先拉取合并，避免覆盖）
-- 自动锁定：无操作 1/5/10/30 分钟后锁定
+- 自动锁定：无操作或退到后台超过 1/5/10/30 分钟后锁定（不再只是保存设置）
+- **锁屏「从 WebDAV 恢复」**：新设备填 WebDAV 配置和同步库密码，即可拉取远端保险库并设置本机主密码
 - **多格式导入导出**：KDBX（KeePass 通用）/ Bitwarden JSON / Bitwarden CSV（兼容 Chrome、Edge）/ .pvault，导入自动识别
 
 ## 常见问题

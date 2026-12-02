@@ -2,15 +2,16 @@ package com.passvault.app.data
 
 import android.content.Context
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
 
 /**
  * 轻量运行日志（参考 Keyguard 的内存日志 + 导出思路）：
  * - 内存保留最近 500 条，设置页可直接查看/复制
  * - 同时落盘到 filesDir/logs/app.log（256KB 上限，超出保留后半段）
+ * - 写盘放到单线程执行器，避免主线程做文件 IO；崩溃路径用 logSync 保证落盘
  */
 object AppLog {
     private const val MAX_ENTRIES = 500
@@ -18,8 +19,13 @@ object AppLog {
     private const val MAX_MESSAGE = 800
 
     private val entries = CopyOnWriteArrayList<String>()
-    private val fmt = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault())
+    private val formatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
+    private val io = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "pv-log").apply { isDaemon = true }
+    }
     private val lock = Any()
+
+    @Volatile
     private var dir: File? = null
 
     fun init(ctx: Context) {
@@ -27,12 +33,32 @@ object AppLog {
         log("app", "PassVault 启动")
     }
 
-    fun log(tag: String, message: String, t: Throwable? = null) {
-        val time = fmt.format(Date())
+    private fun format(tag: String, message: String, t: Throwable?): String {
+        val time = LocalDateTime.now().format(formatter)
         val extra = if (t != null) " | ${t.javaClass.simpleName}: ${t.message}" else ""
-        val line = "$time [$tag] ${message.take(MAX_MESSAGE)}$extra"
+        return "$time [$tag] ${message.take(MAX_MESSAGE)}$extra"
+    }
+
+    private fun remember(line: String) {
         entries.add(line)
         while (entries.size > MAX_ENTRIES) entries.removeAt(0)
+    }
+
+    /** 普通日志：内存立即更新，文件异步写 */
+    fun log(tag: String, message: String, t: Throwable? = null) {
+        val line = format(tag, message, t)
+        remember(line)
+        io.execute { write(line) }
+    }
+
+    /** 崩溃路径：同步落盘，避免进程退出前丢日志 */
+    fun logSync(tag: String, message: String, t: Throwable? = null) {
+        val line = format(tag, message, t)
+        remember(line)
+        write(line)
+    }
+
+    private fun write(line: String) {
         synchronized(lock) {
             val file = dir?.let { File(it, "app.log") } ?: return
             try {
@@ -51,10 +77,12 @@ object AppLog {
 
     fun clear() {
         entries.clear()
-        synchronized(lock) {
-            try {
-                dir?.let { File(it, "app.log").delete() }
-            } catch (_: Exception) {
+        io.execute {
+            synchronized(lock) {
+                try {
+                    dir?.let { File(it, "app.log").delete() }
+                } catch (_: Exception) {
+                }
             }
         }
     }

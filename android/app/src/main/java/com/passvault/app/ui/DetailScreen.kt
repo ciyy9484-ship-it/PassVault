@@ -169,9 +169,10 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
 private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete: () -> Unit) {
     val dataVersion = App.dataVersion // 收藏切换后驱动 ❤️/🤍 刷新
     val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
 
-    fun copy(text: String) {
-        clipboard.setText(AnnotatedString(text))
+    fun copy(text: String, sensitive: Boolean = false) {
+        if (sensitive) copySensitive(context, text) else clipboard.setText(AnnotatedString(text))
         App.toast("已复制")
     }
 
@@ -258,7 +259,7 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
         rows.forEach { r ->
             DetailFieldRow(
                 row = r,
-                onCopy = { copy(r.value) },
+                onCopy = { copy(r.value, sensitive = r.kind == RowKind.SECRET) },
                 onOpenUrl = {
                     val u = if (!r.value.startsWith("http")) "https://${r.value}" else r.value
                     runCatching {
@@ -341,7 +342,7 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
         // 动态密码（绿色、点击复制）
         if (hasTotp) {
             TotpDetailRow(secret = item.fields["totpSecret"]!!, onCopy = { code ->
-                clipboard.setText(AnnotatedString(code))
+                copySensitive(context, code)
                 App.toast("已复制验证码 $code")
             })
         }
