@@ -33,7 +33,8 @@ import okio.ByteString.Companion.toByteString
  * Vault ↔ KDBX（KeePass 2.x / KDBX4 + Argon2d）双向转换。
  *
  * 字段约定（对齐 Monica/Keyguard 的兼容思路）：
- * - 标准字段：Title / UserName / Password(加密) / URL / Notes / TOTP(otpauth:// URI)
+ * - 标准字段：Title / UserName / Password(加密) / URL / Notes / otp(加密的 otpauth:// URI)
+ * - 兼容旧版 PassVault 的 TOTP 字段，Steam 保留 steam:// 表示
  * - 保留字段：PV_Id / PV_Type / PV_Favorite / PV_CreatedAt / PV_UpdatedAt / PV_Data(其余字段 JSON)
  * - 笔记图片：正文 ![](monica-image://<id>) 引用，图片本体作为 KDBX 附件（img-<id>）随文件同步
  * - 分组：根组 PassVault 下按类型分 密码 / 笔记 / 其他
@@ -51,6 +52,8 @@ object KdbxVault {
     const val FIELD_DELETED = "PV_Deleted"
     const val TRASH_GROUP = "回收站"
     const val FIELD_TOTP = "TOTP"
+    private const val FIELD_OTP = "otp"
+    private const val FIELD_PV_OTP_SOURCE = "PV_OtpSource"
     const val ROOT_GROUP = "PassVault"
     const val IMAGE_REF_PREFIX = "monica-image://"
     const val IMAGE_BINARY_PREFIX = "img-"
@@ -122,10 +125,14 @@ object KdbxVault {
             fields[basicKey(BasicField.Url)] = EntryValue.Plain(f["url"].orEmpty())
             fields[basicKey(BasicField.Notes)] = EntryValue.Plain(notes)
             if (totpSecret.isNotBlank()) {
-                fields[FIELD_TOTP] = EntryValue.Plain(
-                    if (totpSecret.startsWith("steam://", true)) totpSecret
-                    else totpToOtpauth(totpSecret, item.title)
-                )
+                val isSteam = totpSecret.startsWith("steam://", true)
+                val value = if (isSteam) totpSecret else totpToOtpauth(totpSecret, item.title)
+                val protectedOtp = EntryValue.Encrypted(EncryptedValue.fromString(value))
+                fields[FIELD_TOTP] = protectedOtp
+                if (!isSteam) {
+                    fields[FIELD_OTP] = protectedOtp
+                    fields[FIELD_PV_OTP_SOURCE] = EntryValue.Plain(FIELD_OTP)
+                }
             }
             fields[FIELD_ID] = EntryValue.Plain(item.id)
             fields[FIELD_TYPE] = EntryValue.Plain(item.type)
@@ -163,6 +170,13 @@ object KdbxVault {
             )
         }
 
+        // 保留 PV_Deleted 以便旧版 PassVault 也能同步删除。
+        val trash = Group(
+            uuid = UUID.randomUUID(),
+            name = TRASH_GROUP,
+            icon = PredefinedIcon.TrashBin,
+            entries = vault.items.filter { it.deleted }.map { buildEntryFor(it) },
+        )
         val root = Group(
             uuid = UUID.randomUUID(),
             name = ROOT_GROUP,
@@ -172,17 +186,13 @@ object KdbxVault {
                 groupOf("笔记", PredefinedIcon.Note, listOf("note")),
                 groupOf("其他", PredefinedIcon.Package, listOf("panel", "vps", "domain", "cert", "custom")),
                 groupOf("通行密钥", PredefinedIcon.Star, listOf("passkey")),
-                // 回收站：已删除条目带 PV_Deleted 标记，让删除跨设备传播
-                Group(
-                    uuid = UUID.randomUUID(),
-                    name = TRASH_GROUP,
-                    icon = PredefinedIcon.TrashBin,
-                    entries = vault.items.filter { it.deleted }.map { buildEntryFor(it) },
-                ),
+                trash,
             ),
         )
 
-        var modified = db.modifyContent { copy(group = root) }
+        var modified = db.modifyContent {
+            copy(group = root, meta = meta.copy(recycleBinEnabled = true, recycleBinUuid = trash.uuid))
+        }
         if (binaries.isNotEmpty()) {
             modified = modified.modifyBinaries { current ->
                 val merged = linkedMapOf<ByteString, BinaryData>()
@@ -214,25 +224,36 @@ object KdbxVault {
         val allBinaries = db.binaries
         val items = mutableListOf<VaultItem>()
 
-        fun walk(group: Group, inTrash: Boolean) {
-            val trash = inTrash || (group.name == TRASH_GROUP && group.entries.any { it.fields[FIELD_DELETED]?.content == "1" })
+        val meta = db.content.meta
+        val trashUuid = meta.recycleBinUuid?.takeIf { meta.recycleBinEnabled && it != UUID(0, 0) }
+
+        fun walk(group: Group, inTrash: Boolean, parentTrashMovedAt: Long?) {
+            val trash = inTrash || group.uuid == trashUuid
+            // 子组的移动时间可代表整组删除，回收站本身的创建时间与条目无关。
+            val trashMovedAt = if (inTrash) {
+                listOfNotNull(parentTrashMovedAt, group.times?.locationChanged?.toEpochMilli()).maxOrNull()
+            } else null
             for (entry in group.entries) {
                 try {
-                    items += entryToItem(entry, allBinaries, trash)
+                    items += entryToItem(entry, allBinaries, trash, trashMovedAt)
                 } catch (e: Exception) {
                     // 单条损坏不阻塞整体，但留下日志便于排查
                     AppLog.log("kdbx", "跳过无法解析的条目 ${entry.uuid}: ${e.message}")
                 }
             }
-            for (child in group.groups) walk(child, trash)
+            for (child in group.groups) walk(child, trash, trashMovedAt)
         }
-        walk(db.content.group, false)
-
+        walk(db.content.group, false, null)
 
         return Vault(rev = 1, updatedAt = System.currentTimeMillis(), items = items.toMutableList())
     }
 
-    private fun entryToItem(entry: Entry, binaries: Map<ByteString, BinaryData>, inTrash: Boolean): VaultItem {
+    private fun entryToItem(
+        entry: Entry,
+        binaries: Map<ByteString, BinaryData>,
+        inTrash: Boolean,
+        trashMovedAt: Long?,
+    ): VaultItem {
         fun text(key: String): String = entry.fields[key]?.content.orEmpty()
 
         val id = text(FIELD_ID).ifBlank { entry.uuid.toString() }
@@ -260,7 +281,11 @@ object KdbxVault {
         } else if (notes.isNotBlank()) {
             fields["notes"] = notes
         }
-        val totpField = text(FIELD_TOTP).ifBlank { text("otp") }
+        val otp = text(FIELD_OTP)
+        val legacyOtp = text(FIELD_TOTP)
+        val hasPairedOtp = text(FIELD_PV_OTP_SOURCE) == FIELD_OTP
+        // 对于本应用写出两份字段的条目，外部删除 otp 应同时忽略旧版兼容值。
+        val totpField = if (hasPairedOtp) otp else otp.ifBlank { legacyOtp }
         if (totpField.isNotBlank()) fields["totpSecret"] = otpauthToSecret(totpField)
         val entries: List<FieldEntry> = try {
             val raw = dataExtra[DATA_ENTRIES]
@@ -309,12 +334,27 @@ object KdbxVault {
         item.type = type
         item.title = title.ifBlank { "未命名" }
         item.favorite = text(FIELD_FAVORITE) == "1"
-        item.deleted = text(FIELD_DELETED) == "1" || inTrash
+        val markedDeleted = text(FIELD_DELETED) == "1"
+        item.deleted = markedDeleted || inTrash
         item.tags = entry.tags
         item.createdAt = text(FIELD_CREATED_AT).toLongOrNull()
             ?: (entry.times?.creationTime?.toEpochMilli() ?: System.currentTimeMillis())
-        item.updatedAt = text(FIELD_UPDATED_AT).toLongOrNull()
-            ?: (entry.times?.lastModificationTime?.toEpochMilli() ?: System.currentTimeMillis())
+        val passVaultUpdatedAt = text(FIELD_UPDATED_AT).toLongOrNull()
+        val recycledAt = if (inTrash) {
+            listOfNotNull(entry.times?.locationChanged?.toEpochMilli(), trashMovedAt).maxOrNull()
+        } else null
+        val kdbxUpdatedAt = listOfNotNull(entry.times?.lastModificationTime?.toEpochMilli(), recycledAt).maxOrNull()
+        val externalOtpChange = hasPairedOtp && (otp.isBlank() || legacyOtp.isNotBlank() && otp != legacyOtp)
+        val externalTrashMove = inTrash && !markedDeleted && recycledAt != null
+        item.updatedAt = when {
+            passVaultUpdatedAt == null -> kdbxUpdatedAt ?: System.currentTimeMillis()
+            kdbxUpdatedAt != null && kdbxUpdatedAt > passVaultUpdatedAt -> kdbxUpdatedAt
+            // 用外部字段变化区分同一秒内先后发生的编辑和删除。
+            (externalOtpChange || externalTrashMove) && kdbxUpdatedAt != null &&
+                Math.floorDiv(kdbxUpdatedAt, 1000L) == Math.floorDiv(passVaultUpdatedAt, 1000L) &&
+                passVaultUpdatedAt < Long.MAX_VALUE -> passVaultUpdatedAt + 1
+            else -> passVaultUpdatedAt
+        }
         item.noteOrder = dataExtra[DATA_NOTE_ORDER]?.toLongOrNull()
         item.entries.addAll(entries.filter { it.key.isNotBlank() })
         item.fields.putAll(fields)

@@ -40,7 +40,7 @@ passvault/
 
 ## 加密方案
 
-- **Android 端 WebDAV 同步文件：标准 KDBX4（KeePass 兼容）**——`passvault.kdbx`，Argon2d + AES-256，KeePass / Monica / Strongbox / KeePassium 可直接打开（已用独立实现 kdbxweb 实测互解）。字段映射：Title/UserName/Password/URL/Notes/TOTP 标准字段 + PV_Id/PV_Type/PV_Favorite/PV_Data 保留字段；旧 `vault.bin` 首次同步自动迁移为 KDBX（旧文件保留作备份）
+- **Android 端 WebDAV 同步文件为标准 KDBX4（KeePass 兼容）**。文件名为 `passvault.kdbx`，加密使用 Argon2d + AES-256（已用独立实现 kdbxweb 实测互解）。条目使用 `Title`、`UserName`、`Password`、`URL`、`Notes` 等 KDBX 字段和 `PV_Id`、`PV_Type`、`PV_Favorite`、`PV_Data` 等保留字段。标准 TOTP 写入 KeePassXC 识别的受保护 `otp` 字段，同时保留旧版 PassVault 读取的 `TOTP` 字段。回收站由 KDBX 的分组 UUID 标识。旧 `vault.bin` 首次同步时迁移为 KDBX，原文件保留作备份。
 - 本机缓存和 `.pvault` 备份使用 `PBKDF2-HMAC-SHA256`（310000 次）和 `AES-256-GCM` 加密。[备份格式与同步约定](docs/vault-format.md)
 - **多格式导入导出（Android）**：KDBX / Bitwarden JSON / Bitwarden CSV（兼容 Chrome、Edge 导出）/ .pvault，导入自动识别格式
 

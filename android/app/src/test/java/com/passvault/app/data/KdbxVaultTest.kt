@@ -1,5 +1,22 @@
 package com.passvault.app.data
 
+import app.keemobile.kotpass.cryptography.EncryptedValue
+import app.keemobile.kotpass.database.Credentials
+import app.keemobile.kotpass.database.KeePassDatabase
+import app.keemobile.kotpass.database.decode
+import app.keemobile.kotpass.database.encode
+import app.keemobile.kotpass.database.modifiers.modifyContent
+import app.keemobile.kotpass.models.Entry
+import app.keemobile.kotpass.models.EntryFields
+import app.keemobile.kotpass.models.EntryValue
+import app.keemobile.kotpass.models.Group
+import app.keemobile.kotpass.models.Meta
+import app.keemobile.kotpass.models.TimeData
+import com.passvault.app.App
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.time.Instant
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -80,12 +97,172 @@ class KdbxVaultTest {
             updatedAt = 1700000300000
         }
         src.items += del
-        val bytes = KdbxVault.encode(src, "master-pw")
-        val back = KdbxVault.decode(bytes, "master-pw")
+        val bytes = KdbxVault.encode(src, fixturePassword)
+        val db = KeePassDatabase.decode(ByteArrayInputStream(bytes), fixtureCredentials)
+        val trash = db.content.group.groups.single { it.name == "回收站" }
+        assertEquals(trash.uuid, db.content.meta.recycleBinUuid)
+        assertTrue(db.content.meta.recycleBinEnabled)
+        assertEquals(del.id, trash.entries.single().uuid.toString())
+        assertEquals("1", trash.entries.single().fields["PV_Deleted"]?.content)
+
+        val back = KdbxVault.decode(bytes, fixturePassword)
         assertEquals(3, back.items.size)
         val backDel = back.items.first { it.id == "33333333-3333-3333-3333-333333333333" }
         assertTrue(backDel.deleted)
+        assertEquals(del.updatedAt, backDel.updatedAt)
         assertEquals("gone", backDel.fields["username"])
+    }
+
+    private val fixturePassword = "fixture-key"
+    private val fixtureCredentials = Credentials.from(EncryptedValue.fromString(fixturePassword))
+
+    private fun fixtureEntry(title: String, vararg fields: Pair<String, EntryValue>) = Entry(
+        uuid = UUID.randomUUID(),
+        fields = EntryFields(mapOf("Title" to EntryValue.Plain(title), *fields)),
+    )
+
+    private fun fixtureBytes(meta: Meta = Meta(), root: Group): ByteArray {
+        val db = KeePassDatabase.Ver4x.create(rootName = root.name, meta = meta, credentials = fixtureCredentials)
+            .modifyContent { copy(group = root) }
+        return ByteArrayOutputStream().also { db.encode(it) }.toByteArray()
+    }
+
+    @Test
+    fun `standard totp exports a protected otp and the legacy field`() {
+        val src = sampleVault()
+        val login = src.items.single { it.type == "password" }
+        login.title = "Example"
+        login.fields["totpSecret"] = "MFRGGZDF"
+        val bytes = KdbxVault.encode(src, fixturePassword)
+        val db = KeePassDatabase.decode(ByteArrayInputStream(bytes), fixtureCredentials)
+        val fields = db.content.group.groups.flatMap { it.entries }.single { it.uuid.toString() == login.id }.fields
+        val otp = fields["otp"]
+        val expected = "otpauth://totp/Example?secret=MFRGGZDF"
+        assertTrue(fields["TOTP"] is EntryValue.Encrypted)
+        assertEquals(expected, fields["TOTP"]?.content)
+        assertTrue(otp is EntryValue.Encrypted)
+        assertEquals(expected, otp?.content)
+    }
+
+    @Test
+    fun `external otp edits take precedence with legacy and Steam fallback`() {
+        val steam = "steam://mfrggzdf"
+        val legacy = EntryValue.Plain("otpauth://totp/Old?secret=MFRGGZDF")
+        val root = Group(
+            uuid = UUID.randomUUID(),
+            name = "External",
+            entries = listOf(
+                fixtureEntry(
+                    "Edited", "TOTP" to legacy,
+                    "otp" to EntryValue.Encrypted(EncryptedValue.fromString("otpauth://totp/New?secret=ONSWG4TF")),
+                ),
+                fixtureEntry("Legacy", "TOTP" to legacy, "otp" to EntryValue.Plain(" ")),
+                fixtureEntry("Steam", "TOTP" to EntryValue.Plain(steam)),
+            ),
+        )
+        val imported = KdbxVault.decode(fixtureBytes(root = root), fixturePassword)
+        val expected = mapOf("Edited" to "ONSWG4TF", "Legacy" to "MFRGGZDF", "Steam" to steam)
+        assertEquals(expected, imported.items.associate { it.title to it.fields["totpSecret"] })
+        val exported = KdbxVault.encode(imported, fixturePassword)
+        val db = KeePassDatabase.decode(ByteArrayInputStream(exported), fixtureCredentials)
+        val steamEntry = db.content.group.groups.flatMap { it.entries }.single { it.fields["Title"]?.content == "Steam" }
+        assertEquals(steam, steamEntry.fields["TOTP"]?.content)
+        assertEquals(expected, KdbxVault.decode(exported, fixturePassword).items.associate { it.title to it.fields["totpSecret"] })
+    }
+
+    @Test
+    fun `otp removal and same-second edits replace the local snapshot`() {
+        val local = sampleVault()
+        val original = local.items.first()
+        original.updatedAt += 450
+        val replacement = original.copy(id = UUID.randomUUID().toString(), title = "Replace OTP")
+        local.items.add(replacement)
+        val bytes = KdbxVault.encode(local, fixturePassword)
+        val db = KeePassDatabase.decode(ByteArrayInputStream(bytes), fixtureCredentials)
+        val root = db.content.group
+        val remoteDb = db.modifyContent {
+            copy(group = root.copy(groups = root.groups.map { group ->
+                group.copy(entries = group.entries.map { entry ->
+                    when (entry.uuid.toString()) {
+                        original.id -> entry.copy(fields = entry.fields - "otp")
+                        replacement.id -> entry.copy(fields = entry.fields +
+                            ("otp" to EntryValue.Plain("otpauth://totp/Replace?secret=GEZDGNBV")))
+                        else -> entry
+                    }
+                })
+            }))
+        }
+        val editedBytes = ByteArrayOutputStream().also { remoteDb.encode(it) }.toByteArray()
+        val remote = KdbxVault.decode(editedBytes, fixturePassword)
+        val merged = App.mergeVaults(local, remote).first
+        assertEquals(null, merged.items.single { it.id == original.id }.fields["totpSecret"])
+        assertEquals("GEZDGNBV", merged.items.single { it.id == replacement.id }.fields["totpSecret"])
+    }
+
+    @Test
+    fun `native edit and recycle bin move timestamps beat stale private timestamps`() {
+        val originalTime = 1_700_000_000_640L
+        val movedAt = Instant.ofEpochMilli(1_700_000_005_000L)
+        val staleTime = "PV_UpdatedAt" to EntryValue.Plain(originalTime.toString())
+        val originalTimes = TimeData.create(Instant.ofEpochMilli(originalTime))
+        val edited = fixtureEntry("Edited", staleTime).copy(times = originalTimes.copy(lastModificationTime = movedAt))
+        val recycled = fixtureEntry("Recycled with group", staleTime).copy(times = originalTimes)
+        val recycledSameSecond = fixtureEntry("Recycled immediately", staleTime).copy(times = originalTimes)
+        val movedGroup = Group(
+            uuid = UUID.randomUUID(),
+            name = "Moved group",
+            times = originalTimes.copy(locationChanged = movedAt),
+            entries = listOf(recycled),
+        )
+        val trash = Group(
+            uuid = UUID.randomUUID(),
+            name = "Renamed bin",
+            entries = listOf(recycledSameSecond),
+            groups = listOf(movedGroup),
+        )
+        val root = Group(uuid = UUID.randomUUID(), name = "External", entries = listOf(edited), groups = listOf(trash))
+        val local = Vault(items = mutableListOf(
+            VaultItem(id = edited.uuid.toString(), title = "Older title", updatedAt = originalTime),
+            VaultItem(id = recycled.uuid.toString(), title = "Recycled with group", updatedAt = originalTime),
+            VaultItem(id = recycledSameSecond.uuid.toString(), title = "Recycled immediately", updatedAt = originalTime),
+        ))
+        val meta = Meta(recycleBinEnabled = true, recycleBinUuid = trash.uuid)
+        val remote = KdbxVault.decode(fixtureBytes(meta, root), fixturePassword)
+        val merged = App.mergeVaults(local, remote).first.items.associateBy { it.id }
+        assertEquals("Edited", merged.getValue(edited.uuid.toString()).title)
+        assertEquals(movedAt.toEpochMilli(), merged.getValue(edited.uuid.toString()).updatedAt)
+        assertTrue(merged.getValue(recycled.uuid.toString()).deleted)
+        assertEquals(movedAt.toEpochMilli(), merged.getValue(recycled.uuid.toString()).updatedAt)
+        assertTrue(merged.getValue(recycledSameSecond.uuid.toString()).deleted)
+        assertEquals(originalTime + 1, merged.getValue(recycledSameSecond.uuid.toString()).updatedAt)
+    }
+
+    @Test
+    fun `only an enabled recycle bin UUID marks an entire group tree deleted`() {
+        val marked = "PV_Deleted" to EntryValue.Plain("1")
+        val ordinary = Group(
+            uuid = UUID.randomUUID(),
+            name = "回收站",
+            entries = listOf(fixtureEntry("Active"), fixtureEntry("Explicitly deleted", marked)),
+        )
+        val trash = Group(
+            uuid = UUID.randomUUID(),
+            name = "Renamed bin",
+            entries = listOf(fixtureEntry("Direct")),
+            groups = listOf(Group(uuid = UUID.randomUUID(), name = "Nested", entries = listOf(fixtureEntry("Nested")))),
+        )
+        val root = Group(uuid = UUID.randomUUID(), name = "External", groups = listOf(ordinary, trash))
+        val meta = Meta(recycleBinEnabled = true, recycleBinUuid = trash.uuid)
+        fun flags(metadata: Meta, group: Group = root) =
+            KdbxVault.decode(fixtureBytes(metadata, group), fixturePassword).items.associate { it.title to it.deleted }
+
+        val explicitOnly = mapOf("Active" to false, "Explicitly deleted" to true, "Direct" to false, "Nested" to false)
+        assertEquals(explicitOnly + mapOf("Direct" to true, "Nested" to true), flags(meta))
+        assertEquals(explicitOnly, flags(meta.copy(recycleBinEnabled = false)))
+        val unsetUuid = UUID(0, 0)
+        val rootWithZeroUuid = root.copy(uuid = unsetUuid)
+        assertEquals(explicitOnly, flags(meta.copy(recycleBinUuid = unsetUuid), rootWithZeroUuid))
+        assertEquals(explicitOnly, flags(meta.copy(recycleBinUuid = null)))
     }
 
     @Test
