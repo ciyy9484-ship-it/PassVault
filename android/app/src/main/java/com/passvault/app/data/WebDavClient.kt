@@ -1,5 +1,6 @@
 package com.passvault.app.data
 
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -17,6 +18,9 @@ data class DavConfig(
 
 /** WebDAV 错误：带 HTTP 状态码和给用户看的中文说明 */
 class DavException(val code: Int, override val message: String) : Exception(message)
+
+/** 远端 KDBX 内容 + 可用于 If-Match 的强 ETag（同源时才保留） */
+data class DavFile(val bytes: ByteArray, val etag: String?)
 
 /**
  * WebDAV 客户端（OkHttp）。
@@ -63,6 +67,7 @@ class WebDavClient(private val cfg: DavConfig) {
         403 -> "$action 失败：服务器拒绝访问（403）"
         404 -> "$action 失败：文件或目录不存在（404）"
         409 -> "$action 失败：目录不存在（409）"
+        412 -> "$action 失败：文件已被其他设备更新（412）"
         423 -> "$action 失败：文件被锁定（423）"
         507 -> "$action 失败：网盘空间不足（507）"
         in 500..599 -> "$action 失败：服务器错误（$code）"
@@ -127,9 +132,11 @@ class WebDavClient(private val cfg: DavConfig) {
         while (current.code in 300..399 && hops < 3) {
             val loc = current.header("Location")
             if (loc.isNullOrBlank()) break
+            val nextUrl = current.request.url.resolve(loc)
             current.close()
+            if (nextUrl == null) throw Exception("$action 失败：重定向地址无效")
             val next = Request.Builder()
-                .url(loc)
+                .url(nextUrl)
                 .header("User-Agent", "PassVault/Android")
                 .get()
                 .build()
@@ -149,8 +156,9 @@ class WebDavClient(private val cfg: DavConfig) {
         }
     }
 
-    /** KDBX 主格式：远端不存在返回 null */
-    fun getKdbx(): ByteArray? {
+    /** KDBX 主格式：远端不存在返回 null；同源强 ETag 一并带回用于 If-Match */
+    fun getKdbx(): DavFile? {
+        val target = kdbxUrl().toHttpUrl()
         val resp = follow(execute(req(kdbxUrl(), "GET", headers = listOf("Accept" to "application/octet-stream")), "下载"), "下载")
         resp.use {
             return when {
@@ -161,15 +169,39 @@ class WebDavClient(private val cfg: DavConfig) {
                     }
                     null
                 }
-                it.isSuccessful -> it.body?.bytes() ?: throw Exception("下载失败：响应为空")
+                it.isSuccessful -> {
+                    val bytes = it.body?.bytes() ?: throw Exception("下载失败：响应为空")
+                    // 302 跳到 CDN 后 ETag 属于别的源，不能拿去 If-Match
+                    val finalUrl = it.request.url
+                    val sameOrigin = finalUrl.scheme == target.scheme &&
+                        finalUrl.host == target.host && finalUrl.port == target.port
+                    val raw = it.header("ETag")
+                    val etag = raw?.takeIf { value ->
+                        sameOrigin && !value.startsWith("W/", ignoreCase = true) &&
+                            Regex("^\"[^\"]+\"$").matches(value)
+                    }
+                    DavFile(bytes, etag)
+                }
                 else -> throw DavException(it.code, friendly(it.code, "下载"))
             }
         }
     }
 
-    fun putKdbx(bytes: ByteArray) {
+    /**
+     * 上传 KDBX。
+     * - createOnly：新建时带 If-None-Match: *，防止覆盖别人刚建的文件
+     * - ifMatch：更新时带 If-Match，别的设备改过就返回 412，不覆盖
+     */
+    fun putKdbx(bytes: ByteArray, ifMatch: String? = null, createOnly: Boolean = false) {
         val body = bytes.toRequestBody("application/x-kdbx".toMediaType())
-        execute(req(kdbxUrl(), "PUT", body), "上传").use { resp ->
+        val headers = buildList {
+            if (createOnly) add("If-None-Match" to "*")
+            if (ifMatch != null) add("If-Match" to ifMatch)
+        }
+        execute(req(kdbxUrl(), "PUT", body, headers), "上传").use { resp ->
+            if (resp.code == 412) {
+                throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
+            }
             if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
         }
     }

@@ -216,8 +216,9 @@ object KdbxVault {
             for (entry in group.entries) {
                 try {
                     items += entryToItem(entry, allBinaries, trash)
-                } catch (_: Exception) {
-                    // 单条损坏不阻塞整体
+                } catch (e: Exception) {
+                    // 单条损坏不阻塞整体，但留下日志便于排查
+                    AppLog.log("kdbx", "跳过无法解析的条目 ${entry.uuid}: ${e.message}")
                 }
             }
             for (child in group.groups) walk(child, trash)

@@ -27,6 +27,15 @@ object NoteImages {
         memory.evictAll()
     }
 
+    /** 删除单张图片（条目被删除时） */
+    fun remove(imageId: String) {
+        memory.remove(imageId)
+        try {
+            fileFor(App.appContext, imageId).delete()
+        } catch (_: Exception) {
+        }
+    }
+
     fun dir(ctx: android.content.Context): File {
         val d = File(ctx.filesDir, DIR)
         if (!d.exists()) d.mkdirs()

@@ -60,17 +60,19 @@ object Interop {
 
     /** 导出 Bitwarden JSON（明文，encrypted=false 结构） */
     fun exportBitwardenJson(vault: Vault): String {
-        val folders = vault.items.mapNotNull { it.tags.firstOrNull() }.distinct().map { BwFolder(it, it) }
+        val folderNames = vault.items.mapNotNull { it.tags.firstOrNull() }.distinct()
+        val folders = folderNames.map { BwFolder(it, it) }
         val items = vault.items.filter { !it.deleted }.map { item ->
             val f = item.fields
+            val folderId = item.tags.firstOrNull()
             when (item.type) {
                 "note" -> BwItem(
                     id = item.id, type = 2, name = item.title, notes = f["content"],
-                    favorite = item.favorite, secureNote = JsonObject(emptyMap()),
+                    favorite = item.favorite, folderId = folderId, secureNote = JsonObject(emptyMap()),
                 )
                 else -> BwItem(
                     id = item.id, type = 1, name = item.title,
-                    notes = f["notes"], favorite = item.favorite,
+                    notes = f["notes"], favorite = item.favorite, folderId = folderId,
                     login = BwLogin(
                         username = f["username"], password = f["password"],
                         totp = f["totpSecret"]?.let { KdbxVault.totpToOtpauth(it, item.title) },
@@ -89,6 +91,12 @@ object Interop {
     fun importBitwardenJson(text: String): List<VaultItem> {
         val root = json.parseToJsonElement(text).jsonObject
         val itemsEl = root["items"]?.jsonArray ?: return emptyList()
+        val folderNames = root["folders"]?.jsonArray?.mapNotNull { f ->
+            val obj = f.jsonObject
+            val id = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            val name = obj["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            id to name
+        }?.toMap().orEmpty()
         val out = mutableListOf<VaultItem>()
         for (el in itemsEl) {
             val obj = el.jsonObject
@@ -102,6 +110,7 @@ object Interop {
             val item = VaultItem(id = id)
             item.title = name
             item.favorite = favorite
+            obj["folderId"]?.jsonPrimitive?.content?.let { folderNames[it] }?.let { item.tags = listOf(it) }
             if (type == "2") {
                 item.type = "note"
                 item.fields["content"] = notes
@@ -143,10 +152,10 @@ object Interop {
             val f = item.fields
             val row = when (item.type) {
                 "note" -> listOf(
-                    "", fav(item.favorite), "note", item.title, f["content"].orEmpty(), "", "0", "", "", "", "",
+                    item.tags.firstOrNull().orEmpty(), fav(item.favorite), "note", item.title, f["content"].orEmpty(), "", "0", "", "", "", "",
                 )
                 else -> listOf(
-                    "", fav(item.favorite), "login", item.title, f["notes"].orEmpty(), "", "0",
+                    item.tags.firstOrNull().orEmpty(), fav(item.favorite), "login", item.title, f["notes"].orEmpty(), "", "0",
                     f["url"].orEmpty(), f["username"].orEmpty(), f["password"].orEmpty(),
                     f["totpSecret"]?.let { KdbxVault.totpToOtpauth(it, item.title) }.orEmpty(),
                 )
@@ -173,6 +182,7 @@ object Interop {
             val item = VaultItem(id = UUID.randomUUID().toString())
             item.title = name
             item.favorite = col(row, "favorite") == "true" || col(row, "favorite") == "1"
+            col(row, "folder").takeIf { it.isNotBlank() }?.let { item.tags = listOf(it) }
             if (type == "note") {
                 item.type = "note"
                 item.fields["content"] = col(row, "notes")

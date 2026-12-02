@@ -202,7 +202,7 @@ object App {
                     val kdbx = withContext(Dispatchers.IO) { dav.getKdbx() }
                     if (kdbx != null) {
                         val v = try {
-                            withContext(Dispatchers.IO) { KdbxVault.decode(kdbx, pw) }
+                            withContext(Dispatchers.IO) { KdbxVault.decode(kdbx.bytes, pw) }
                         } catch (e: KdbxVault.KdbxBadPassword) {
                             throw Exception("远端保险库由「同步库密码」加密，请用「从 WebDAV 恢复」")
                         }
@@ -249,7 +249,7 @@ object App {
             try {
                 val dav = davClient() ?: throw Exception("请先在设置里填写 WebDAV")
                 syncStatus = "正在从 WebDAV 恢复…"
-                val bytes = withContext(Dispatchers.IO) { dav.getKdbx() }
+                val bytes = withContext(Dispatchers.IO) { dav.getKdbx() }?.bytes
                     ?: throw Exception("WebDAV 上没有保险库文件")
                 val remote = withContext(Dispatchers.IO) { KdbxVault.decode(bytes, remotePw) }
                 masterPassword = localPw
@@ -338,6 +338,16 @@ object App {
     fun deleteItem(id: String) {
         val v = vault ?: return
         val it = v.items.find { it.id == id } ?: return
+        // 删除即清理笔记图片/附件，避免文件长期留在本机
+        if (it.type == "note") {
+            com.passvault.app.data.NoteAtts.parse(it.fields["atts"]).forEach { att ->
+                com.passvault.app.data.NoteFiles.remove(appContext, att.id)
+            }
+            KdbxVault.extractImageIds(it.fields["content"].orEmpty()).forEach { imageId ->
+                com.passvault.app.data.NoteImages.remove(imageId)
+            }
+            it.fields.remove("atts")
+        }
         it.deleted = true
         it.touch()
         v.rev += 1
@@ -373,6 +383,27 @@ object App {
                 VaultStore.writeCache(appContext, VaultCrypto.encrypt(pw, snapshot))
             }
         }
+
+    /** 清理不再被任何未删除笔记引用的图片/附件（同步合并后调用） */
+    private suspend fun gcNoteFiles(v: Vault) = withContext(Dispatchers.IO) {
+        val dir = File(appContext.filesDir, "notes")
+        if (!dir.isDirectory) return@withContext
+        val images = HashSet<String>()
+        val atts = HashSet<String>()
+        v.items.filter { !it.deleted && it.type == "note" }.forEach { item ->
+            images += KdbxVault.extractImageIds(item.fields["content"].orEmpty())
+            com.passvault.app.data.NoteAtts.parse(item.fields["atts"]).forEach { atts += it.id }
+        }
+        dir.listFiles()?.forEach { file ->
+            val name = file.name
+            val keep = when {
+                name.startsWith("att-") -> name.removePrefix("att-") in atts
+                name.endsWith(".png") -> name.removeSuffix(".png") in images
+                else -> true
+            }
+            if (!keep) runCatching { file.delete() }
+        }
+    }
 
     /** 重新加密并写本地缓存，然后按需调度同步 */
     fun persist() {
@@ -474,7 +505,8 @@ object App {
             try {
                 val dav = davClient() ?: throw Exception("未配置 WebDAV")
                 // 主格式：passvault.kdbx（KeePass 兼容）；旧 vault.bin 自动迁移为 KDBX（旧文件保留作备份）
-                val remoteBytes = withContext(Dispatchers.IO) { dav.getKdbx() }
+                val remoteFile = withContext(Dispatchers.IO) { dav.getKdbx() }
+                val remoteBytes = remoteFile?.bytes
                 AppLog.log("sync", if (remoteBytes == null) "远端无 KDBX，准备新建" else "远端 KDBX ${remoteBytes.size} 字节")
                 var remote: Vault? = null
                 if (remoteBytes != null) {
@@ -521,8 +553,15 @@ object App {
                 val needPut = remote == null || comparableItems(merged) != comparableItems(remote)
                 AppLog.log("sync", "合并完成：local=" + local.items.size + " remote=" + (remote?.items?.size ?: 0) + " merged=" + merged.items.size + " needPut=" + needPut)
                 writeCache(pw, mergedJson, generation)
+                gcNoteFiles(merged)
                 if (needPut) {
-                    withContext(Dispatchers.IO) { dav.putKdbx(KdbxVault.encode(merged, dbPw!!)) }
+                    withContext(Dispatchers.IO) {
+                        dav.putKdbx(
+                            KdbxVault.encode(merged, dbPw!!),
+                            ifMatch = remoteFile?.etag,
+                            createOnly = remoteFile == null,
+                        )
+                    }
                     AppLog.log("sync", "已上传 KDBX")
                 }
                 lastSyncAt = System.currentTimeMillis()
@@ -666,6 +705,7 @@ object App {
                 val local = vault ?: Vault()
                 val merged = mergeVaults(local, remote).first
                 vault = merged
+                gcNoteFiles(merged)
                 persist()
                 onDone(null)
             } catch (e: Exception) {
@@ -716,9 +756,9 @@ object App {
             try {
                 val dav = davClient() ?: throw Exception("未配置 WebDAV")
                 syncStatus = "正在从 WebDAV 导入…"
-                val remoteBytes = withContext(Dispatchers.IO) { dav.getKdbx() }
+                val remoteFile = withContext(Dispatchers.IO) { dav.getKdbx() }
                     ?: throw Exception("WebDAV 上没有保险库文件")
-                val remote = withContext(Dispatchers.IO) { KdbxVault.decode(remoteBytes, remotePw) }
+                val remote = withContext(Dispatchers.IO) { KdbxVault.decode(remoteFile.bytes, remotePw) }
                 // 本机还没有同步库密码就沿用远端这份，保证另一台设备不用改密码也能继续同步
                 var dbPw = Prefs.syncPass(appContext)
                 if (dbPw.isNullOrBlank()) {
@@ -731,7 +771,9 @@ object App {
                 vault = merged
                 val json = vaultJson.encodeToString(Vault.serializer(), merged)
                 writeCache(localPw, json, generation)
-                withContext(Dispatchers.IO) { dav.putKdbx(KdbxVault.encode(merged, dbPw!!)) }
+                withContext(Dispatchers.IO) {
+                    dav.putKdbx(KdbxVault.encode(merged, dbPw!!), ifMatch = remoteFile.etag)
+                }
                 dataVersion++
                 lastSyncAt = System.currentTimeMillis()
                 syncStatus = "已导入并合并 · ${fmtTime(lastSyncAt)}"
@@ -754,8 +796,9 @@ object App {
         scope.launch {
             try {
                 val dav = davClient() ?: throw Exception("未配置 WebDAV")
-                val remoteBytes = withContext(Dispatchers.IO) { dav.getKdbx() }
-                if (remoteBytes != null) {
+                val remoteFile = withContext(Dispatchers.IO) { dav.getKdbx() }
+                if (remoteFile != null) {
+                    val remoteBytes = remoteFile.bytes
                     // 依次尝试：新密码（新设备首次填写）→ 已保存的同步库密码 → 本机主密码（老版本）
                     val oldPw = Prefs.syncPass(appContext)
                     val candidates = listOf(newPw, oldPw, localPw).filterNotNull().distinct()
@@ -785,7 +828,9 @@ object App {
                     val generation = ++stateGeneration
                     vault = merged
                     val json = vaultJson.encodeToString(Vault.serializer(), merged)
-                    withContext(Dispatchers.IO) { dav.putKdbx(KdbxVault.encode(merged, newPw)) }
+                    withContext(Dispatchers.IO) {
+                        dav.putKdbx(KdbxVault.encode(merged, newPw), ifMatch = remoteFile.etag)
+                    }
                     writeCache(localPw, json, generation)
                     Prefs.setSyncPass(appContext, newPw)
                     dataVersion++
@@ -1016,7 +1061,20 @@ object App {
         var unchanged = 0
         for (item in result.mapped) {
             val cur = existing[item.fields["bwId"]]
-            if (cur == null) {
+            // 本地已有同标题+账号+密码、但还没 bwId 的条目：视为同一条，直接认领，避免重复
+            val twin = if (cur == null && item.type == "password") v.items.firstOrNull { local ->
+                !local.deleted && local.type == "password" && local.fields["bwId"].isNullOrBlank() &&
+                    local.title.equals(item.title, ignoreCase = true) &&
+                    (local.fields["username"] ?: "") == (item.fields["username"] ?: "") &&
+                    (local.fields["password"] ?: "") == (item.fields["password"] ?: "")
+            } else null
+            if (cur == null && twin != null) {
+                item.fields["bwId"]?.let { id ->
+                    twin.fields["bwId"] = id
+                    twin.touch()
+                    updated++
+                }
+            } else if (cur == null) {
                 v.items.add(0, item)
                 created++
             } else if (bwContentDiffers(cur, item)) {
