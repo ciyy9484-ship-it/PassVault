@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -124,6 +125,14 @@ fun EditScreen() {
     var showGen by remember { mutableStateOf(false) }
     var genTarget by remember { mutableStateOf<String?>(null) }
     var showTypeDialog by remember { mutableStateOf(false) }
+
+    // 扫码返回：并入草稿，用户点保存才写入条目
+    LaunchedEffect(Unit) {
+        App.pendingTotpSecret?.let { secret ->
+            fields["totpSecret"] = secret
+            App.pendingTotpSecret = null
+        }
+    }
 
     fun goBack() {
         // 详情是底部弹层：回到主页时若 detailId 还在会自动重新弹出
@@ -310,7 +319,7 @@ fun EditScreen() {
 
             TextField(
                 value = title,
-                onValueChange = { title = it },
+                onValueChange = { App.markActivity(); title = it },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 10.dp),
@@ -347,7 +356,7 @@ fun EditScreen() {
                 if (mode == 0) {
                     TextField(
                         value = content,
-                        onValueChange = { content = it },
+                        onValueChange = { App.markActivity(); content = it },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 240.dp)
@@ -414,7 +423,7 @@ fun EditScreen() {
                     Text(def.label, fontSize = 13.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, modifier = Modifier.padding(top = 10.dp))
                     TextField(
                         value = fields[def.key] ?: "",
-                        onValueChange = { fields[def.key] = it },
+                        onValueChange = { App.markActivity(); fields[def.key] = it },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp),
@@ -459,7 +468,7 @@ fun EditScreen() {
                         Column(Modifier.weight(1f)) {
                             TextField(
                                 value = entries[i].key,
-                                onValueChange = { entries[i] = entries[i].copy(key = it) },
+                                onValueChange = { App.markActivity(); entries[i] = entries[i].copy(key = it) },
                                 modifier = Modifier.fillMaxWidth(),
                                 label = "键",
                                 useLabelAsPlaceholder = true,
@@ -467,7 +476,7 @@ fun EditScreen() {
                             )
                             TextField(
                                 value = entries[i].value,
-                                onValueChange = { entries[i] = entries[i].copy(value = it) },
+                                onValueChange = { App.markActivity(); entries[i] = entries[i].copy(value = it) },
                                 modifier = Modifier.fillMaxWidth(),
                                 label = "值",
                                 useLabelAsPlaceholder = true,
@@ -495,7 +504,7 @@ fun EditScreen() {
             Text("标签（逗号分隔）", fontSize = 13.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, modifier = Modifier.padding(top = 12.dp))
             TextField(
                 value = tags,
-                onValueChange = { tags = it },
+                onValueChange = { App.markActivity(); tags = it },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp, bottom = 10.dp),

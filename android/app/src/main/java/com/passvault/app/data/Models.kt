@@ -75,10 +75,8 @@ internal fun moveNote(
     ordered.add(destination, source)
 
     fun rank(item: VaultItem, value: Long) {
-        if (item.noteOrder != value) {
-            item.noteOrder = value
-            item.touch()
-        }
+        // 只记录排序值，不刷新 updatedAt；否则首次拖动会把所有笔记变成“最近更新”
+        if (item.noteOrder != value) item.noteOrder = value
     }
 
     val step = 1_000_000L
@@ -98,6 +96,8 @@ internal fun moveNote(
     }
     if (newRank != null) rank(source, newRank)
     else ordered.forEachIndexed { index, item -> rank(item, index * step) }
+    // 只有真正被拖动的条目需要更新时间，用于同步传播
+    source.touch()
     return true
 }
 

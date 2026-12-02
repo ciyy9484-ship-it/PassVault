@@ -316,10 +316,10 @@ fun LockScreen() {
                                     else -> {
                                         restoring = true
                                         restoreMsg = ""
-                                        if (!davSet) {
-                                            Prefs.setDav(ctx, restoreUrl, restoreUser, restoreDavPass, restoreDir)
-                                        }
-                                        App.restoreFromRemote(restoreRemotePw, restoreLocalPw) { err ->
+                                        val config = if (davSet) null else com.passvault.app.data.DavConfig(
+                                            restoreUrl.trim(), restoreUser.trim(), restoreDavPass, restoreDir.trim().ifBlank { "passvault" },
+                                        )
+                                        App.restoreFromRemote(restoreRemotePw, restoreLocalPw, config) { err ->
                                             restoring = false
                                             if (err == null) {
                                                 showRestore = false

@@ -34,4 +34,21 @@ class AppSyncTest {
         ))
         assertNotEquals(App.comparableItems(local), App.comparableItems(changed))
     }
+
+    @Test
+    fun `comparable items ignore list order`() {
+        val a = VaultItem(id = "a", title = "A")
+        val b = VaultItem(id = "b", title = "B")
+        assertEquals(App.comparableItems(Vault(items = mutableListOf(a, b))), App.comparableItems(Vault(items = mutableListOf(b, a))))
+    }
+
+    @Test
+    fun `equal timestamps converge regardless of merge direction`() {
+        val local = Vault(items = mutableListOf(VaultItem(id = "x", title = "A", updatedAt = 100)))
+        val remote = Vault(items = mutableListOf(VaultItem(id = "x", title = "B", updatedAt = 100)))
+        val one = App.mergeVaults(local, remote).first.items.single().title
+        val two = App.mergeVaults(remote, local).first.items.single().title
+        assertEquals(one, two)
+    }
+
 }

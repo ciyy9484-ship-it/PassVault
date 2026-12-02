@@ -83,7 +83,7 @@ class WebDavClient(private val cfg: DavConfig) {
     }
 
     /** 执行请求；网络异常或 5xx 重试一次，并记录耗时与状态码 */
-    private fun execute(request: Request, action: String): Response {
+    private fun execute(request: Request, action: String, retry: Boolean = true): Response {
         var lastError: Exception? = null
         repeat(2) { attempt ->
             val start = System.currentTimeMillis()
@@ -91,7 +91,7 @@ class WebDavClient(private val cfg: DavConfig) {
                 val resp = client.newCall(request).execute()
                 val cost = System.currentTimeMillis() - start
                 AppLog.log("dav", "$action ${request.method} ${shortUrl(request.url.toString())} -> ${resp.code} (${cost}ms)")
-                if (resp.code in 500..599 && attempt == 0) {
+                if (resp.code in 500..599 && attempt == 0 && retry) {
                     resp.close()
                     lastError = DavException(resp.code, friendly(resp.code, action))
                     return@repeat
@@ -120,7 +120,7 @@ class WebDavClient(private val cfg: DavConfig) {
 
     fun put(bytes: ByteArray) {
         val body = bytes.toRequestBody("application/octet-stream".toMediaType())
-        execute(req(legacyUrl(), "PUT", body), "上传旧格式").use { resp ->
+        execute(req(legacyUrl(), "PUT", body), "上传旧格式", retry = false).use { resp ->
             if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
         }
     }
@@ -132,14 +132,22 @@ class WebDavClient(private val cfg: DavConfig) {
         while (current.code in 300..399 && hops < 3) {
             val loc = current.header("Location")
             if (loc.isNullOrBlank()) break
-            val nextUrl = current.request.url.resolve(loc)
+            val from = current.request.url
+            val nextUrl = from.resolve(loc)
             current.close()
             if (nextUrl == null) throw Exception("$action 失败：重定向地址无效")
-            val next = Request.Builder()
-                .url(nextUrl)
-                .header("User-Agent", "PassVault/Android")
-                .get()
-                .build()
+            val sameOrigin = nextUrl.scheme == from.scheme && nextUrl.host == from.host && nextUrl.port == from.port
+            val next = if (sameOrigin) {
+                // 同源跳转（补斜杠、目录重写）需要保留 Authorization/Accept
+                current.request.newBuilder().url(nextUrl).build()
+            } else {
+                // 跨源（如 302 到 CDN）必须剥离认证头
+                Request.Builder()
+                    .url(nextUrl)
+                    .header("User-Agent", "PassVault/Android")
+                    .get()
+                    .build()
+            }
             current = execute(next, "$action（跳转）")
             hops++
         }
@@ -151,8 +159,10 @@ class WebDavClient(private val cfg: DavConfig) {
         return try {
             execute(req(kdbxUrl(), "PROPFIND", headers = listOf("Depth" to "0")), "探测").use { it.code == 207 || it.isSuccessful }
         } catch (e: Exception) {
-            AppLog.log("dav", "探测文件是否存在失败", e)
-            true // 探测失败时保守认为存在，避免误覆盖
+            // 探测失败不当成“存在”：按不存在处理，后续 PUT 用 If-None-Match 兜底；
+            // 文件真的存在时服务器会返回 412，也不会覆盖。
+            AppLog.log("dav", "探测文件是否存在失败，按不存在处理", e)
+            false
         }
     }
 
@@ -198,7 +208,7 @@ class WebDavClient(private val cfg: DavConfig) {
             if (createOnly) add("If-None-Match" to "*")
             if (ifMatch != null) add("If-Match" to ifMatch)
         }
-        execute(req(kdbxUrl(), "PUT", body, headers), "上传").use { resp ->
+        execute(req(kdbxUrl(), "PUT", body, headers), "上传", retry = false).use { resp ->
             if (resp.code == 412) {
                 throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
             }

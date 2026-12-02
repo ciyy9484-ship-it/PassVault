@@ -104,7 +104,7 @@ object BwImport {
         val name = enc2(item.title.ifBlank { "未命名" })
         val username = enc2(item.fields["username"])
         val password = enc2(item.fields["password"])
-        val totp = enc2(item.fields["totpSecret"])
+        val totp = enc2(item.fields["totpSecret"]?.let { com.passvault.app.data.KdbxVault.totpToOtpauth(it, item.title) })
         val uri = enc2(item.fields["url"])
         val loginObj = buildString {
             append("{")

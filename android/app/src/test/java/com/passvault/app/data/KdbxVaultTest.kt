@@ -141,4 +141,19 @@ class KdbxVaultTest {
         val note = items.first { it.title == "服务器笔记" }
         assertEquals("note", note.type)
     }
+
+    @Test
+    fun `custom entries survive kdbx round trip`() {
+        val src = sampleVault()
+        val custom = VaultItem(id = "44444444-4444-4444-8444-444444444444", type = "custom", title = "自定义")
+        custom.entries.add(FieldEntry("卡号", "1234", secret = true))
+        custom.entries.add(FieldEntry("备注", "hello", secret = false))
+        src.items.add(custom)
+        val back = KdbxVault.decode(KdbxVault.encode(src, "master-pw"), "master-pw")
+        val got = back.items.first { it.id == custom.id }
+        assertEquals(2, got.entries.size)
+        assertEquals("1234", got.entries.first { it.key == "卡号" }.value)
+        assertTrue(got.entries.first { it.key == "卡号" }.secret)
+    }
+
 }

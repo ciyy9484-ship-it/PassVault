@@ -94,7 +94,8 @@ fun QrScanScreen() {
         val secret = KdbxVault.otpauthToSecret(raw.trim())
         val valid = secret.isNotBlank() && secret.length >= 8
         if (valid) {
-            App.editingItem?.fields?.set("totpSecret", secret.replace(" ", ""))
+            // 只交给编辑页草稿，未点保存前不写真实条目
+            App.pendingTotpSecret = secret.replace(" ", "")
             App.toast("已获取 2FA 密钥")
         } else {
             App.toast("不是有效的 2FA 二维码")

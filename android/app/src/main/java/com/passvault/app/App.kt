@@ -63,6 +63,8 @@ object App {
     var detailId by mutableStateOf<String?>(null)
     var editingItem by mutableStateOf<VaultItem?>(null)
     var editingIsNew by mutableStateOf(false)
+    /** 扫码得到的 2FA 密钥：回到编辑页后并入草稿，未保存前不写真实条目 */
+    var pendingTotpSecret: String? = null
     var syncStatus by mutableStateOf("本地模式")
     var syncing by mutableStateOf(false)
     var lastSyncAt by mutableStateOf(0L)
@@ -74,6 +76,7 @@ object App {
     private var syncJob: Job? = null
     private var syncPending = false
     private val cacheWriteMutex = Mutex()
+    private var initialized = false
 
     /** 最近一次用户交互（用于无操作自动锁定） */
     private var lastActivityAt = System.currentTimeMillis()
@@ -83,6 +86,9 @@ object App {
     private var stateGeneration = 0L
 
     fun init(ctx: Context) {
+        // Activity 重建/多入口（Main、Passkey、Provider）都会调用，必须幂等
+        if (initialized) return
+        initialized = true
         appContext = ctx.applicationContext
         // 全应用唯一的 TOTP 秒级心跳（列表 chip 共享，避免每秒 N 个协程）
         com.passvault.app.ui.TotpTicker.start(scope)
@@ -180,8 +186,9 @@ object App {
     private fun davClient(): WebDavClient? {
         val url = Prefs.davUrl(appContext)
         if (url.isBlank()) return null
-        val pass = Prefs.davPass(appContext)
-            ?: throw Exception("WebDAV 密码无法解密（Keystore 密钥失效），请到设置里重新保存")
+        val pass = if (Prefs.hasDavPass(appContext)) {
+            Prefs.davPass(appContext) ?: throw Exception("WebDAV 密码无法解密（Keystore 密钥失效），请到设置里重新保存")
+        } else "" // 未设置密码：允许匿名/内网 WebDAV
         return WebDavClient(DavConfig(url, Prefs.davUser(appContext), pass, Prefs.davDir(appContext)))
     }
 
@@ -243,11 +250,17 @@ object App {
      * 新设备从 WebDAV 恢复：用远端「同步库密码」解开 KDBX，
      * 再用新的本机主密码加密本机缓存，之后两端即可继续同步。
      */
-    fun restoreFromRemote(remotePw: String, localPw: String, onDone: (String?) -> Unit) {
+    fun restoreFromRemote(
+        remotePw: String,
+        localPw: String,
+        davConfig: DavConfig? = null,
+        onDone: (String?) -> Unit,
+    ) {
         if (localPw.length < 6) { onDone("本机主密码至少 6 位"); return }
         scope.launch {
             try {
-                val dav = davClient() ?: throw Exception("请先在设置里填写 WebDAV")
+                val dav = davConfig?.let { WebDavClient(it) }
+                    ?: davClient() ?: throw Exception("请先在设置里填写 WebDAV")
                 syncStatus = "正在从 WebDAV 恢复…"
                 val bytes = withContext(Dispatchers.IO) { dav.getKdbx() }?.bytes
                     ?: throw Exception("WebDAV 上没有保险库文件")
@@ -255,6 +268,8 @@ object App {
                 masterPassword = localPw
                 vault = remote
                 stateGeneration++
+                // 恢复成功后才保存 WebDAV 配置，失败不会把错误地址留在本机
+                davConfig?.let { Prefs.setDav(appContext, it.url, it.user, it.pass, it.dir) }
                 Prefs.setSyncPass(appContext, remotePw)
                 writeUnlockCache(localPw, remote)
                 unlocked = true
@@ -365,14 +380,15 @@ object App {
         persist()
     }
 
-    internal fun reorderNote(sourceId: String, targetId: String, afterTarget: Boolean, sort: NoteSort) {
-        val v = vault ?: return
+    internal fun reorderNote(sourceId: String, targetId: String, afterTarget: Boolean, sort: NoteSort): Boolean {
+        val v = vault ?: return false
         val notes = v.items.filter { !it.deleted && it.type in NOTES_TYPES }
-        if (!moveNote(notes, sourceId, targetId, afterTarget, sort)) return
+        if (!moveNote(notes, sourceId, targetId, afterTarget, sort)) return false
         v.rev += 1
         v.updatedAt = System.currentTimeMillis()
         dataVersion++
         persist()
+        return true
     }
 
     private suspend fun writeCache(pw: String, snapshot: String, generation: Long = stateGeneration) =
@@ -589,10 +605,23 @@ object App {
      * 比较用投影：KDBX 解码会丢掉空字段、给笔记补 isMarkdown=1，
      * 直接比较模型会把「仅这些派生差异」误判成有改动，导致每次同步都重传。
      */
-    internal fun comparableItems(v: Vault): List<VaultItem> = v.items.map { item ->
-        val fields = item.fields.filterValues { it.isNotBlank() }.toMutableMap()
-        if (item.type == "note") fields["isMarkdown"] = "1"
-        item.copy(fields = fields)
+    internal fun comparableItems(v: Vault): List<VaultItem> = v.items
+        .sortedBy { it.id } // 远端按 KDBX 分组顺序，本地按 updatedAt，必须先归一化顺序
+        .map { item ->
+            val fields = item.fields.filterValues { it.isNotBlank() }.toMutableMap()
+            if (item.type == "note") fields["isMarkdown"] = "1"
+            item.copy(fields = fields)
+        }
+
+    /** 稳定指纹：字段/标签/自定义字段排序后拼接，用于同时间戳的确定性胜负 */
+    private fun itemFingerprint(item: VaultItem): String = buildString {
+        append(item.type).append('|').append(item.title).append('|').append(item.favorite)
+        append('|').append(item.deleted).append('|').append(item.noteOrder).append('|').append(item.createdAt)
+        append('|').append(item.tags.sorted().joinToString(","))
+        item.fields.toSortedMap().forEach { (k, v) -> append('|').append(k).append('=').append(v) }
+        item.entries.sortedWith(compareBy({ it.key }, { it.value })).forEach {
+            append("|e:").append(it.key).append('=').append(it.value).append(it.secret)
+        }
     }
 
     /** 合并：按 id 取 updatedAt 较大者；返回 (合并结果, 本地是否有领先改动) */
@@ -608,6 +637,13 @@ object App {
                 (r.updatedAt) < (cur.updatedAt) -> localAhead = true
                 // 时间戳相同且远端是墓碑：删除优先，避免旧版本复活
                 r.deleted && !cur.deleted -> map[r.id] = r
+                // 时间戳相同但内容不同：按规范化指纹取较大者，保证两端收敛
+                r.updatedAt == cur.updatedAt -> {
+                    val remoteFp = itemFingerprint(r)
+                    val localFp = itemFingerprint(cur)
+                    if (remoteFp > localFp) map[r.id] = r
+                    else if (remoteFp < localFp) localAhead = true
+                }
             }
         }
         local.items.forEach { l ->
@@ -759,12 +795,8 @@ object App {
                 val remoteFile = withContext(Dispatchers.IO) { dav.getKdbx() }
                     ?: throw Exception("WebDAV 上没有保险库文件")
                 val remote = withContext(Dispatchers.IO) { KdbxVault.decode(remoteFile.bytes, remotePw) }
-                // 本机还没有同步库密码就沿用远端这份，保证另一台设备不用改密码也能继续同步
-                var dbPw = Prefs.syncPass(appContext)
-                if (dbPw.isNullOrBlank()) {
-                    dbPw = remotePw
-                    Prefs.setSyncPass(appContext, remotePw)
-                }
+                // 真正打开远端的是 remotePw：上传必须用它，并同步更新本机保存的同步库密码
+                val dbPw = remotePw
                 val local = vault ?: Vault()
                 val merged = mergeVaults(local, remote).first
                 val generation = ++stateGeneration
@@ -772,8 +804,9 @@ object App {
                 val json = vaultJson.encodeToString(Vault.serializer(), merged)
                 writeCache(localPw, json, generation)
                 withContext(Dispatchers.IO) {
-                    dav.putKdbx(KdbxVault.encode(merged, dbPw!!), ifMatch = remoteFile.etag)
+                    dav.putKdbx(KdbxVault.encode(merged, dbPw), ifMatch = remoteFile.etag)
                 }
+                Prefs.setSyncPass(appContext, dbPw)
                 dataVersion++
                 lastSyncAt = System.currentTimeMillis()
                 syncStatus = "已导入并合并 · ${fmtTime(lastSyncAt)}"
@@ -818,19 +851,19 @@ object App {
                     val (opener, remote) = decoded
                     val local = vault ?: Vault()
                     val merged = mergeVaults(local, remote).first
-                    if (opener == newPw && merged.items == remote.items) {
+                    if (opener == newPw && comparableItems(merged) == comparableItems(remote)) {
                         // 远端已经是这个密码且无需合并：直接保存，不重传
                         Prefs.setSyncPass(appContext, newPw)
                         onDone(null)
                         return@launch
                     }
-                    // 先合并再重传，避免覆盖另一台设备刚写入的改动
-                    val generation = ++stateGeneration
-                    vault = merged
+                    // 先合并再重传；PUT 成功后才切换本机状态，失败不会出现内存/缓存不一致
                     val json = vaultJson.encodeToString(Vault.serializer(), merged)
                     withContext(Dispatchers.IO) {
                         dav.putKdbx(KdbxVault.encode(merged, newPw), ifMatch = remoteFile.etag)
                     }
+                    val generation = ++stateGeneration
+                    vault = merged
                     writeCache(localPw, json, generation)
                     Prefs.setSyncPass(appContext, newPw)
                     dataVersion++
@@ -846,6 +879,8 @@ object App {
     }
 
     fun wipeLocal() {
+        // 让在途 writeCache 的代次立即失效，避免清空后旧快照被写回
+        stateGeneration++
         VaultStore.clearCache(appContext)
         Prefs.wipe(appContext)
         KeystoreBox.wipe()

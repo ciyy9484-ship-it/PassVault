@@ -184,7 +184,9 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
             add(DetailRow(label, v, kind))
         }
         if (item.type == "custom") {
-            item.entries.filter { it.key.isNotBlank() }.forEach { add(DetailRow(it.key, it.value, RowKind.TEXT)) }
+            item.entries.filter { it.key.isNotBlank() }.forEach {
+                add(DetailRow(it.key, it.value, if (it.secret) RowKind.SECRET else RowKind.TEXT))
+            }
         } else {
             add("账号", "username")
             add("密码", "password", RowKind.SECRET)

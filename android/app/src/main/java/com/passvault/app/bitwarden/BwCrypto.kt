@@ -121,7 +121,7 @@ object BwCrypto {
 
     /** 拉伸 32B 主密钥为 64B（enc 32B + mac 32B） */
     fun stretchKey(masterKey: ByteArray): Pair<ByteArray, ByteArray> {
-        require(masterKey.size == 32) { "主密钥必须为 32 字节" }
+        require(masterKey.size >= 32) { "主密钥长度不足" } // kdf=1（SHA-512）会得到 64 字节
         val enc = hkdfExpand(masterKey, "enc".toByteArray(Charsets.UTF_8), 32)
         val mac = hkdfExpand(masterKey, "mac".toByteArray(Charsets.UTF_8), 32)
         return enc to mac

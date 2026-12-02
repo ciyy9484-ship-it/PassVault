@@ -76,9 +76,8 @@ object FaviconCache {
         val raw = rawIn.trim()
         if (raw.isBlank()) return null
         // 已经是纯域名（如 example.com 或 www.example.com）
-        if (!raw.contains("://") && !raw.contains(" ") &&
-            raw.contains(".") && !raw.startsWith(".") && raw.none { it.isWhitespace() }
-        ) {
+        // 只有“纯域名”才直接使用；example.com/login、host:port 交给 URI 解析
+        if (raw.matches(Regex("^[A-Za-z0-9.-]+$")) && raw.contains(".") && !raw.startsWith(".")) {
             return normalizeDomain(raw)
         }
         return try {

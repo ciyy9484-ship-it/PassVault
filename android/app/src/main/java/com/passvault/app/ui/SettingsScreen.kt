@@ -110,9 +110,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
         if (uri != null) {
             App.scope.launch(Dispatchers.IO) {
                 try {
-                    ctx.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(App.cacheBytes() ?: byteArrayOf())
-                    }
+                    val bytes = App.cacheBytes() ?: throw Exception("本地缓存不可用，请先解锁并等待保存完成")
+                    ctx.contentResolver.openOutputStream(uri)?.use { out -> out.write(bytes) }
                     App.toast("已导出")
                 } catch (e: Exception) {
                     App.toast("导出失败：" + e.message)
@@ -358,7 +357,9 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                             App.scope.launch {
                                                 val msg = withContext(Dispatchers.IO) {
                                                     try {
-                                                        val pass = Prefs.davPass(ctx) ?: "密码无法解密，请重新输入"
+                                                        val pass = if (Prefs.hasDavPass(ctx)) {
+                                                            Prefs.davPass(ctx) ?: throw Exception("密码无法解密，请重新输入")
+                                                        } else ""
                                                         com.passvault.app.data.WebDavClient(
                                                             com.passvault.app.data.DavConfig(
                                                                 Prefs.davUrl(ctx), Prefs.davUser(ctx), pass, Prefs.davDir(ctx)
@@ -660,6 +661,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     modifier = Modifier.padding(top = 6.dp),
                                 )
                             }
+                        }
                         SmallTitle(text = "修改主密码")
                         Card(modifier = Modifier.fillMaxWidth()) {
                             SuperArrow(
@@ -676,19 +678,18 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                             Column(Modifier.padding(14.dp)) {
                                 Text("本项目站在这些开源项目的肩膀上：", fontSize = 12.sp, color = MiuixTheme.colorScheme.onBackgroundVariant)
                                 Text(
-                                    "miuix — Miuix 风格 Compose UI 框架\n" + 
-                                    "kotpass — KDBX4 格式读写\n" + 
-                                    "ZXing + CameraX — 2FA 扫码\n" + 
-                                    "Bitwarden 协议 — 云端同步与端到端加密参考\n" + 
-                                    "Monica— 界面交互与 Steam 令牌实现参考\n" + 
-                                    "Keyguard — Bitwarden 客户端行为参考\n" + 
+                                    "miuix — Miuix 风格 Compose UI 框架\n" +
+                                    "kotpass — KDBX4 格式读写\n" +
+                                    "ZXing + CameraX — 2FA 扫码\n" +
+                                    "Bitwarden 协议 — 云端同步与端到端加密参考\n" +
+                                    "Monica— 界面交互与 Steam 令牌实现参考\n" +
+                                    "Keyguard — Bitwarden 客户端行为参考\n" +
                                     "kdbxweb + hash-wasm — KDBX 格式兼容性验证\n",
                                     fontSize = 12.sp,
                                     color = MiuixTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(top = 8.dp),
                                 )
                             }
-                        }
                         }
                     }
                 }

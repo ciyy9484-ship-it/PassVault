@@ -130,6 +130,16 @@ object Interop {
                 }
                 if (notes.isNotBlank()) item.fields["notes"] = notes
             }
+            obj["fields"]?.jsonArray?.forEach { f ->
+                val o = f.jsonObject
+                val key = o["key"]?.jsonPrimitive?.content.orEmpty()
+                val value = o["value"]?.jsonPrimitive?.content.orEmpty()
+                if (key.isNotBlank()) {
+                    item.entries.add(
+                        FieldEntry(key, value, o["type"]?.jsonPrimitive?.content == "1")
+                    )
+                }
+            }
             item.createdAt = System.currentTimeMillis()
             item.touch()
             out += item
@@ -170,9 +180,12 @@ object Interop {
         val rows = parseCsv(text)
         if (rows.isEmpty()) return emptyList()
         val header = rows.first().map { it.trim().lowercase() }
-        fun col(row: List<String>, name: String): String {
-            val i = header.indexOf(name)
-            return if (i >= 0 && i < row.size) row[i] else ""
+        fun col(row: List<String>, vararg names: String): String {
+            for (name in names) {
+                val i = header.indexOf(name)
+                if (i >= 0 && i < row.size) return row[i]
+            }
+            return ""
         }
         val out = mutableListOf<VaultItem>()
         for (row in rows.drop(1)) {
@@ -189,12 +202,12 @@ object Interop {
                 item.fields["isMarkdown"] = "1"
             } else {
                 item.type = "password"
-                item.fields["url"] = col(row, "login_uri")
-                item.fields["username"] = col(row, "login_username")
-                item.fields["password"] = col(row, "login_password")
+                item.fields["url"] = col(row, "login_uri", "url")
+                item.fields["username"] = col(row, "login_username", "username")
+                item.fields["password"] = col(row, "login_password", "password")
                 val totp = col(row, "login_totp")
                 if (totp.isNotBlank()) item.fields["totpSecret"] = KdbxVault.otpauthToSecret(totp)
-                val notes = col(row, "notes")
+                val notes = col(row, "notes", "note")
                 if (notes.isNotBlank()) item.fields["notes"] = notes
             }
             item.createdAt = System.currentTimeMillis()
@@ -218,7 +231,9 @@ object Interop {
     fun looksLikeCsv(bytes: ByteArray): Boolean = try {
         val s = String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8).trimStart()
         val head = s.lineSequence().firstOrNull()?.lowercase().orEmpty()
-        head.startsWith("folder,favorite") || (head.contains("name") && head.contains("login_username"))
+        head.startsWith("folder,favorite") ||
+            head.contains("login_username") ||
+            (head.contains("name") && head.contains("url") && head.contains("username"))
     } catch (_: Exception) {
         false
     }

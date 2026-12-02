@@ -47,6 +47,9 @@ object Prefs {
         setDavPass(ctx, pass)
     }
 
+    /** 是否保存过 WebDAV 密码（用于区分「未设置」和「解密失败」） */
+    fun hasDavPass(ctx: Context): Boolean = sp(ctx).contains(K_DAV_PASS)
+
     fun davPass(ctx: Context): String? {
         val b64 = sp(ctx).getString(K_DAV_PASS, null) ?: return null
         return try {

@@ -47,6 +47,7 @@ object KdbxVault {
     const val FIELD_UPDATED_AT = "PV_UpdatedAt"
     const val FIELD_DATA = "PV_Data"
     private const val DATA_NOTE_ORDER = "_pvNoteOrder"
+    private const val DATA_ENTRIES = "_pvEntries"
     const val FIELD_DELETED = "PV_Deleted"
     const val TRASH_GROUP = "回收站"
     const val FIELD_TOTP = "TOTP"
@@ -90,9 +91,11 @@ object KdbxVault {
             val f = item.fields
             val notes = if (item.type == "note") f["content"].orEmpty() else f["notes"].orEmpty()
             val standard = setOf("username", "password", "url", "notes", "content", "totpSecret")
-            val extra = f.filterKeys { it !in standard && it != DATA_NOTE_ORDER }
+            val extra = f.filterKeys { it !in standard && it != DATA_NOTE_ORDER && it != DATA_ENTRIES }
                 .filterValues { it.isNotBlank() }.toMutableMap()
             item.noteOrder?.let { extra[DATA_NOTE_ORDER] = it.toString() }
+            // 自定义字段（Card/Identity/手加键值对）必须随 KDBX 走，否则跨设备会丢
+            if (item.entries.isNotEmpty()) extra[DATA_ENTRIES] = json.encodeToString(item.entries)
             val totpSecret = f["totpSecret"].orEmpty()
 
             val imageRefs = mutableListOf<BinaryReference>()
@@ -212,7 +215,7 @@ object KdbxVault {
         val items = mutableListOf<VaultItem>()
 
         fun walk(group: Group, inTrash: Boolean) {
-            val trash = inTrash || group.name == TRASH_GROUP
+            val trash = inTrash || (group.name == TRASH_GROUP && group.entries.any { it.fields[FIELD_DELETED]?.content == "1" })
             for (entry in group.entries) {
                 try {
                     items += entryToItem(entry, allBinaries, trash)
@@ -257,10 +260,16 @@ object KdbxVault {
         } else if (notes.isNotBlank()) {
             fields["notes"] = notes
         }
-        val totpField = text(FIELD_TOTP)
+        val totpField = text(FIELD_TOTP).ifBlank { text("otp") }
         if (totpField.isNotBlank()) fields["totpSecret"] = otpauthToSecret(totpField)
+        val entries: List<FieldEntry> = try {
+            val raw = dataExtra[DATA_ENTRIES]
+            if (!raw.isNullOrBlank()) json.decodeFromString<List<FieldEntry>>(raw) else emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
         for ((k, v) in dataExtra) {
-            if (k != DATA_NOTE_ORDER) fields[k] = v
+            if (k != DATA_NOTE_ORDER && k != DATA_ENTRIES) fields[k] = v
         }
         for (k in fields.keys.toList()) {
             if (fields[k].isNullOrBlank()) fields.remove(k)
@@ -307,6 +316,7 @@ object KdbxVault {
         item.updatedAt = text(FIELD_UPDATED_AT).toLongOrNull()
             ?: (entry.times?.lastModificationTime?.toEpochMilli() ?: System.currentTimeMillis())
         item.noteOrder = dataExtra[DATA_NOTE_ORDER]?.toLongOrNull()
+        item.entries.addAll(entries.filter { it.key.isNotBlank() })
         item.fields.putAll(fields)
         return item
     }

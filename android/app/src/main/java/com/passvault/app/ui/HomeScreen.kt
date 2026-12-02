@@ -199,7 +199,11 @@ private fun PasswordsTab(
     var category by remember { mutableStateOf(CAT_ALL) }
     // 读取 dataVersion：原地修改（删除/收藏/保存）后立即重算
     val dataVersion = App.dataVersion
-    val allItems = App.vault?.items?.filter { !it.deleted && it.type == "password" } ?: emptyList()
+    val vaultRef = App.vault
+    val allItems = vaultRef?.items?.filter { !it.deleted && it.type == "password" } ?: emptyList()
+    val twoFactorItems = vaultRef?.items?.filter {
+        !it.deleted && !it.fields["totpSecret"].isNullOrBlank()
+    } ?: emptyList()
     val tagList = allItems
         .flatMap { it.tags }.filter { it.isNotBlank() }.distinct()
         .sortedWith(compareBy(java.text.Collator.getInstance(java.util.Locale.CHINA)) { it })
@@ -210,9 +214,9 @@ private fun PasswordsTab(
         tagList.forEach { add("tag:$it" to it) }
     }
 
-    val filtered = remember(allItems, category, search, dataVersion) {
+    val filtered = remember(allItems, twoFactorItems, vaultRef, category, search, dataVersion) {
         val base = when (category) {
-            CAT_2FA -> allItems.filter { !it.fields["totpSecret"].isNullOrBlank() }
+            CAT_2FA -> twoFactorItems
             CAT_FAV -> allItems.filter { it.favorite }
             else -> if (category.startsWith("tag:")) allItems.filter { category.removePrefix("tag:") in it.tags } else allItems
         }
@@ -743,7 +747,10 @@ private fun NoteGrid(
                     drag = drag?.copy(released = true)
                     onEnd()
                 },
-                onDragCancel = onCancel,
+                onDragCancel = {
+                    drag = null
+                    onCancel()
+                },
                 onDrag = onDrag,
             )
         }
@@ -771,8 +778,9 @@ private fun NoteGrid(
                             val active = drag
                             drag = null
                             if (active?.sourceId == item.id && active.released && active.targetId != null) {
-                                App.reorderNote(item.id, active.targetId, active.afterTarget, sort)
-                                onManualSort()
+                                if (App.reorderNote(item.id, active.targetId, active.afterTarget, sort)) {
+                                    onManualSort()
+                                }
                             }
                         },
                     ).graphicsLayer {
