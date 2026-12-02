@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,7 +41,6 @@ import com.passvault.app.App
 import com.passvault.app.Screen
 import com.passvault.app.data.FieldEntry
 import com.passvault.app.data.VaultItem
-import com.passvault.app.ui.PwGen
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -209,6 +209,7 @@ fun EditScreen() {
 
     BackHandler(enabled = true) { goBack() }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -423,13 +424,8 @@ fun EditScreen() {
                         trailingIcon = when {
                             isPw -> {
                                 {
-                                    Row {
-                                        IconButton(onClick = { fields[def.key] = fields[def.key].orEmpty().ifBlank { PwGen.gen(16, PwGen.Opt()) } }) {
-                                            Text("🎲", fontSize = 15.sp)
-                                        }
-                                        IconButton(onClick = { showGen = true; genTarget = def.key }) {
-                                            Text("⚙", fontSize = 15.sp)
-                                        }
+                                    IconButton(onClick = { showGen = true; genTarget = def.key }) {
+                                        Text("🎲", fontSize = 15.sp)
                                     }
                                 }
                             }
@@ -547,75 +543,13 @@ fun EditScreen() {
         }
     }
 
-    if (showGen && genTarget != null) {
-        PasswordGeneratorDialog(
-            show = showGen,
-            onDismiss = { showGen = false },
-            onUse = { pw ->
-                fields[genTarget!!] = pw
-                showGen = false
-            },
-        )
-    }
-}
-
-@Composable
-fun PasswordGeneratorDialog(show: Boolean, onDismiss: () -> Unit, onUse: (String) -> Unit) {
-    var len by remember { mutableIntStateOf(16) }
-    var upper by remember { mutableStateOf(true) }
-    var lower by remember { mutableStateOf(true) }
-    var digits by remember { mutableStateOf(true) }
-    var symbols by remember { mutableStateOf(false) }
-    var exclude by remember { mutableStateOf(true) }
-    var current by remember { mutableStateOf(PwGen.gen(16, PwGen.Opt())) }
-
-    fun regen() {
-        current = PwGen.gen(len, PwGen.Opt(upper, lower, digits, symbols, exclude))
-    }
-
-    SuperDialog(show = show, title = "密码生成器", onDismissRequest = onDismiss) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                current,
-                fontSize = 16.sp,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                color = MiuixTheme.colorScheme.primary,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { regen() }, modifier = Modifier.weight(1f)) { Text("⟳ 重新生成") }
-                Button(
-                    onClick = { onUse(current) },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text("使用") }
-            }
-            Text("长度：$len", fontSize = 13.sp, color = MiuixTheme.colorScheme.onBackgroundVariant)
-            Slider(
-                value = len.toFloat(),
-                onValueChange = { v ->
-                    len = v.roundToInt().coerceIn(6, 64)
-                    current = PwGen.gen(len, PwGen.Opt(upper, lower, digits, symbols, exclude))
-                },
-                valueRange = 6f..64f,
-                steps = 57,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Option("大写 A-Z", upper) { upper = it; regen() }
-                Option("小写 a-z", lower) { lower = it; regen() }
-                Option("数字 0-9", digits) { digits = it; regen() }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Option("符号 !@#$", symbols) { symbols = it; regen() }
-                Option("去掉易混淆 0O1lI", exclude) { exclude = it; regen() }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Option(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(state = ToggleableState(checked), onClick = { onChange(!checked) })
-        Text(label, fontSize = 12.5.sp, color = MiuixTheme.colorScheme.onSurface)
+    PasswordGeneratorSheet(
+        show = showGen && genTarget != null,
+        onDismiss = { showGen = false },
+        onUse = { pw ->
+            genTarget?.let { fields[it] = pw }
+            showGen = false
+        },
+    )
     }
 }

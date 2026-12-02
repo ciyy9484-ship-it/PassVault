@@ -56,7 +56,6 @@ import com.passvault.app.data.NOTES_TYPES
 import com.passvault.app.data.NoteSort
 import com.passvault.app.data.Prefs
 import com.passvault.app.data.VaultItem
-import com.passvault.app.ui.PwGen
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.DragGestureDetector
 import sh.calvin.reorderable.ReorderableItem
@@ -91,6 +90,7 @@ val CAT_LABEL = mapOf("all" to "全部", "panel" to "面板", "vps" to "VPS", "d
 @Composable
 fun MainScreen() {
     val tab = App.tab
+    var showGenerator by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
@@ -117,7 +117,7 @@ fun MainScreen() {
             },
         ) { padding ->
             when (tab) {
-                0 -> PasswordsTab(padding)
+                0 -> PasswordsTab(padding, onOpenGenerator = { showGenerator = true })
                 1 -> NotesTab(padding)
                 else -> SettingsContent(padding)
             }
@@ -126,6 +126,10 @@ fun MainScreen() {
         App.detailId?.let { id ->
             DetailSheet(itemId = id, onDismiss = { App.detailId = null })
         }
+        PasswordGeneratorSheet(
+            show = showGenerator,
+            onDismiss = { showGenerator = false },
+        )
     }
 }
 
@@ -187,10 +191,12 @@ private fun SyncLine() {
 }
 
 @Composable
-private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValues) {
+private fun PasswordsTab(
+    padding: androidx.compose.foundation.layout.PaddingValues,
+    onOpenGenerator: () -> Unit,
+) {
     var search by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(CAT_ALL) }
-    var showGen by remember { mutableStateOf(false) }
     // 读取 dataVersion：原地修改（删除/收藏/保存）后立即重算
     val dataVersion = App.dataVersion
     val allItems = App.vault?.items?.filter { !it.deleted && it.type == "password" } ?: emptyList()
@@ -282,13 +288,13 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
         // 右侧内容区
         Column(Modifier.weight(1f).fillMaxHeight()) {
             SyncLine()
-            // 生成器入口（可折叠面板，原生成器 tab 集成至此）
+            // 生成器入口：打开底部弹层
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable { showGen = !showGen }
+                    .clickable { onOpenGenerator() }
                     .padding(horizontal = 4.dp, vertical = 8.dp),
             ) {
                 Text("🎲", fontSize = 15.sp)
@@ -296,18 +302,16 @@ private fun PasswordsTab(padding: androidx.compose.foundation.layout.PaddingValu
                     "密码生成器",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (showGen) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(start = 8.dp),
+                    color = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 8.dp),
                 )
                 Text(
-                    if (showGen) "▾" else "▸",
-                    fontSize = 13.sp,
+                    "›",
+                    fontSize = 16.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(start = 6.dp),
                 )
-            }
-            if (showGen) {
-                GeneratorPanel()
             }
             TextField(
                 value = search,
@@ -845,78 +849,5 @@ private fun NoteCard(item: VaultItem, modifier: Modifier) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun GeneratorPanel() {
-    var len by remember { mutableIntStateOf(16) }
-    var upper by remember { mutableStateOf(true) }
-    var lower by remember { mutableStateOf(true) }
-    var digits by remember { mutableStateOf(true) }
-    var symbols by remember { mutableStateOf(false) }
-    var exclude by remember { mutableStateOf(true) }
-    var current by remember { mutableStateOf(PwGen.gen(16, PwGen.Opt())) }
-    val clipboard = LocalClipboardManager.current
-
-    fun regen() {
-        current = PwGen.gen(len, PwGen.Opt(upper, lower, digits, symbols, exclude))
-    }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(end = 22.dp, bottom = 6.dp)
-    ) {
-        Column(Modifier.padding(14.dp)) {
-            Text(
-                current,
-                fontSize = 17.sp,
-                fontFamily = FontFamily.Monospace,
-                color = MiuixTheme.colorScheme.primary,
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(top = 10.dp)
-            ) {
-                Button(onClick = { regen() }, modifier = Modifier.weight(1f)) { Text("⟳ 重新生成") }
-                Button(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(current))
-                        App.toast("已复制")
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text("📋 复制") }
-            }
-        }
-    }
-    Text("长度：$len", fontSize = 12.5.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, modifier = Modifier.padding(top = 8.dp))
-    Slider(
-        value = len.toFloat(),
-        onValueChange = { v ->
-            len = v.roundToInt().coerceIn(6, 64)
-            regen()
-        },
-        valueRange = 6f..64f,
-        steps = 57,
-        modifier = Modifier.padding(end = 22.dp),
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 4.dp)) {
-        GenOpt("大写 A-Z", upper) { upper = it; regen() }
-        GenOpt("小写 a-z", lower) { lower = it; regen() }
-        GenOpt("数字 0-9", digits) { digits = it; regen() }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 4.dp)) {
-        GenOpt("符号 !@#$", symbols) { symbols = it; regen() }
-        GenOpt("去掉易混淆", exclude) { exclude = it; regen() }
-    }
-}
-
-@Composable
-private fun GenOpt(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(state = androidx.compose.ui.state.ToggleableState(checked), onClick = { onChange(!checked) })
-        Text(label, fontSize = 12.5.sp, color = MiuixTheme.colorScheme.onSurface)
     }
 }
