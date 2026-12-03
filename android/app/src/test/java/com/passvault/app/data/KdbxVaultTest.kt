@@ -105,7 +105,7 @@ class KdbxVaultTest {
         assertEquals(trash.uuid, db.content.meta.recycleBinUuid)
         assertTrue(db.content.meta.recycleBinEnabled)
         assertEquals(del.id, trash.entries.single().uuid.toString())
-        assertEquals("1", trash.entries.single().fields["PV_Deleted"]?.content)
+        assertEquals("1", trash.entries.single().customData["PV_Deleted"]?.value)
 
         val back = KdbxVault.decode(bytes, fixturePassword)
         assertEquals(3, back.items.size)
@@ -117,6 +117,60 @@ class KdbxVaultTest {
 
     private val fixturePassword = "fixture-key"
     private val fixtureCredentials = Credentials.from(EncryptedValue.fromString(fixturePassword))
+
+    @Test
+    fun `passvault metadata lives in custom data and keeps string fields clean`() {
+        val src = sampleVault()
+        val bytes = KdbxVault.encode(src, fixturePassword)
+        val db = KeePassDatabase.decode(ByteArrayInputStream(bytes), fixtureCredentials)
+        val entries = db.content.group.groups.flatMap { it.entries }
+        val login = entries.single { it.uuid.toString() == "11111111-1111-1111-1111-111111111111" }
+        // 其他 KeePass 客户端的自定义字段列表不应出现任何 PV_* 键
+        assertTrue(login.fields.keys.none { it.startsWith("PV_") })
+        assertEquals("password", login.customData.getValue("PV_Type").value)
+        assertEquals("1", login.customData.getValue("PV_Favorite").value)
+        // 无自定义内容的密码条目不写 PV_Data；带自定义键值对的笔记条目必须有
+        val note = entries.single { it.uuid.toString() == "22222222-2222-2222-2222-222222222222" }
+        assertTrue(note.customData.getValue("PV_Data").value.contains("参考链接"))
+
+        val back = KdbxVault.decode(bytes, fixturePassword)
+        val backLogin = back.items.single { it.id == "11111111-1111-1111-1111-111111111111" }
+        assertEquals("password", backLogin.type)
+        assertEquals(true, backLogin.favorite)
+        assertEquals(1700000000000, backLogin.createdAt)
+        assertEquals(1700000100000, backLogin.updatedAt)
+        assertEquals("JBSWY3DPEHPK3PXP", backLogin.fields["totpSecret"])
+    }
+
+    @Test
+    fun `legacy string field metadata still imports`() {
+        val root = Group(
+            uuid = UUID.randomUUID(),
+            name = "Legacy",
+            entries = listOf(
+                fixtureEntry(
+                    "旧版条目",
+                    "PV_Id" to EntryValue.Plain("44444444-4444-4444-4444-444444444444"),
+                    "PV_Type" to EntryValue.Plain("password"),
+                    "PV_Favorite" to EntryValue.Plain("1"),
+                    "PV_CreatedAt" to EntryValue.Plain("1700000000000"),
+                    "PV_UpdatedAt" to EntryValue.Plain("1700000100000"),
+                    "PV_Data" to EntryValue.Plain("""{"api":"key"}"""),
+                ),
+            ),
+        )
+        val imported = KdbxVault.decode(fixtureBytes(root = root), fixturePassword)
+        val item = imported.items.single { it.id == "44444444-4444-4444-4444-444444444444" }
+        assertEquals("password", item.type)
+        assertEquals(true, item.favorite)
+        assertEquals("key", item.fields["api"])
+        // 重新编码后元数据迁移到 customData
+        val bytes = KdbxVault.encode(imported, fixturePassword)
+        val db = KeePassDatabase.decode(ByteArrayInputStream(bytes), fixtureCredentials)
+        val entry = db.content.group.groups.flatMap { it.entries }.single()
+        assertTrue(entry.fields.keys.none { it.startsWith("PV_") })
+        assertEquals("password", entry.customData.getValue("PV_Type").value)
+    }
 
     private fun fixtureEntry(title: String, vararg fields: Pair<String, EntryValue>) = Entry(
         uuid = UUID.randomUUID(),

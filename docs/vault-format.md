@@ -2,7 +2,7 @@
 
 ## WebDAV 与本机备份
 
-- WebDAV 的默认同步路径为 `/passvault/passvault.kdbx`，目录可在设置中修改。文件使用标准 KDBX4，由同步库密码加密。PassVault 保留字段通过 `PV_Data` 等字段写入 KDBX。
+- WebDAV 的默认同步路径为 `/passvault/passvault.kdbx`，目录可在设置中修改。文件使用标准 KDBX4，由同步库密码加密。PassVault 元数据（`PV_Id`/`PV_Type`/`PV_Data` 等）通过 KDBX 4.1 的条目 CustomData 写入，不占用自定义字段；读取时兼容旧版写在字符串字段的数据。
 - 本机缓存和 `.pvault` 导出文件使用下文的 PVLT 格式，由本机主密码加密。远端尚未建立 KDBX 时，Android 仍可读取旧版 `vault.bin` 以迁移数据。
 
 ## PVLT 二进制结构

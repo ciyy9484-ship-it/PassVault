@@ -12,6 +12,7 @@ import app.keemobile.kotpass.database.modifiers.modifyContent
 import app.keemobile.kotpass.cryptography.EncryptedValue
 import app.keemobile.kotpass.models.BinaryData
 import app.keemobile.kotpass.models.BinaryReference
+import app.keemobile.kotpass.models.CustomDataValue
 import app.keemobile.kotpass.models.Entry
 import app.keemobile.kotpass.models.EntryFields
 import app.keemobile.kotpass.models.EntryValue
@@ -35,7 +36,8 @@ import okio.ByteString.Companion.toByteString
  * 字段约定（对齐 Monica/Keyguard 的兼容思路）：
  * - 标准字段：Title / UserName / Password(加密) / URL / Notes / otp(加密的 otpauth:// URI)
  * - 兼容旧版 PassVault 的 TOTP 字段，Steam 保留 steam:// 表示
- * - 保留字段：PV_Id / PV_Type / PV_Favorite / PV_CreatedAt / PV_UpdatedAt / PV_Data(其余字段 JSON)
+ * - 保留字段：PV_* 元数据写入 entry customData（KDBX 4.1），不占自定义字段；
+ *   读取兼容旧版写在字符串字段的 PV_*
  * - 笔记图片：正文 ![](monica-image://<id>) 引用，图片本体作为 KDBX 附件（img-<id>）随文件同步
  * - 分组：根组 PassVault 下按类型分 密码 / 笔记 / 其他
  */
@@ -93,6 +95,11 @@ object KdbxVault {
         fun buildEntryFor(item: VaultItem): Entry {
             val f = item.fields
             val notes = if (item.type == "note") f["content"].orEmpty() else f["notes"].orEmpty()
+            // PassVault 元数据：写进 entry customData（KDBX 4.1），其他客户端的自定义字段列表看不到
+            val entryMeta = linkedMapOf<String, CustomDataValue>()
+            fun putMeta(key: String, value: String) {
+                entryMeta[key] = CustomDataValue(value, Instant.ofEpochMilli(item.updatedAt))
+            }
             val standard = setOf("username", "password", "url", "notes", "content", "totpSecret")
             val extra = f.filterKeys { it !in standard && it != DATA_NOTE_ORDER && it != DATA_ENTRIES }
                 .filterValues { it.isNotBlank() }.toMutableMap()
@@ -131,18 +138,18 @@ object KdbxVault {
                 fields[FIELD_TOTP] = protectedOtp
                 if (!isSteam) {
                     fields[FIELD_OTP] = protectedOtp
-                    fields[FIELD_PV_OTP_SOURCE] = EntryValue.Plain(FIELD_OTP)
+                    putMeta(FIELD_PV_OTP_SOURCE, FIELD_OTP)
                 }
             }
-            fields[FIELD_ID] = EntryValue.Plain(item.id)
-            fields[FIELD_TYPE] = EntryValue.Plain(item.type)
-            fields[FIELD_FAVORITE] = EntryValue.Plain(if (item.favorite) "1" else "0")
-            if (item.deleted) fields[FIELD_DELETED] = EntryValue.Plain("1")
-            fields[FIELD_CREATED_AT] = EntryValue.Plain(item.createdAt.toString())
-            fields[FIELD_UPDATED_AT] = EntryValue.Plain(item.updatedAt.toString())
-            if (extra.isNotEmpty()) {
-                fields[FIELD_DATA] = EntryValue.Plain(json.encodeToString(extra))
-            }
+            // PassVault 元数据全部放 entry customData（KDBX 4.1），不占自定义字段——
+            // 其他 KeePass 客户端的「自定义字段」界面不会出现这些 PV_* 键。
+            putMeta(FIELD_ID, item.id)
+            putMeta(FIELD_TYPE, item.type)
+            putMeta(FIELD_FAVORITE, if (item.favorite) "1" else "0")
+            if (item.deleted) putMeta(FIELD_DELETED, "1")
+            putMeta(FIELD_CREATED_AT, item.createdAt.toString())
+            putMeta(FIELD_UPDATED_AT, item.updatedAt.toString())
+            if (extra.isNotEmpty()) putMeta(FIELD_DATA, json.encodeToString(extra))
 
             return Entry(
                 uuid = entryUuid(item),
@@ -157,6 +164,7 @@ object KdbxVault {
                 fields = EntryFields(fields),
                 tags = item.tags,
                 binaries = imageRefs,
+                customData = entryMeta,
             )
         }
 
@@ -256,17 +264,22 @@ object KdbxVault {
     ): VaultItem {
         fun text(key: String): String = entry.fields[key]?.content.orEmpty()
 
-        val id = text(FIELD_ID).ifBlank { entry.uuid.toString() }
+        // PassVault 元数据：新版写在 entry customData；旧版 PassVault 写的是字符串字段，保留兜底。
+        fun pv(key: String): String =
+            entry.customData[key]?.value ?: entry.fields[key]?.content.orEmpty()
+
+        val id = pv(FIELD_ID).ifBlank { entry.uuid.toString() }
         val title = text(basicKey(BasicField.Title))
         val notes = text(basicKey(BasicField.Notes))
-        val type = text(FIELD_TYPE).ifBlank {
+        val type = pv(FIELD_TYPE).ifBlank {
             when {
                 notes.isNotBlank() && text(basicKey(BasicField.Password)).isBlank() -> "note"
                 else -> "password"
             }
         }
         val dataExtra: Map<String, String> = try {
-            if (text(FIELD_DATA).isNotBlank()) json.decodeFromString<Map<String, String>>(text(FIELD_DATA)) else emptyMap()
+            val raw = pv(FIELD_DATA)
+            if (raw.isNotBlank()) json.decodeFromString<Map<String, String>>(raw) else emptyMap()
         } catch (_: Exception) {
             emptyMap()
         }
@@ -283,7 +296,7 @@ object KdbxVault {
         }
         val otp = text(FIELD_OTP)
         val legacyOtp = text(FIELD_TOTP)
-        val hasPairedOtp = text(FIELD_PV_OTP_SOURCE) == FIELD_OTP
+        val hasPairedOtp = pv(FIELD_PV_OTP_SOURCE) == FIELD_OTP
         // 对于本应用写出两份字段的条目，外部删除 otp 应同时忽略旧版兼容值。
         val totpField = if (hasPairedOtp) otp else otp.ifBlank { legacyOtp }
         if (totpField.isNotBlank()) fields["totpSecret"] = otpauthToSecret(totpField)
@@ -333,13 +346,13 @@ object KdbxVault {
         val item = VaultItem(id = id)
         item.type = type
         item.title = title.ifBlank { "未命名" }
-        item.favorite = text(FIELD_FAVORITE) == "1"
-        val markedDeleted = text(FIELD_DELETED) == "1"
+        item.favorite = pv(FIELD_FAVORITE) == "1"
+        val markedDeleted = pv(FIELD_DELETED) == "1"
         item.deleted = markedDeleted || inTrash
         item.tags = entry.tags
-        item.createdAt = text(FIELD_CREATED_AT).toLongOrNull()
+        item.createdAt = pv(FIELD_CREATED_AT).toLongOrNull()
             ?: (entry.times?.creationTime?.toEpochMilli() ?: System.currentTimeMillis())
-        val passVaultUpdatedAt = text(FIELD_UPDATED_AT).toLongOrNull()
+        val passVaultUpdatedAt = pv(FIELD_UPDATED_AT).toLongOrNull()
         val recycledAt = if (inTrash) {
             listOfNotNull(entry.times?.locationChanged?.toEpochMilli(), trashMovedAt).maxOrNull()
         } else null

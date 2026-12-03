@@ -1,3 +1,16 @@
+# PassVault v1.7.13
+
+## KDBX 导出整洁度
+
+- PassVault 元数据（`PV_Id`/`PV_Type`/`PV_Data` 等）改用 KDBX 4.1 的条目 CustomData 存储，不再写进自定义字段。导出到 KeePassXC、Monica 等其他应用后，「自定义字段」里不会再出现多余的 `PV_*` 条目。
+- 读取端向下兼容：旧版 PassVault 写在字符串字段里的 `PV_*` 元数据仍能正常导入，重新同步后自动迁移到 CustomData。
+- 标准字段保持不变：Title / UserName / Password / URL / Notes / TOTP / otp（otp 为 KeePass 生态通行的验证码字段，予以保留）。
+
+## 验证
+
+- 76 项 Android 单元测试通过，新增「元数据进 CustomData 且字段干净」与「旧版字符串字段兼容」两项。
+- 用独立实现 kdbxweb 2.1.1 打开导出文件复核：KDBX 4.1，条目字段仅剩标准字段，`PV_*` 全部位于 CustomData。
+
 # PassVault v1.7.12
 
 ## 笔记附件与插图
