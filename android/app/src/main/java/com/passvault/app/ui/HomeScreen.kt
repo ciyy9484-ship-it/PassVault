@@ -134,8 +134,13 @@ fun MainScreen() {
 }
 
 fun openEdit(existing: VaultItem?, type: String = "password") {
-    App.editingItem = existing ?: App.newItem(type)
+    App.editingItem = existing?.copy(
+        fields = existing.fields.toMutableMap(),
+        entries = existing.entries.toMutableList(),
+        tags = existing.tags.toList(),
+    ) ?: App.newItem(type)
     App.editingIsNew = existing == null
+    App.beginNoteEdit(App.editingItem!!)
     App.screen = com.passvault.app.Screen.EDIT
 }
 

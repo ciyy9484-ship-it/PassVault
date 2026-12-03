@@ -110,4 +110,5 @@ object NoteAtts {
     fun add(current: String?, att: Att): String = encode(parse(current) + att)
 
     fun remove(current: String?, id: String): String = encode(parse(current).filterNot { it.id == id })
+
 }

@@ -29,6 +29,7 @@ import com.passvault.app.data.VaultStore
 import com.passvault.app.data.WebDavClient
 import com.passvault.app.data.moveNote
 import com.passvault.app.data.vaultJson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -73,6 +74,8 @@ object App {
     var dataVersion by mutableIntStateOf(0)
 
     private var masterPassword: String? = null
+    // Media created in the current note-edit draft is temporary until the user saves.
+    private var noteDraftFiles: com.passvault.app.data.NoteDraftFiles? = null
     private var syncJob: Job? = null
     private var syncPending = false
     private val cacheWriteMutex = Mutex()
@@ -84,6 +87,7 @@ object App {
     private var backgroundAt = 0L
     /** 缓存代次：只有最新代次允许写盘，避免异步写回旧快照 */
     private var stateGeneration = 0L
+    @Volatile private var authGeneration = 0L
 
     fun init(ctx: Context) {
         // Activity 重建/多入口（Main、Passkey、Provider）都会调用，必须幂等
@@ -195,6 +199,7 @@ object App {
     /** 返回 null 表示无数据可解锁（应进入创建流程） */
     fun unlockWithPassword(pw: String, onDone: (String?) -> Unit) {
         scope.launch {
+            val session = authGeneration
             try {
                 val cache = VaultStore.readCache(appContext)
                 if (cache != null) {
@@ -202,6 +207,7 @@ object App {
                     val v = withContext(Dispatchers.IO) {
                         vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt(pw, cache))
                     }
+                    if (session != authGeneration) throw CancellationException("解锁会话已取消")
                     enter(pw, v)
                     onDone(null)
                 } else if (davConfigured()) {
@@ -213,6 +219,7 @@ object App {
                         } catch (e: KdbxVault.KdbxBadPassword) {
                             throw Exception("远端保险库由「同步库密码」加密，请用「从 WebDAV 恢复」")
                         }
+                        if (session != authGeneration) throw CancellationException("解锁会话已取消")
                         if (Prefs.syncPass(appContext).isNullOrBlank()) Prefs.setSyncPass(appContext, pw)
                         writeUnlockCache(pw, v)
                         enter(pw, v)
@@ -224,6 +231,7 @@ object App {
                         val v = withContext(Dispatchers.IO) {
                             vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt(pw, bytes))
                         }
+                        if (session != authGeneration) throw CancellationException("解锁会话已取消")
                         writeUnlockCache(pw, v)
                         enter(pw, v)
                         onDone(null)
@@ -231,6 +239,8 @@ object App {
                 } else {
                     onDone("EMPTY")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: VaultCrypto.BadPasswordException) {
                 onDone(e.message)
             } catch (e: Exception) {
@@ -241,8 +251,9 @@ object App {
 
     private suspend fun writeUnlockCache(pw: String, v: Vault) {
         val json = vaultJson.encodeToString(Vault.serializer(), v)
+        val session = authGeneration
         withContext(Dispatchers.IO) {
-            VaultStore.writeCache(appContext, VaultCrypto.encrypt(pw, json))
+            VaultStore.writeCacheIf(appContext, VaultCrypto.encrypt(pw, json)) { session == authGeneration }
         }
     }
 
@@ -257,6 +268,7 @@ object App {
         onDone: (String?) -> Unit,
     ) {
         if (localPw.length < 6) { onDone("本机主密码至少 6 位"); return }
+        val session = authGeneration
         scope.launch {
             try {
                 val dav = davConfig?.let { WebDavClient(it) }
@@ -265,6 +277,7 @@ object App {
                 val bytes = withContext(Dispatchers.IO) { dav.getKdbx() }?.bytes
                     ?: throw Exception("WebDAV 上没有保险库文件")
                 val remote = withContext(Dispatchers.IO) { KdbxVault.decode(bytes, remotePw) }
+                if (session != authGeneration) return@launch
                 masterPassword = localPw
                 vault = remote
                 stateGeneration++
@@ -302,6 +315,7 @@ object App {
     }
 
     private fun enter(pw: String, v: Vault) {
+        authGeneration++
         masterPassword = pw
         vault = v
         stateGeneration++
@@ -318,10 +332,14 @@ object App {
 
     fun lock() {
         AppLog.log("app", "锁定保险库")
+        // 会话代次立即失效：在途的解锁/同步/写盘一律作废
+        authGeneration++
+        discardNoteEdit()
         masterPassword = null
         vault = null
         detailId = null
         editingItem = null
+        pendingTotpSecret = null
         unlocked = false
         screen = Screen.LOCK
     }
@@ -334,6 +352,57 @@ object App {
         touch()
     }
 
+    fun beginNoteEdit(item: VaultItem) {
+        val attachments = com.passvault.app.data.NoteAtts.parse(item.fields["atts"]).map { it.id }.toSet()
+        val images = KdbxVault.extractImageIds(item.fields["content"].orEmpty()).toSet()
+        noteDraftFiles = com.passvault.app.data.NoteDraftFiles(attachments, images)
+    }
+
+    fun stageNoteAttachment(id: String) { noteDraftFiles?.stageAttachment(id) }
+    fun stageNoteImage(id: String) { noteDraftFiles?.stageImage(id) }
+
+    fun removeNoteAttachment(id: String, draftAtts: String?): String {
+        noteDraftFiles?.removeAttachment(id)
+        return com.passvault.app.data.NoteAtts.remove(draftAtts, id)
+    }
+
+    fun removeNoteImage(id: String, draftContent: String): String {
+        noteDraftFiles?.removeImage(id)
+        val ref = "${KdbxVault.IMAGE_REF_PREFIX}$id"
+        return draftContent.lines().filterNot { line ->
+            KdbxVault.extractImageIds(line).contains(id) && line.contains(ref)
+        }.joinToString("\n")
+    }
+
+    /**
+     * 结束一次笔记编辑：只计算该删哪些媒体，不碰磁盘。
+     * commit=true 表示内容已写入条目，删除动作必须等新缓存落盘后再做；
+     * commit=false 表示放弃草稿，只清理本轮新加且从未入库的文件。
+     */
+    private fun finishNoteEdit(saved: VaultItem?, commit: Boolean): com.passvault.app.data.NoteMediaCleanup {
+        val draft = noteDraftFiles ?: return com.passvault.app.data.NoteMediaCleanup(emptySet(), emptySet())
+        val finalAttachments = saved?.let { com.passvault.app.data.NoteAtts.parse(it.fields["atts"]).map { att -> att.id }.toSet() } ?: emptySet()
+        val finalImages = saved?.let { KdbxVault.extractImageIds(it.fields["content"].orEmpty()).toSet() } ?: emptySet()
+        val liveItems = vault?.items.orEmpty().filter { !it.deleted && it.type == "note" && it.id != saved?.id }
+        val liveAttachments = liveItems.flatMap { com.passvault.app.data.NoteAtts.parse(it.fields["atts"]).map { att -> att.id } }.toSet()
+        val liveImages = liveItems.flatMap { KdbxVault.extractImageIds(it.fields["content"].orEmpty()) }.toSet()
+        val cleanup = draft.finish(commit, finalAttachments, finalImages, liveAttachments, liveImages)
+        noteDraftFiles = null
+        return cleanup
+    }
+
+    fun discardNoteEdit() {
+        val cleanup = finishNoteEdit(saved = null, commit = false)
+        if (cleanup.attachmentIds.isEmpty() && cleanup.imageIds.isEmpty()) return
+        scope.launch { deleteNoteMediaNow(cleanup) }
+    }
+
+    private suspend fun deleteNoteMediaNow(cleanup: com.passvault.app.data.NoteMediaCleanup) =
+        withContext(Dispatchers.IO) {
+            cleanup.attachmentIds.forEach { com.passvault.app.data.NoteFiles.remove(appContext, it) }
+            cleanup.imageIds.forEach { com.passvault.app.data.NoteImages.remove(it) }
+        }
+
     fun saveItem(item: VaultItem, isNew: Boolean) {
         val v = vault ?: return
         item.touch()
@@ -344,10 +413,12 @@ object App {
             val index = v.items.indexOfFirst { it.id == item.id }
             if (index >= 0) v.items[index] = item else v.items.add(0, item)
         }
+        // 笔记的附件/插图在保存后才真正提交，待新缓存落盘再删旧文件
+        val cleanup = if (item.type == "note") finishNoteEdit(item, commit = true) else null
         v.rev += 1
         v.updatedAt = System.currentTimeMillis()
         dataVersion++
-        persist()
+        persist(cleanup)
     }
 
     fun deleteItem(id: String) {
@@ -391,14 +462,20 @@ object App {
         return true
     }
 
-    private suspend fun writeCache(pw: String, snapshot: String, generation: Long = stateGeneration) =
-        cacheWriteMutex.withLock {
-            // 代次过期说明期间已有更新的数据（如刚合并完远端），旧快照不能覆盖新缓存
-            if (generation != stateGeneration) return@withLock
-            withContext(Dispatchers.IO) {
-                VaultStore.writeCache(appContext, VaultCrypto.encrypt(pw, snapshot))
-            }
+    private suspend fun writeCache(
+        pw: String,
+        snapshot: String,
+        generation: Long = stateGeneration,
+        session: Long = authGeneration,
+    ): Unit = cacheWriteMutex.withLock {
+        // 代次过期说明期间已有更新的数据（如刚合并完远端），旧快照不能覆盖新缓存；
+        // 会话过期说明期间已锁定或换了会话，旧快照更不能落盘。
+        val mayCommit = { generation == stateGeneration && session == authGeneration }
+        if (!mayCommit()) return@withLock
+        withContext(Dispatchers.IO) {
+            VaultStore.writeCacheIf(appContext, VaultCrypto.encrypt(pw, snapshot), mayCommit)
         }
+    }
 
     /** 清理不再被任何未删除笔记引用的图片/附件（同步合并后调用） */
     private suspend fun gcNoteFiles(v: Vault) = withContext(Dispatchers.IO) {
@@ -421,18 +498,23 @@ object App {
         }
     }
 
-    /** 重新加密并写本地缓存，然后按需调度同步 */
-    fun persist() {
+    /** 重新加密并写本地缓存，然后按需调度同步。cleanup 里的媒体在缓存落盘后才删除。 */
+    internal fun persist(cleanup: com.passvault.app.data.NoteMediaCleanup? = null) {
         val pw = masterPassword ?: return
         val v = vault ?: return
         val generation = ++stateGeneration
+        val session = authGeneration
         val snapshot = vaultJson.encodeToString(Vault.serializer(), v)
         scope.launch {
             try {
-                writeCache(pw, snapshot, generation)
-                if (generation == stateGeneration) scheduleSync()
+                writeCache(pw, snapshot, generation, session)
+                if (generation == stateGeneration && session == authGeneration) {
+                    // 新缓存已不含这些媒体，此时删文件不会留下悬空引用
+                    cleanup?.let { deleteNoteMediaNow(it) }
+                    scheduleSync()
+                }
             } catch (e: Exception) {
-                syncStatus = "本地保存失败：" + e.message
+                if (session == authGeneration) syncStatus = "本地保存失败：" + e.message
             }
         }
     }
@@ -491,6 +573,18 @@ object App {
                 dataVersion++
                 bwStatus = "已推送 ${result.pushedIds.size} 条到 Bitwarden"
                 persist()
+            } catch (e: com.passvault.app.bitwarden.BwImport.PartialPushException) {
+                e.result.pushedIds.forEach { (itemId, cipherId) ->
+                    v.items.find { it.id == itemId }?.apply {
+                        fields["bwId"] = cipherId
+                        com.passvault.app.data.History.record(fields, "同步到 Bitwarden")
+                    }
+                }
+                e.result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
+                dataVersion++
+                persist()
+                err = e.message ?: e.toString()
+                bwStatus = "部分推送成功：$err"
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
                 bwStatus = "推送到 Bitwarden 失败：$err"
@@ -512,6 +606,7 @@ object App {
         }
         // 同步库密码：加密 WebDAV 上的 KDBX，和本机主密码分开；未设置时先沿用主密码（老版本兼容）
         var dbPw = Prefs.syncPass(appContext)
+        val session = authGeneration
         syncing = true
         syncStatus = "同步中…"
         val syncStart = System.currentTimeMillis()
@@ -560,6 +655,8 @@ object App {
                     dbPw = pw
                     Prefs.setSyncPass(appContext, pw)
                 }
+                // 期间已锁定或换了会话：这次同步结果作废，不能写回内存/缓存
+                if (session != authGeneration) return@launch
                 val local = vault ?: Vault()
                 val merged = if (remote != null) mergeVaults(local, remote).first else local
                 val generation = ++stateGeneration
@@ -568,33 +665,39 @@ object App {
                 // 只比较条目本身：rev/updatedAt 每次合并都会变，比较整份 JSON 会导致每次都重传
                 val needPut = remote == null || comparableItems(merged) != comparableItems(remote)
                 AppLog.log("sync", "合并完成：local=" + local.items.size + " remote=" + (remote?.items?.size ?: 0) + " merged=" + merged.items.size + " needPut=" + needPut)
-                writeCache(pw, mergedJson, generation)
+                writeCache(pw, mergedJson, generation, session)
                 gcNoteFiles(merged)
                 if (needPut) {
                     withContext(Dispatchers.IO) {
                         dav.putKdbx(
-                            KdbxVault.encode(merged, dbPw!!),
+                            KdbxVault.encode(merged, dbPw),
                             ifMatch = remoteFile?.etag,
                             createOnly = remoteFile == null,
                         )
                     }
                     AppLog.log("sync", "已上传 KDBX")
                 }
-                lastSyncAt = System.currentTimeMillis()
-                syncStatus = "已同步 · ${fmtTime(lastSyncAt)}"
-                AppLog.log("sync", "成功，用时 " + (lastSyncAt - syncStart) + "ms")
+                if (session == authGeneration) {
+                    lastSyncAt = System.currentTimeMillis()
+                    syncStatus = "已同步 · ${fmtTime(lastSyncAt)}"
+                    AppLog.log("sync", "成功，用时 " + (lastSyncAt - syncStart) + "ms")
+                }
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
-                syncStatus = "同步失败：$err"
+                if (session == authGeneration) syncStatus = "同步失败：$err"
                 AppLog.log("sync", "失败：$err", e)
             } finally {
                 syncing = false
-                if (syncPending) {
+                if (session == authGeneration) {
+                    if (syncPending) {
+                        syncPending = false
+                        if (unlocked) scheduleSync()
+                    }
+                    if (!silent) {
+                        if (err == null) toast("同步成功 ✓") else toast("同步失败：$err")
+                    }
+                } else {
                     syncPending = false
-                    if (unlocked) scheduleSync()
-                }
-                if (!silent) {
-                    if (err == null) toast("同步成功 ✓") else toast("同步失败：$err")
                 }
                 onDone?.invoke(err)
             }
@@ -788,6 +891,7 @@ object App {
      */
     fun importRemoteWithPassword(remotePw: String, onDone: (String?) -> Unit) {
         val localPw = masterPassword ?: run { onDone("未解锁"); return }
+        val session = authGeneration
         scope.launch {
             try {
                 val dav = davClient() ?: throw Exception("未配置 WebDAV")
@@ -795,6 +899,7 @@ object App {
                 val remoteFile = withContext(Dispatchers.IO) { dav.getKdbx() }
                     ?: throw Exception("WebDAV 上没有保险库文件")
                 val remote = withContext(Dispatchers.IO) { KdbxVault.decode(remoteFile.bytes, remotePw) }
+                if (session != authGeneration) return@launch
                 // 真正打开远端的是 remotePw：上传必须用它，并同步更新本机保存的同步库密码
                 val dbPw = remotePw
                 val local = vault ?: Vault()
@@ -802,10 +907,11 @@ object App {
                 val generation = ++stateGeneration
                 vault = merged
                 val json = vaultJson.encodeToString(Vault.serializer(), merged)
-                writeCache(localPw, json, generation)
+                writeCache(localPw, json, generation, session)
                 withContext(Dispatchers.IO) {
                     dav.putKdbx(KdbxVault.encode(merged, dbPw), ifMatch = remoteFile.etag)
                 }
+                if (session != authGeneration) return@launch
                 Prefs.setSyncPass(appContext, dbPw)
                 dataVersion++
                 lastSyncAt = System.currentTimeMillis()
@@ -826,6 +932,7 @@ object App {
     fun changeSyncPassword(newPw: String, onDone: (String?) -> Unit) {
         if (newPw.length < 6) { onDone("同步库密码至少 6 位"); return }
         val localPw = masterPassword ?: run { onDone("未解锁"); return }
+        val session = authGeneration
         scope.launch {
             try {
                 val dav = davClient() ?: throw Exception("未配置 WebDAV")
@@ -848,6 +955,7 @@ object App {
                         onDone("这个密码打不开远端数据库，请确认后重试（或用「从 WebDAV 导入」）")
                         return@launch
                     }
+                    if (session != authGeneration) return@launch
                     val (opener, remote) = decoded
                     val local = vault ?: Vault()
                     val merged = mergeVaults(local, remote).first
@@ -864,7 +972,7 @@ object App {
                     }
                     val generation = ++stateGeneration
                     vault = merged
-                    writeCache(localPw, json, generation)
+                    writeCache(localPw, json, generation, session)
                     Prefs.setSyncPass(appContext, newPw)
                     dataVersion++
                     onDone(null)

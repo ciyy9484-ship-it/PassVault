@@ -242,8 +242,13 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = {
-                App.editingItem = item
+                App.editingItem = item.copy(
+                    fields = item.fields.toMutableMap(),
+                    entries = item.entries.toMutableList(),
+                    tags = item.tags.toList(),
+                )
                 App.editingIsNew = false
+                App.beginNoteEdit(App.editingItem!!)
                 App.screen = com.passvault.app.Screen.EDIT
             }) { Text("✏️", fontSize = 17.sp) }
             IconButton(onClick = {

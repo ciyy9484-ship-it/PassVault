@@ -135,6 +135,8 @@ fun EditScreen() {
     }
 
     fun goBack() {
+        App.discardNoteEdit()
+        App.pendingTotpSecret = null
         // 详情是底部弹层：回到主页时若 detailId 还在会自动重新弹出
         App.screen = Screen.HOME
     }
@@ -196,6 +198,7 @@ fun EditScreen() {
                 App.toast("附件读取失败")
             } else {
                 val (id, name) = saved
+                App.stageNoteAttachment(id)
                 fields["atts"] = com.passvault.app.data.NoteAtts.add(fields["atts"], com.passvault.app.data.NoteAtts.Att(id, name))
                 App.toast("已添加附件 $name")
             }
@@ -211,6 +214,7 @@ fun EditScreen() {
             if (imageId == null) {
                 App.toast("图片读取失败")
             } else {
+                App.stageNoteImage(imageId)
                 insert("\n![](${com.passvault.app.data.KdbxVault.IMAGE_REF_PREFIX}$imageId)\n", "")
             }
         }
@@ -406,8 +410,7 @@ fun EditScreen() {
                                 modifier = Modifier.weight(1f).padding(start = 8.dp),
                             )
                             IconButton(onClick = {
-                                com.passvault.app.data.NoteFiles.remove(ctx, att.id)
-                                fields["atts"] = com.passvault.app.data.NoteAtts.remove(fields["atts"], att.id)
+                                fields["atts"] = App.removeNoteAttachment(att.id, fields["atts"])
                             }) { Text("✕", fontSize = 14.sp) }
                         }
                     }

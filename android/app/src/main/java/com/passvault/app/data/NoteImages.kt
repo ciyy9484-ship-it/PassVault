@@ -27,7 +27,11 @@ object NoteImages {
         memory.evictAll()
     }
 
-    /** 删除单张图片（条目被删除时） */
+    /** 图片文件的规范化位置。 */
+    private fun fileFor(ctx: android.content.Context, imageId: String): File =
+        File(dir(ctx), "${imageId.replace(Regex("[^A-Za-z0-9_-]"), "_")}.png")
+
+    /** 删除单张图片（条目被删除时，或元数据已保存后） */
     fun remove(imageId: String) {
         memory.remove(imageId)
         try {
@@ -84,11 +88,6 @@ object NoteImages {
         val img = bmp.asImageBitmap()
         memory.put(imageId, img)
         return img
-    }
-
-    private fun fileFor(ctx: android.content.Context, imageId: String): File {
-        val safe = imageId.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        return File(dir(ctx), "$safe.png")
     }
 
     private fun newId(): String {

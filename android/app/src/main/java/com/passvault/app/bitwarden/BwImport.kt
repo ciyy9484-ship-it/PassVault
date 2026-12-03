@@ -14,7 +14,7 @@ import java.util.UUID
  */
 object BwImport {
 
-    class BwImportException(message: String) : Exception(message)
+    open class BwImportException(message: String) : Exception(message)
 
     data class BwPullResult(
         val mapped: List<VaultItem>,
@@ -66,6 +66,12 @@ object BwImport {
     // ---------- 推送新条目到 Bitwarden ----------
 
     data class PushResult(val pushedIds: Map<String, String>, val newRefresh: String?)
+    class PartialPushException(
+        val result: PushResult,
+        cause: Exception,
+    ) : BwImportException("已推送 ${result.pushedIds.size} 条，后续条目失败：${cause.message}") {
+        init { initCause(cause) }
+    }
 
     /**
      * 把本地无 bwId 的密码条目推送到 Bitwarden（POST /api/ciphers）。
@@ -85,13 +91,17 @@ object BwImport {
         val mac = userKey.copyOfRange(32, 64)
         val ids = mutableMapOf<String, String>()
         for (item in items) {
-            val body = buildCipherJson(item, enc, mac)
-            val resp = client.createCipher(token, body)
-            val cipherId = bwJson.decodeFromString(
+            try {
+                val body = buildCipherJson(item, enc, mac)
+                val resp = client.createCipher(token, body)
+                val cipherId = bwJson.decodeFromString(
                 kotlinx.serialization.json.JsonObject.serializer(), resp
             )["id"]?.let { (it as kotlinx.serialization.json.JsonPrimitive).content }
                 ?: throw BwImportException("服务端响应缺少条目 id")
-            ids[item.id] = cipherId
+                ids[item.id] = cipherId
+            } catch (e: Exception) {
+                throw PartialPushException(PushResult(ids.toMap(), newRefresh), e)
+            }
         }
         return PushResult(ids, newRefresh)
     }

@@ -69,6 +69,9 @@ object Interop {
                 "note" -> BwItem(
                     id = item.id, type = 2, name = item.title, notes = f["content"],
                     favorite = item.favorite, folderId = folderId, secureNote = JsonObject(emptyMap()),
+                    fields = item.entries.takeIf { it.isNotEmpty() }?.map { entry ->
+                        BwFieldEntry(key = entry.key, value = entry.value, type = if (entry.secret) 1 else 0)
+                    },
                 )
                 else -> BwItem(
                     id = item.id, type = 1, name = item.title,

@@ -41,6 +41,8 @@ class KdbxVaultTest {
             type = "note"
             title = "服务器笔记"
             fields["content"] = "# 标题\n- 条目一\n![](https://should-not-match)"
+            entries += FieldEntry("参考链接", "https://example.com")
+            entries += FieldEntry("恢复码", "sensitive-recovery-code", secret = true)
             createdAt = 1700000000000
             updatedAt = 1700000200000
         }
@@ -299,9 +301,13 @@ class KdbxVaultTest {
         assertEquals("pw!123", login.fields["password"])
         assertEquals("https://example.com", login.fields["url"])
         assertTrue(login.fields["totpSecret"].orEmpty().isNotBlank())
+        assertEquals(0, login.entries.size)
         val note = items.first { it.title == "服务器笔记" }
         assertEquals("note", note.type)
         assertEquals("# 标题\n- 条目一\n![](https://should-not-match)", note.fields["content"])
+        assertEquals(2, note.entries.size)
+        assertEquals(FieldEntry("参考链接", "https://example.com", secret = false), note.entries[0])
+        assertEquals(FieldEntry("恢复码", "sensitive-recovery-code", secret = true), note.entries[1])
     }
 
     @Test
@@ -326,6 +332,9 @@ class KdbxVaultTest {
         custom.entries.add(FieldEntry("卡号", "1234", secret = true))
         custom.entries.add(FieldEntry("备注", "hello", secret = false))
         src.items.add(custom)
+        val note = src.items.single { it.type == "note" }
+        note.entries.add(FieldEntry("参考链接", "https://example.com", secret = false))
+        note.entries.add(FieldEntry("恢复码", "sensitive-recovery-code", secret = true))
         val back = KdbxVault.decode(KdbxVault.encode(src, "master-pw"), "master-pw")
         val got = back.items.first { it.id == custom.id }
         assertEquals(2, got.entries.size)

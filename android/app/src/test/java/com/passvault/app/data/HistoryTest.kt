@@ -52,6 +52,56 @@ class HistoryTest {
     }
 
     @Test
+    fun `discarding a note edit restores original attachments and removes newly staged files`() {
+        val draft = NoteDraftFiles(originalAttachments = setOf("kept", "removed"), originalImages = setOf("old-image"))
+        draft.stageAttachment("new")
+        draft.stageImage("new-image")
+        draft.removeAttachment("removed")
+        draft.removeImage("old-image")
+
+        val cleanup = draft.finish(
+            saved = false,
+            finalAttachments = emptySet(),
+            finalImages = emptySet(),
+        )
+
+        assertEquals(setOf("new"), cleanup.attachmentIds)
+        assertEquals(setOf("new-image"), cleanup.imageIds)
+    }
+
+    @Test
+    fun `saving a note edit removes committed deletions but retains restored or shared files`() {
+        val draft = NoteDraftFiles(originalAttachments = setOf("kept", "removed", "shared"), originalImages = setOf("old"))
+        draft.stageAttachment("new")
+        draft.stageImage("new-image")
+        draft.removeAttachment("removed")
+        draft.removeImage("old")
+
+        val cleanup = draft.finish(
+            saved = true,
+            finalAttachments = setOf("kept", "removed", "new"),
+            finalImages = setOf("old", "new-image"),
+            sharedAttachments = setOf("shared"),
+        )
+
+        assertEquals(emptySet<String>(), cleanup.attachmentIds)
+        assertEquals(emptySet<String>(), cleanup.imageIds)
+    }
+
+    @Test
+    fun `saving removes deleted unshared note media`() {
+        val draft = NoteDraftFiles(originalAttachments = setOf("kept", "removed"), originalImages = setOf("old"))
+        val cleanup = draft.finish(
+            saved = true,
+            finalAttachments = setOf("kept"),
+            finalImages = emptySet(),
+        )
+
+        assertEquals(setOf("removed"), cleanup.attachmentIds)
+        assertEquals(setOf("old"), cleanup.imageIds)
+    }
+
+    @Test
     fun `corrupted history json is ignored`() {
         val fields = mutableMapOf<String, String>("history" to "{not valid json")
         val list = History.parse(fields["history"])

@@ -15,12 +15,17 @@ import javax.crypto.spec.SecretKeySpec
 object VaultCrypto {
 
     const val DEFAULT_ITERATIONS = 310000
+    const val MIN_ITERATIONS = 10_000
+    const val MAX_ITERATIONS = 2_000_000
     private val MAGIC = byteArrayOf(0x50, 0x56, 0x4C, 0x54) // "PVLT"
     private val random = SecureRandom()
 
     class BadPasswordException : Exception("主密码错误")
+    class FormatException(message: String) : Exception(message)
 
     fun deriveKey(password: String, salt: ByteArray, iterations: Int): SecretKey {
+        require(iterations in MIN_ITERATIONS..MAX_ITERATIONS) { "PBKDF2 迭代数超出支持范围" }
+        require(salt.size == 16) { "PBKDF2 盐长度非法" }
         val spec = PBEKeySpec(password.toCharArray(), salt, iterations, 256)
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
         return SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
@@ -50,18 +55,25 @@ object VaultCrypto {
 
     fun decrypt(password: String, data: ByteArray): String {
         if (data.size < 37 || !data.copyOfRange(0, 4).contentEquals(MAGIC)) {
-            throw IllegalArgumentException("不是 PassVault 文件")
+            throw FormatException("不是 PassVault 文件")
         }
         if (data[4].toInt() != 1) {
-            throw IllegalArgumentException("不支持的格式版本")
+            throw FormatException("不支持的格式版本")
         }
         val salt = data.copyOfRange(5, 21)
         val iters = ((data[21].toInt() and 0xFF) shl 24) or
             ((data[22].toInt() and 0xFF) shl 16) or
             ((data[23].toInt() and 0xFF) shl 8) or
             (data[24].toInt() and 0xFF)
+        if (iters !in MIN_ITERATIONS..MAX_ITERATIONS) {
+            throw FormatException("PBKDF2 迭代数超出支持范围：$iters（支持 $MIN_ITERATIONS-$MAX_ITERATIONS）")
+        }
         val iv = data.copyOfRange(25, 37)
-        val key = deriveKey(password, salt, iters)
+        val key = try {
+            deriveKey(password, salt, iters)
+        } catch (e: IllegalArgumentException) {
+            throw FormatException("PVLT 头部损坏：${e.message}")
+        }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
         val plain = try {

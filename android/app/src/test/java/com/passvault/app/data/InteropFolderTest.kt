@@ -22,6 +22,21 @@ class InteropFolderTest {
     }
 
     @Test
+    fun `secure-note custom fields survive Bitwarden JSON round trip`() {
+        val note = VaultItem(id = "2", type = "note", title = "Secure note")
+        note.fields["content"] = "note body"
+        note.entries += FieldEntry("reference", "https://example.com", secret = false)
+        note.entries += FieldEntry("recovery code", "sensitive-code", secret = true)
+
+        val json = Interop.exportBitwardenJson(Vault(items = mutableListOf(note)))
+        val exported = Interop.importBitwardenJson(json).single()
+
+        assertEquals("note", exported.type)
+        assertEquals("note body", exported.fields["content"])
+        assertEquals(note.entries, exported.entries)
+    }
+
+    @Test
     fun `csv export carries folder and import restores tag`() {
         val csv = Interop.exportCsv(vault())
         assertTrue(csv.lineSequence().drop(1).first().startsWith("工作,"))
