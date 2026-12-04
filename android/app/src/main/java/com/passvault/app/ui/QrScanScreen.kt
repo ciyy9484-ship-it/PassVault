@@ -67,6 +67,11 @@ fun QrScanScreen() {
     }
     var torch by remember { mutableStateOf(false) }
     var camera by remember { mutableStateOf<androidx.camera.core.Camera?>(null) }
+    var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    // 当前这帧之前被拒绝过的码：同一个无效码只提示一次，不要每解出一帧就弹 toast
+    var lastRejected by remember { mutableStateOf<String?>(null) }
+    // 相机提供者是异步拿到的：用户可能在上一步返回前就退出了扫码页，拿到后不能再绑
+    val active = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { hasPermission = it }
@@ -85,22 +90,30 @@ fun QrScanScreen() {
 
     DisposableEffect(Unit) {
         onDispose {
+            active.set(false)
+            // 相机绑定的是 Activity 生命周期，离开扫码页不会自动解开。
+            // 只关 executor 不解绑的话摄像头会一直开着（别的应用也用不了，指示灯常亮）
+            runCatching { cameraProvider?.unbindAll() }
+            cameraProvider = null
+            camera = null
             analyzerExecutor.shutdown()
-            camera?.cameraControl?.enableTorch(false)
         }
     }
 
     fun onDecoded(raw: String) {
+        // 结果回到主线程时页面可能已经切走，或同一个码连着解出好几帧：只处理第一次
+        if (App.screen != Screen.QR_SCAN) return
         val secret = KdbxVault.otpauthToSecret(raw.trim())
-        val valid = secret.isNotBlank() && secret.length >= 8
-        if (valid) {
+        if (secret.isNotBlank() && secret.length >= 8) {
             // 只交给编辑页草稿，未点保存前不写真实条目
             App.pendingTotpSecret = secret.replace(" ", "")
             App.toast("已获取 2FA 密钥")
-        } else {
+            App.screen = Screen.EDIT
+        } else if (raw != lastRejected) {
+            // 无效的码留在扫码页继续扫，不把用户踢回编辑页
+            lastRejected = raw
             App.toast("不是有效的 2FA 二维码")
         }
-        App.screen = Screen.EDIT
     }
 
     Box(
@@ -122,6 +135,7 @@ fun QrScanScreen() {
                 providerFuture.addListener({
                     try {
                         val provider = providerFuture.get()
+                        if (!active.get()) return@addListener
                         val preview = Preview.Builder().build().also {
                             it.setSurfaceProvider(previewView.surfaceProvider)
                         }
@@ -142,6 +156,7 @@ fun QrScanScreen() {
                             preview,
                             analysis,
                         )
+                        cameraProvider = provider
                     } catch (_: Exception) {
                         App.toast("相机启动失败")
                     }

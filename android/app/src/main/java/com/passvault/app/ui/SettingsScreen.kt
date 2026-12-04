@@ -99,6 +99,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     var oldPw by remember { mutableStateOf("") }
     var newPw by remember { mutableStateOf("") }
     var newPw2 by remember { mutableStateOf("") }
+    // 改密码要等缓存重新加密落盘，期间按钮要禁用，否则连点会报「当前主密码不正确」
+    var changingPw by remember { mutableStateOf(false) }
 
     // 导入密码弹窗
     var importPw by remember { mutableStateOf("") }
@@ -108,64 +110,53 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     var davImportPw by remember { mutableStateOf("") }
     var davImporting by remember { mutableStateOf(false) }
 
+    /**
+     * 导出通用流程：内容在主线程从 vault 取（vault 只在主线程改，IO 线程直接遍历会撞上并发修改），
+     * 只有写文件在 IO。
+     */
+    fun runExport(uri: android.net.Uri?, fail: String, done: String, prepare: suspend () -> ByteArray) {
+        if (uri == null) return
+        App.scope.launch {
+            try {
+                val bytes = prepare()
+                withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw Exception("无法写入所选位置")
+                }
+                App.toast(done)
+            } catch (e: Exception) {
+                App.toast("$fail：${e.message}")
+            }
+        }
+    }
+
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
-        if (uri != null) {
-            App.scope.launch(Dispatchers.IO) {
-                try {
-                    val bytes = App.cacheBytes() ?: throw Exception("本地缓存不可用，请先解锁并等待保存完成")
-                    ctx.contentResolver.openOutputStream(uri)?.use { out -> out.write(bytes) }
-                    App.toast("已导出")
-                } catch (e: Exception) {
-                    App.toast("导出失败：" + e.message)
-                }
-            }
+        // .pvault 是本机缓存原文件：导出的是最近一次落盘的快照
+        runExport(uri, fail = "导出失败", done = "已导出") {
+            withContext(Dispatchers.IO) { App.cacheBytes() } ?: throw Exception("本地缓存不可用，请先解锁并等待保存完成")
         }
     }
     val exportKdbxLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/x-kdbx")
     ) { uri ->
-        if (uri != null) {
-            App.scope.launch(Dispatchers.IO) {
-                try {
-                    val bytes = App.exportKdbxBytes() ?: throw Exception("请先解锁保险库")
-                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                    App.toast("KDBX 已导出（KeePass 可直接打开）")
-                } catch (e: Exception) {
-                    App.toast("导出失败：" + e.message)
-                }
-            }
+        // exportKdbxBytes 在主线程冻结快照、去 IO 线程编码：期间的编辑不会让导出读到半截数据
+        runExport(uri, fail = "导出失败", done = "KDBX 已导出（KeePass 可直接打开）") {
+            App.exportKdbxBytes() ?: throw Exception("请先解锁保险库")
         }
     }
     val exportJsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null) {
-            App.scope.launch(Dispatchers.IO) {
-                try {
-                    val text = App.exportJsonText() ?: throw Exception("没有数据")
-                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
-                    App.toast("Bitwarden JSON 已导出")
-                } catch (e: Exception) {
-                    App.toast("导出失败：" + e.message)
-                }
-            }
+        runExport(uri, fail = "导出失败", done = "Bitwarden JSON 已导出") {
+            (App.exportJsonText() ?: throw Exception("没有数据")).toByteArray(Charsets.UTF_8)
         }
     }
     val exportCsvLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
-        if (uri != null) {
-            App.scope.launch(Dispatchers.IO) {
-                try {
-                    val text = App.exportCsvText() ?: throw Exception("没有数据")
-                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
-                    App.toast("CSV 已导出")
-                } catch (e: Exception) {
-                    App.toast("导出失败：" + e.message)
-                }
-            }
+        runExport(uri, fail = "导出失败", done = "CSV 已导出") {
+            (App.exportCsvText() ?: throw Exception("没有数据")).toByteArray(Charsets.UTF_8)
         }
     }
     val importLauncher = rememberLauncherForActivityResult(
@@ -679,7 +670,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             SuperArrow(
                                 title = "修改主密码",
-                                summary = "校验旧密码后重新加密本机数据，并强制覆盖 WebDAV 上的加密文件",
+                                summary = "校验旧密码后用新密码重新加密本机缓存；WebDAV 上的 KDBX 由同步库密码加密，不受影响",
                                 onClick = {
                                     oldPw = ""; newPw = ""; newPw2 = ""
                                     showChangePw = true
@@ -713,7 +704,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     SuperDialog(show = showDavImport, title = "从 WebDAV 导入", onDismissRequest = { if (!davImporting) showDavImport = false }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                "输入 WebDAV 上那份保险库的主密码（可能和你本机的不一样）。导入后会合并到本机，并用本机主密码重新上传。",
+                "输入 WebDAV 上那份保险库的密码（同步库密码，可能和你本机的主密码不一样）。导入后会合并到本机，用这个密码重新上传，并把它保存为本机的同步库密码。",
                 fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onBackgroundVariant,
             )
@@ -767,6 +758,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                 Button(onClick = { showChangePw = false }, modifier = Modifier.weight(1f)) { Text("取消") }
                 Button(
                     onClick = {
+                        if (changingPw) return@Button
                         if (newPw.length < 6) {
                             App.toast("新主密码至少 6 位")
                             return@Button
@@ -775,7 +767,9 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                             App.toast("两次输入不一致")
                             return@Button
                         }
+                        changingPw = true
                         App.changePassword(oldPw, newPw) { err ->
+                            changingPw = false
                             if (err == null) {
                                 showChangePw = false
                                 App.toast("主密码已修改 ✓")
@@ -785,8 +779,9 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         }
                     },
                     modifier = Modifier.weight(1f),
+                    enabled = !changingPw,
                     colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text("修改") }
+                ) { Text(if (changingPw) "修改中…" else "修改") }
             }
         }
     }

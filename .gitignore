@@ -3,6 +3,8 @@ android/.gradle/
 android/build/
 android/app/build/
 android/local.properties
+# Kotlin 编译器会话文件
+android/.kotlin/
 android/.idea/
 *.iml
 

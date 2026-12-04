@@ -49,10 +49,11 @@ import java.util.Locale
 
 enum class Screen { LOCK, HOME, EDIT, BW_LOGIN, QR_SCAN }
 
-/** 主界面底部标签：0=密码 1=笔记 2=生成器 3=设置 */
-
 /** 全局状态与业务逻辑（同步/合并/持久化） */
 object App {
+
+    /** 冲突副本条目 fields 里的标记键：值是胜者条目的 id */
+    internal const val CONFLICT_OF = "conflictOf"
 
     lateinit var appContext: Context
         private set
@@ -108,6 +109,7 @@ object App {
         if (initialized) return
         initialized = true
         appContext = ctx.applicationContext
+        clearShareCache()
         // 全应用唯一的 TOTP 秒级心跳（列表 chip 共享，避免每秒 N 个协程）
         com.passvault.app.ui.TotpTicker.start(scope)
         AppLog.init(appContext)
@@ -151,8 +153,18 @@ object App {
         backgroundAt = System.currentTimeMillis()
     }
 
+    /**
+     * 打开附件时会把解密后的明文写到 cache/notes_share 给外部应用读。
+     * 它只在那一次查看期间有用：回到前台和启动时清掉，不让明文长期留在缓存里
+     * （外部应用已经打开的文件描述符不受影响）。
+     */
+    private fun clearShareCache() {
+        runCatching { File(appContext.cacheDir, "notes_share").deleteRecursively() }
+    }
+
     /** 回到前台：后台停留超过阈值就立即锁定；解锁状态下太久没同步则先拉一次 */
     fun onAppForeground() {
+        clearShareCache()
         val min = Prefs.lockMin(appContext)
         if (unlocked && backgroundAt > 0 && shouldAutoLock(System.currentTimeMillis(), backgroundAt, min)) {
             lock()
@@ -262,6 +274,8 @@ object App {
                         if (session != authGeneration) throw CancellationException("解锁会话已取消")
                         if (Prefs.syncPass(appContext).isNullOrBlank()) Prefs.setSyncPass(appContext, pw)
                         writeUnlockCache(pw, v)
+                        // 本机内容就是远端内容：以它为合并基线，之后本地改动才算本地修改
+                        VaultStore.writeBaseHashes(appContext, baseHashes(v))
                         enter(pw, v)
                         onDone(null)
                     } else {
@@ -273,6 +287,7 @@ object App {
                         }
                         if (session != authGeneration) throw CancellationException("解锁会话已取消")
                         writeUnlockCache(pw, v)
+                        VaultStore.writeBaseHashes(appContext, baseHashes(v))
                         enter(pw, v)
                         onDone(null)
                     }
@@ -319,6 +334,8 @@ object App {
         onDone: (String?) -> Unit,
     ) {
         if (localPw.length < 6) { onDone("本机主密码至少 6 位"); return }
+        // 恢复会开启新会话：在途的解锁结果作废，避免两边同时写缓存/抢着进入主页
+        authGeneration++
         val session = authGeneration
         scope.launch {
             try {
@@ -328,7 +345,8 @@ object App {
                 val bytes = withContext(Dispatchers.IO) { dav.getKdbx() }?.bytes
                     ?: throw Exception("WebDAV 上没有保险库文件")
                 val remote = withContext(Dispatchers.IO) { KdbxVault.decode(bytes, remotePw) }
-                if (session != authGeneration) return@launch
+                // 期间又锁定/解锁过：这次恢复作废。必须回调，否则恢复弹窗会一直卡在「恢复中」
+                if (session != authGeneration) { onDone("会话已变更，请重试"); return@launch }
                 setMasterPassword(localPw)
                 vault = remote
                 stateGeneration++
@@ -389,6 +407,8 @@ object App {
         discardNoteEdit()
         com.passvault.app.ui.clearSensitiveClipboard(appContext)
         clearMasterPassword()
+        // Bitwarden 两步验证的暂存里有主密钥和登录哈希，不能跨锁定留在内存里
+        BwLogin.pendingTwoFactor = null
         vault = null
         detailId = null
         editingItem = null
@@ -413,6 +433,54 @@ object App {
 
     fun stageNoteAttachment(id: String) { noteDraftFiles?.stageAttachment(id) }
     fun stageNoteImage(id: String) { noteDraftFiles?.stageImage(id) }
+
+    /**
+     * 编辑笔记时插入图片。解码压缩在 IO 线程；id 先登记进草稿再落盘，
+     * 这样落盘期间触发的媒体清理不会把还没写完的文件当成孤儿删掉。
+     */
+    fun importNoteImage(uri: android.net.Uri, onDone: (String?) -> Unit) {
+        val draft = noteDraftFiles ?: run { onDone(null); return }
+        scope.launch {
+            val id = com.passvault.app.data.NoteImages.newId()
+            draft.stageImage(id)
+            val bytes = withContext(Dispatchers.IO) {
+                com.passvault.app.data.NoteImages.readForInsert(appContext, uri)
+            }
+            if (bytes == null) { onDone(null); return@launch }
+            // 落盘失败（磁盘满、Keystore 异常）只算导入失败，不能让协程把异常抛到顶层
+            val written = withContext(Dispatchers.IO) {
+                runCatching { com.passvault.app.data.NoteImages.write(id, bytes) }.isSuccess
+            }
+            onDone(if (written && settleNoteMedia(draft, id)) id else null)
+        }
+    }
+
+    /** 编辑笔记时添加附件：读取（上限 25MB）和加密都在 IO 线程，避免大文件卡住主线程 */
+    fun importNoteAttachment(ctx: Context, uri: android.net.Uri, onDone: (Pair<String, String>?) -> Unit) {
+        val draft = noteDraftFiles ?: run { onDone(null); return }
+        scope.launch {
+            val id = com.passvault.app.data.NoteFiles.newId()
+            draft.stageAttachment(id)
+            val imported = withContext(Dispatchers.IO) { com.passvault.app.data.NoteFiles.readForImport(ctx, uri) }
+            if (imported == null) { onDone(null); return@launch }
+            val written = withContext(Dispatchers.IO) {
+                runCatching { com.passvault.app.data.NoteFiles.write(appContext, id, imported.second) }.isSuccess
+            }
+            onDone(if (written && settleNoteMedia(draft, id)) id to imported.first else null)
+        }
+    }
+
+    /** 导入期间用户已退出这次编辑（返回/锁定/换了条目）：文件没人认领，删掉。返回 false 表示已丢弃 */
+    private suspend fun settleNoteMedia(draft: com.passvault.app.data.NoteDraftFiles, id: String): Boolean {
+        if (noteDraftFiles === draft) return true
+        withContext(Dispatchers.IO) {
+            runCatching {
+                com.passvault.app.data.NoteFiles.remove(appContext, id)
+                com.passvault.app.data.NoteImages.remove(id)
+            }
+        }
+        return false
+    }
 
     fun removeNoteAttachment(id: String, draftAtts: String?): String {
         noteDraftFiles?.removeAttachment(id)
@@ -537,24 +605,44 @@ object App {
         }
     }
 
-    /** 清理不再被任何未删除笔记引用的图片/附件（同步合并后调用） */
-    private suspend fun gcNoteFiles(v: Vault) = withContext(Dispatchers.IO) {
-        val dir = File(appContext.filesDir, "notes")
-        if (!dir.isDirectory) return@withContext
+    /**
+     * notes 目录下可以删除的文件：没被任何未删除笔记引用的图片/附件。
+     * 编辑中的笔记草稿里的媒体（刚插入还没点保存）必须一并保留——否则另一次保存或同步触发的清理
+     * 会把草稿刚加的图片/附件直接删掉，保存后就成了坏图。
+     */
+    internal fun orphanNoteFiles(
+        v: Vault,
+        fileNames: List<String>,
+        draftAttachments: Set<String> = emptySet(),
+        draftImages: Set<String> = emptySet(),
+    ): Set<String> {
         val images = HashSet<String>()
         val atts = HashSet<String>()
         v.items.filter { !it.deleted && it.type == "note" }.forEach { item ->
             images += KdbxVault.extractImageIds(item.fields["content"].orEmpty())
             com.passvault.app.data.NoteAtts.parse(item.fields["atts"]).forEach { atts += it.id }
         }
-        dir.listFiles()?.forEach { file ->
-            val name = file.name
-            val keep = when {
-                name.startsWith("att-") -> name.removePrefix("att-") in atts
-                name.endsWith(".png") -> name.removeSuffix(".png") in images
-                else -> true
+        atts += draftAttachments
+        images += draftImages
+        return fileNames.filter { name ->
+            when {
+                name.startsWith("att-") -> name.removePrefix("att-") !in atts
+                name.endsWith(".png") -> name.removeSuffix(".png") !in images
+                else -> false
             }
-            if (!keep) runCatching { file.delete() }
+        }.toSet()
+    }
+
+    /** 清理不再被任何未删除笔记引用的图片/附件（保存、同步合并后调用） */
+    private suspend fun gcNoteFiles(v: Vault) {
+        // noteDraftFiles 只在主线程读写：引用集先在主线程取好，再去 IO 线程列目录
+        val draft = noteDraftFiles
+        val names = withContext(Dispatchers.IO) {
+            File(appContext.filesDir, "notes").listFiles()?.map { it.name } ?: emptyList()
+        }
+        val orphans = orphanNoteFiles(v, names, draft?.referencedAttachments().orEmpty(), draft?.referencedImages().orEmpty())
+        withContext(Dispatchers.IO) {
+            orphans.forEach { runCatching { File(File(appContext.filesDir, "notes"), it).delete() } }
         }
     }
 
@@ -610,7 +698,8 @@ object App {
             onDone?.invoke(null)
             return
         }
-        val v = vault ?: return
+        // 回调必须成对：调用方靠它收尾，中途 return 会留下关不掉的进度提示
+        val v = vault ?: run { onDone?.invoke("未解锁"); return }
         val newItems = v.items.filter { !it.deleted && it.type == "password" && it.fields["bwId"].isNullOrBlank() }
         if (newItems.isEmpty()) {
             onDone?.invoke(null)
@@ -739,7 +828,7 @@ object App {
                     try {
                         withContext(Dispatchers.IO) {
                             dav.putKdbx(
-                                KdbxVault.encode(snapshot, dbPw!!),
+                                KdbxVault.encode(snapshot, dbPw),
                                 ifMatch = remoteFile?.etag,
                                 ifUnmodifiedSince = remoteFile?.lastModified,
                                 createOnly = remoteFile == null,
@@ -754,7 +843,7 @@ object App {
                         AppLog.log("sync", "上传遇到 412，重新拉取合并后重试（$retries）")
                         remoteFile = withContext(Dispatchers.IO) { dav.getKdbx() }
                         remote = if (remoteFile == null) null else withContext(Dispatchers.IO) {
-                            KdbxVault.decode(remoteFile!!.bytes, dbPw!!)
+                            KdbxVault.decode(remoteFile.bytes, dbPw)
                         }
                         if (session != authGeneration) return@launch
                         merged = if (remote != null) mergeVaults(vault ?: Vault(), remote, base).first else (vault ?: Vault())
@@ -827,6 +916,18 @@ object App {
     internal fun baseHashes(v: Vault): Map<String, String> =
         v.items.associate { it.id to fingerprintHash(it) }
 
+    /** 条目正文指纹（去掉冲突标记、历史和时间戳），用于识别「同一份内容的冲突副本」 */
+    internal fun conflictBodyHash(item: VaultItem): String = fingerprintHash(
+        item.copy(
+            title = "",
+            favorite = false,
+            deleted = false,
+            createdAt = 0,
+            updatedAt = 0,
+            fields = item.fields.filterKeys { it != CONFLICT_OF && it != "history" }.toMutableMap(),
+        ),
+    )
+
     /**
      * 三方合并：base 是上次成功同步时的条目指纹。
      * 只有双方都改过的同一条目才算冲突；冲突时保留胜者，并把败者复制成「冲突副本」，
@@ -842,7 +943,13 @@ object App {
         val out = mutableListOf<VaultItem>()
         var localAhead = false
 
+        fun isConflictCopyOf(item: VaultItem, winnerId: String, loser: VaultItem): Boolean =
+            item.id != winnerId && item.fields[CONFLICT_OF] == winnerId && conflictBodyHash(item) == conflictBodyHash(loser)
+
         fun addConflictCopy(loser: VaultItem, winnerId: String) {
+            // 上传失败后重试、或 412 后重新合并时，同一份败者内容会再次冲突。
+            // 已经有内容相同的副本就不再复制，否则每重试一次就多一条重复的「冲突副本」。
+            if (local.items.any { isConflictCopyOf(it, winnerId, loser) } || out.any { isConflictCopyOf(it, winnerId, loser) }) return
             val copy = loser.copy(
                 id = java.util.UUID.randomUUID().toString(),
                 title = loser.title + " (冲突副本 " +
@@ -855,7 +962,7 @@ object App {
                 fields = LinkedHashMap(loser.fields),
                 entries = loser.entries.map { it.copy() }.toMutableList(),
             )
-            copy.fields["conflictOf"] = winnerId
+            copy.fields[CONFLICT_OF] = winnerId
             copy.fields["history"] = com.passvault.app.data.History.encode(
                 listOf(com.passvault.app.data.HistoryEntry(System.currentTimeMillis(), "同步冲突副本"))
             )
@@ -1051,7 +1158,10 @@ object App {
                 }
                 if (remote.items.isEmpty()) throw Exception("未从文件中解析出任何条目")
                 val local = vault ?: Vault()
-                val merged = mergeVaults(local, remote, VaultStore.readBaseHashes(appContext)).first
+                // 导入的文件不是同步对端，不能拿「上次同步基线」做三方合并：
+                // 旧备份里改过的条目会被当成远端修改，本地只要没再改过就会被整条覆盖成旧版本。
+                // 没有基线时按 updatedAt 取新，旧备份只会补回本地缺的条目。
+                val merged = mergeVaults(local, remote).first
                 vault = merged
                 gcNoteFiles(merged)
                 persist()
@@ -1062,34 +1172,53 @@ object App {
         }
     }
 
-    /** 导出 KDBX（KeePass 兼容，需已解锁） */
-    fun exportKdbxBytes(): ByteArray? {
+    /** 导出 KDBX（KeePass 兼容，需已解锁）。须在主线程调用：先冻结快照，再去 IO 线程编码 */
+    suspend fun exportKdbxBytes(): ByteArray? {
         val pw = masterPassword?.concatToString() ?: return null
-        val v = vault ?: return null
-        return try {
-            kotlinx.coroutines.runBlocking { kotlinx.coroutines.withContext(Dispatchers.IO) { KdbxVault.encode(v, pw) } }
-        } catch (_: Exception) {
-            null
-        }
+        // 编码期间主线程还能继续编辑：必须编码快照，不能直接遍历可变的 vault
+        val snapshot = vault?.snapshot() ?: return null
+        return withContext(Dispatchers.IO) { KdbxVault.encode(snapshot, pw) }
     }
 
-    fun exportJsonText(): String? = vault?.let { Interop.exportBitwardenJson(it) }
+    /** 须在主线程调用：在主线程遍历 vault 生成文本，避免和编辑并发读写同一个列表 */
+    fun exportJsonText(): String? = vault?.let { Interop.exportBitwardenJson(it.snapshot()) }
 
-    fun exportCsvText(): String? = vault?.let { Interop.exportCsv(it) }
+    fun exportCsvText(): String? = vault?.let { Interop.exportCsv(it.snapshot()) }
 
-    /** 修改主密码：用旧密码校验本地缓存后重新加密 */
+    /** 修改主密码：用旧密码校验本地缓存后，用新密码重新加密落盘；落盘确认成功才切换内存里的主密码 */
     fun changePassword(old: String, new: String, onDone: (String?) -> Unit) {
         if (new.length < 6) {
             onDone("新主密码至少 6 位")
             return
         }
+        val session = authGeneration
         scope.launch {
             try {
                 val cache = VaultStore.readCache(appContext)
                 if (cache != null) withContext(Dispatchers.IO) { VaultCrypto.decrypt(old, cache) } // 校验旧密码（PBKDF2 放 IO）
+                if (session != authGeneration) { onDone("会话已失效，请重新解锁后再试"); return@launch }
+                // 新缓存必须真的用新密码写成功，再切换主密码；否则下次解锁会出现「提示成功却打不开」。
+                // 写盘期间若有新的编辑（代次变化），旧快照不能落盘，就基于最新数据重写一次。
+                var committed = false
+                var attempts = 0
+                while (!committed && attempts < 3 && session == authGeneration) {
+                    attempts++
+                    val v = vault ?: throw Exception("未解锁")
+                    val json = vaultJson.encodeToString(Vault.serializer(), v)
+                    val generation = ++stateGeneration
+                    committed = withContext(Dispatchers.IO) {
+                        VaultStore.writeCacheIf(appContext, VaultCrypto.encrypt(new.toCharArray(), json)) {
+                            generation == stateGeneration && session == authGeneration
+                        }
+                    }
+                }
+                if (!committed) {
+                    if (session == authGeneration) onDone("修改失败：本地保存未完成，请稍后重试")
+                    else onDone("会话已失效，请重新解锁后再试")
+                    return@launch
+                }
                 setMasterPassword(new)
-                disableBiometric() // 需要重新用新密码开启
-                persist()
+                disableBiometric() // 旧 blob 里包的是旧密码，需要用新密码重新开启
                 if (davConfigured() && Prefs.autosync(appContext)) syncNow(silent = true, force = true)
                 onDone(null)
             } catch (e: Exception) {
@@ -1112,7 +1241,7 @@ object App {
                 val remoteFile = withContext(Dispatchers.IO) { dav.getKdbx() }
                     ?: throw Exception("WebDAV 上没有保险库文件")
                 val remote = withContext(Dispatchers.IO) { KdbxVault.decode(remoteFile.bytes, remotePw) }
-                if (session != authGeneration) return@launch
+                if (session != authGeneration) { onDone("会话已变更，操作已取消"); return@launch }
                 // 真正打开远端的是 remotePw：上传必须用它，并同步更新本机保存的同步库密码
                 val dbPw = remotePw
                 val local = vault ?: Vault()
@@ -1130,9 +1259,10 @@ object App {
                         ifUnmodifiedSince = remoteFile.lastModified,
                     )
                 }
-                if (session != authGeneration) return@launch
-                VaultStore.writeBaseHashes(appContext, baseHashes(snapshot))
+                // 上传已成功：远端现在就是 dbPw 加密的，无论会话是否还有效都要记住这个密码
                 Prefs.setSyncPass(appContext, dbPw)
+                if (session != authGeneration) { onDone("会话已变更，操作已取消"); return@launch }
+                VaultStore.writeBaseHashes(appContext, baseHashes(snapshot))
                 dataVersion++
                 lastSyncAt = System.currentTimeMillis()
                 syncStatus = "已导入并合并 · ${fmtTime(lastSyncAt)}"
@@ -1175,7 +1305,7 @@ object App {
                         onDone("这个密码打不开远端数据库，请确认后重试（或用「从 WebDAV 导入」）")
                         return@launch
                     }
-                    if (session != authGeneration) return@launch
+                    if (session != authGeneration) { onDone("会话已变更，操作已取消"); return@launch }
                     val (opener, remote) = decoded
                     val local = vault ?: Vault()
                     val merged = mergeVaults(local, remote, VaultStore.readBaseHashes(appContext)).first
@@ -1185,8 +1315,13 @@ object App {
                         onDone(null)
                         return@launch
                     }
-                    // 先合并再重传；PUT 成功后才切换本机状态，失败不会出现内存/缓存不一致
-                    val json = vaultJson.encodeToString(Vault.serializer(), merged)
+                    // 先合并并切换本机状态，再重传。合并结果要在上传前就交给界面：
+                    // 上传期间（网络往返）用户还能继续编辑，上传完成后不能再拿旧快照回写，
+                    // 否则这几秒里的新增/修改会凭空消失。
+                    val generation = ++stateGeneration
+                    vault = merged
+                    dataVersion++
+                    writeCache(localPw, vaultJson.encodeToString(Vault.serializer(), merged), generation, session)
                     val snapshot = merged.snapshot()
                     withContext(Dispatchers.IO) {
                         dav.putKdbx(
@@ -1195,12 +1330,10 @@ object App {
                             ifUnmodifiedSince = remoteFile.lastModified,
                         )
                     }
-                    val generation = ++stateGeneration
-                    vault = merged
-                    writeCache(localPw, json, generation, session)
-                    VaultStore.writeBaseHashes(appContext, baseHashes(snapshot))
+                    // 上传已成功：远端现在就是 newPw 加密的，无论会话是否还有效都要记住这个密码
                     Prefs.setSyncPass(appContext, newPw)
-                    dataVersion++
+                    if (session != authGeneration) { onDone("会话已变更，操作已取消"); return@launch }
+                    VaultStore.writeBaseHashes(appContext, baseHashes(snapshot))
                     onDone(null)
                     return@launch
                 }
@@ -1222,7 +1355,7 @@ object App {
         runCatching { File(appContext.filesDir, "notes").deleteRecursively() }
         runCatching { File(appContext.filesDir, "logs").deleteRecursively() }
         runCatching { File(appContext.cacheDir, "favicons").deleteRecursively() }
-        runCatching { File(appContext.cacheDir, "notes_share").deleteRecursively() }
+        clearShareCache()
         com.passvault.app.data.NoteImages.clearMemory()
         lock()
     }
@@ -1268,7 +1401,7 @@ object App {
      * passwordHash 暂存内存，验证码回来时无需重输主密码。
      */
     fun bwLogin(server: String, email: String, password: String, onDone: (String?) -> Unit) {
-        if (bwPulling) return
+        if (bwPulling) { onDone("上一个请求还在处理中，请稍候"); return }
         if (server.isBlank() || email.isBlank() || password.isBlank()) {
             onDone("请填写服务器地址、邮箱和主密码")
             return
@@ -1323,7 +1456,7 @@ object App {
     /** 触发向邮箱发送两步验证码（Monica sendTwoFactorEmailLogin） */
     fun bwSendEmailCode(onDone: (String?) -> Unit) {
         val pending = BwLogin.pendingTwoFactor ?: run { onDone("请先登录"); return }
-        if (bwPulling) return
+        if (bwPulling) { onDone("上一个请求还在处理中，请稍候"); return }
         bwPulling = true
         bwStatus = "正在发送邮箱验证码…"
         scope.launch {
@@ -1348,7 +1481,7 @@ object App {
     /** 第二步：提交两步验证码（Monica loginWithTwoFactor） */
     fun bwSubmitTwoFactor(code: String, onDone: (String?) -> Unit) {
         val pending = BwLogin.pendingTwoFactor ?: run { onDone("请先登录"); return }
-        if (bwPulling) return
+        if (bwPulling) { onDone("上一个请求还在处理中，请稍候"); return }
         if (code.isBlank()) { onDone("请输入验证码"); return }
         bwPulling = true
         bwStatus = "正在验证…"
@@ -1379,7 +1512,7 @@ object App {
 
     /** 用已保存会话（Keystore 包裹的用户密钥 + refresh token）免密重新拉取 */
     fun bwPullAgain(onDone: (String?) -> Unit) {
-        if (bwPulling) return
+        if (bwPulling) { onDone("上一个请求还在处理中，请稍候"); return }
         val ctx = appContext
         val key = Prefs.bwUserKey(ctx)
         val refresh = Prefs.bwRefresh(ctx)

@@ -188,19 +188,22 @@ fun EditScreen() {
     }
 
     // 笔记附件：文件/图片/文档 → 存本地 → 记入 fields["atts"]（KDBX 同步时作为附件带走）
+    // 读取和解密在 IO 线程（App.importNoteAttachment），大文件不会卡住界面
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    fun stillEditing() = App.screen == Screen.EDIT && App.editingItem === item
     val attPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            val saved = com.passvault.app.data.NoteFiles.save(ctx, uri)
-            if (saved == null) {
-                App.toast("附件读取失败")
-            } else {
-                val (id, name) = saved
-                App.stageNoteAttachment(id)
-                fields["atts"] = com.passvault.app.data.NoteAtts.add(fields["atts"], com.passvault.app.data.NoteAtts.Att(id, name))
-                App.toast("已添加附件 $name")
+            App.importNoteAttachment(ctx, uri) { saved ->
+                if (!stillEditing()) return@importNoteAttachment
+                if (saved == null) {
+                    App.toast("附件读取失败（空文件或超过 25MB）")
+                } else {
+                    val (id, name) = saved
+                    fields["atts"] = com.passvault.app.data.NoteAtts.add(fields["atts"], com.passvault.app.data.NoteAtts.Att(id, name))
+                    App.toast("已添加附件 $name")
+                }
             }
         }
     }
@@ -210,12 +213,13 @@ fun EditScreen() {
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
-            val imageId = com.passvault.app.data.NoteImages.save(App.appContext, uri)
-            if (imageId == null) {
-                App.toast("图片读取失败")
-            } else {
-                App.stageNoteImage(imageId)
-                insert("\n![](${com.passvault.app.data.KdbxVault.IMAGE_REF_PREFIX}$imageId)\n", "")
+            App.importNoteImage(uri) { imageId ->
+                if (!stillEditing()) return@importNoteImage
+                if (imageId == null) {
+                    App.toast("图片读取失败")
+                } else {
+                    insert("\n![](${com.passvault.app.data.KdbxVault.IMAGE_REF_PREFIX}$imageId)\n", "")
+                }
             }
         }
     }
@@ -444,8 +448,12 @@ fun EditScreen() {
                             def.key == "totpSecret" -> {
                                 {
                                     IconButton(onClick = {
-                                        // 先把当前编辑暂存回 editingItem，扫码回来不丢
+                                        // 扫码页会离开组合、所有 remember 状态丢失：
+                                        // 先把当前编辑完整暂存回 editingItem，扫码回来不丢
+                                        item.type = type
                                         item.title = title
+                                        item.favorite = fav
+                                        item.tags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
                                         item.fields.clear()
                                         item.fields.putAll(fields)
                                         if (type == "note") item.fields["content"] = content.text

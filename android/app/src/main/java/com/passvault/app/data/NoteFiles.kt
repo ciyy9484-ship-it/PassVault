@@ -3,7 +3,9 @@ package com.passvault.app.data
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.security.SecureRandom
 
 /**
@@ -21,23 +23,16 @@ object NoteFiles {
         return d
     }
 
-    /** 从系统选择器导入：返回 (id, 原文件名) */
-    fun save(ctx: Context, uri: Uri): Pair<String, String>? {
-        return try {
-            val name = queryName(ctx, uri) ?: "file"
-            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-            if (bytes.size > MAX_ATTACHMENT_BYTES) return null
-            val id = newId()
-            fileFor(ctx, id).writeBytes(MediaCrypto.encrypt(bytes))
-            id to name
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     fun fileFor(ctx: Context, id: String): File {
         val safe = id.replace(Regex("[^A-Za-z0-9_-]"), "_")
         return File(dir(ctx), "$PREFIX$safe")
+    }
+
+    /** 新附件的本地 id；先登记进编辑草稿再落盘，见 App.importNoteAttachment */
+    fun newId(): String {
+        val alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+        val rnd = SecureRandom()
+        return buildString { repeat(16) { append(alphabet[rnd.nextInt(alphabet.length)]) } }
     }
 
     fun read(ctx: Context, id: String): ByteArray? = try {
@@ -47,7 +42,7 @@ object NoteFiles {
     }
 
     fun write(ctx: Context, id: String, bytes: ByteArray) {
-        // 同步导入路径不限大小（KDBX 里已有的附件不能因为上限被丢弃）；用户新增走 save() 的 25MB 限制
+        // 同步导入路径不限大小（KDBX 里已有的附件不能因为上限被丢弃）；用户新增走 readForImport() 的 25MB 限制
         fileFor(ctx, id).writeBytes(MediaCrypto.encrypt(bytes))
     }
 
@@ -55,7 +50,10 @@ object NoteFiles {
         try { fileFor(ctx, id).delete() } catch (_: Exception) {}
     }
 
-    /** 打开/分享用：先把密文解密到 cache 目录，再返回 FileProvider Uri */
+    /**
+     * 打开/分享用：先把密文解密到 cache 目录，再返回 FileProvider Uri。
+     * 解密要读整个文件，调用方放 IO 线程；明文副本在回到前台/启动时由 App.clearShareCache 清掉。
+     */
     fun providerUri(ctx: Context, id: String, name: String): Uri {
         val bytes = read(ctx, id) ?: throw IllegalStateException("附件不存在")
         val shareDir = File(ctx.cacheDir, "notes_share").apply { mkdirs() }
@@ -70,6 +68,41 @@ object NoteFiles {
     }
 
     private const val MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+
+    /**
+     * 从系统选择器读附件：返回 (原文件名, 内容)。
+     * 超过 25MB、空文件或读取失败返回 null。会阻塞读盘，调用方放 IO 线程。
+     */
+    fun readForImport(ctx: Context, uri: Uri): Pair<String, ByteArray>? {
+        return try {
+            val name = queryName(ctx, uri) ?: "file"
+            // 先问大小再读内容：选到超大文件时不要先把整个文件读进内存
+            val declared = runCatching {
+                ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+            }.getOrDefault(-1L)
+            if (declared > MAX_ATTACHMENT_BYTES) return null
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { readUpTo(it, MAX_ATTACHMENT_BYTES) }
+                ?: return null
+            if (bytes.isEmpty() || bytes.size > MAX_ATTACHMENT_BYTES) null else name to bytes
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 最多读到 max + 一个缓冲区为止：多读出来的部分只用来判断是否超限，
+     * 这样不需要先把整个大文件读完才发现超限。
+     */
+    internal fun readUpTo(input: InputStream, max: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (out.size() <= max) {
+            val n = input.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
 
     fun mimeOf(name: String): String = when {
         name.endsWith(".pdf", true) -> "application/pdf"
@@ -93,12 +126,6 @@ object NoteFiles {
         } ?: uri.lastPathSegment?.substringAfterLast('/')
     } catch (_: Exception) {
         null
-    }
-
-    private fun newId(): String {
-        val alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
-        val rnd = SecureRandom()
-        return buildString { repeat(16) { append(alphabet[rnd.nextInt(alphabet.length)]) } }
     }
 }
 

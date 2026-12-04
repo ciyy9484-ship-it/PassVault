@@ -13,6 +13,10 @@ internal class NoteDraftFiles(
     fun stageAttachment(id: String) { stagedAttachments += id }
     fun stageImage(id: String) { stagedImages += id }
 
+    /** 草稿仍在引用的媒体：原有的 + 本次新增的。保存前它们还没写进任何条目，不能当成孤儿清掉 */
+    fun referencedAttachments(): Set<String> = originalAttachments + stagedAttachments
+    fun referencedImages(): Set<String> = originalImages + stagedImages
+
     fun removeAttachment(id: String) {
         if (id in originalAttachments) removedAttachments += id
     }

@@ -246,10 +246,13 @@ fun MdRich(markdown: String, modifier: Modifier = Modifier) {
 @Composable
 private fun NoteImageBlock(imageId: String) {
     var bmp by remember(imageId) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var missing by remember(imageId) { mutableStateOf(false) }
     LaunchedEffect(imageId) {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             NoteImages.load(imageId)
-        }?.let { bmp = it }
+        }
+        bmp = loaded
+        missing = loaded == null
     }
     val loaded = bmp
     if (loaded != null) {
@@ -263,7 +266,8 @@ private fun NoteImageBlock(imageId: String) {
         }
     } else {
         Text(
-            "🖼️ 图片加载中…",
+            // 文件确实不在时不要一直显示「加载中」
+            if (missing) "🖼️ 图片文件不存在（可能还没同步到这台设备）" else "🖼️ 图片加载中…",
             fontSize = 12.5.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.padding(vertical = 6.dp),

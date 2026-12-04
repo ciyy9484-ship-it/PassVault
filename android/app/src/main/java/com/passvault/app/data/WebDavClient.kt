@@ -109,7 +109,7 @@ class WebDavClient(private val cfg: DavConfig) {
                 val cost = System.currentTimeMillis() - start
                 AppLog.log("dav", "$action ${request.method} ${shortUrl(request.url.toString())} 网络异常 (${cost}ms)", e)
                 lastError = Exception("网络错误：${e.message ?: e.javaClass.simpleName}", e)
-                if (attempt == 1) throw lastError!!
+                if (attempt == 1) throw lastError
             }
         }
         throw lastError ?: Exception("$action 失败")
@@ -225,6 +225,12 @@ class WebDavClient(private val cfg: DavConfig) {
         }
     }
 
+    /**
+     * COPY / MOVE 的 Destination 头必须是绝对 URI，且要和请求行用同一套编码：
+     * 直接拼字符串的话，中文或带空格的目录名会以原始字符进请求头，OkHttp 直接拒绝。
+     */
+    private fun destination(url: String): String = url.toHttpUrl().toString()
+
     /** PUT 的一次性 body：避免 OkHttp 在连接层自动重发，造成假 412 */
     private fun oneShot(bytes: ByteArray, type: String): RequestBody =
         object : RequestBody() {
@@ -260,17 +266,22 @@ class WebDavClient(private val cfg: DavConfig) {
                 if (resp.code == 412) throw DavException(412, "文件已被其他设备创建（412），本次未覆盖；请重新同步合并")
                 if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
             }
-            verifyUploaded()
+            // 新建没有「上一版」可恢复：回滚就是删掉这份可能不完整的新文件，下次同步会重建
+            verifyUploaded {
+                execute(req(kdbxUrl(), "DELETE"), "回滚新建文件", retry = false).use { it.isSuccessful }
+            }
             return
         }
-        // 先尽力留一份服务端备份（COPY 很快，不支持就算了）
-        runCatching {
+        // 先尽力留一份服务端备份（COPY 很快，不支持就算了）。
+        // COPY 的请求 URI 是源文件，Destination 才是目标：把正式文件拷成 .bak，方向不能反。
+        val backupMade = runCatching {
             execute(
-                req(backupUrl(), "COPY", headers = listOf("Destination" to kdbxUrl(), "Overwrite" to "T")),
+                req(kdbxUrl(), "COPY", headers = listOf("Destination" to destination(backupUrl()), "Overwrite" to "T")),
                 "备份",
                 retry = false,
-            ).use { if (!it.isSuccessful) AppLog.log("dav", "备份失败 HTTP ${it.code}") }
-        }
+            ).use { it.isSuccessful }
+        }.getOrDefault(false)
+        if (!backupMade) AppLog.log("dav", "未能生成 .bak 备份，本次上传失败时无法回滚")
 
         val tmp = tmpUrl()
         try {
@@ -280,20 +291,15 @@ class WebDavClient(private val cfg: DavConfig) {
 
             // MOVE 前校验正式文件没被别人改过（缩小竞态窗口；MOVE 本身不带条件头）
             val meta = metaOf(kdbxUrl())
-            if (createOnly && meta != null) {
-                throw DavException(412, "文件已被其他设备创建（412），本次未覆盖；请重新同步合并")
-            }
-            if (!createOnly) {
-                val etagMismatch = ifMatch != null && meta?.etag != null && meta.etag != ifMatch
-                val timeMismatch = ifMatch == null && ifUnmodifiedSince != null &&
-                    meta?.lastModified != null && meta.lastModified != ifUnmodifiedSince
-                if (etagMismatch || timeMismatch) {
-                    throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
-                }
+            val etagMismatch = ifMatch != null && meta?.etag != null && meta.etag != ifMatch
+            val timeMismatch = ifMatch == null && ifUnmodifiedSince != null &&
+                meta?.lastModified != null && meta.lastModified != ifUnmodifiedSince
+            if (etagMismatch || timeMismatch) {
+                throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
             }
 
             val moved = execute(
-                req(tmp, "MOVE", headers = listOf("Destination" to kdbxUrl(), "Overwrite" to "T")),
+                req(tmp, "MOVE", headers = listOf("Destination" to destination(kdbxUrl()), "Overwrite" to "T")),
                 "替换正式文件",
                 retry = false,
             )
@@ -301,7 +307,6 @@ class WebDavClient(private val cfg: DavConfig) {
                 // 服务器不支持 MOVE：回退为直接 PUT（仍是条件写入）
                 moved.close()
                 val headers = buildList {
-                    if (createOnly) add("If-None-Match" to "*")
                     if (ifMatch != null) add("If-Match" to ifMatch)
                     if (ifMatch == null && ifUnmodifiedSince != null) add("If-Unmodified-Since" to ifUnmodifiedSince)
                 }
@@ -315,7 +320,14 @@ class WebDavClient(private val cfg: DavConfig) {
                     if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "替换正式文件"))
                 }
             }
-            verifyUploaded()
+            // 只恢复本次刚做的那份备份；没备份成功就不动远端，避免拿旧的 .bak 覆盖
+            verifyUploaded {
+                backupMade && execute(
+                    req(backupUrl(), "COPY", headers = listOf("Destination" to destination(kdbxUrl()), "Overwrite" to "T")),
+                    "恢复备份",
+                    retry = false,
+                ).use { it.isSuccessful }
+            }
         } catch (e: Exception) {
             // 失败时清掉临时文件；正式文件保持原样
             runCatching { execute(req(tmp, "DELETE"), "清理临时文件", retry = false).close() }
@@ -323,8 +335,11 @@ class WebDavClient(private val cfg: DavConfig) {
         }
     }
 
-    /** 上传后回读文件头，确认远端不是截断/空文件；失败时尝试从 .bak 恢复 */
-    private fun verifyUploaded() {
+    /**
+     * 上传后回读文件头，确认远端不是截断/空文件；失败时用 [rollback] 撤销这次上传。
+     * rollback 返回 false 表示无法回滚（例如服务器不支持 COPY、没有备份可恢复）。
+     */
+    private fun verifyUploaded(rollback: () -> Boolean) {
         val ok = try {
             follow(execute(req(kdbxUrl(), "GET", headers = listOf("Accept" to "application/x-kdbx")), "校验上传"), "校验上传").use { resp ->
                 if (!resp.isSuccessful) false else {
@@ -337,21 +352,15 @@ class WebDavClient(private val cfg: DavConfig) {
             false
         }
         if (ok) return
-        AppLog.log("dav", "上传校验失败，尝试恢复 .bak")
-        val restored = runCatching {
-            execute(
-                req(backupUrl(), "COPY", headers = listOf("Destination" to kdbxUrl(), "Overwrite" to "T")),
-                "恢复备份",
-                retry = false,
-            ).use { it.isSuccessful }
-        }.getOrDefault(false)
+        AppLog.log("dav", "上传校验失败，尝试回滚")
+        val rolledBack = runCatching(rollback).getOrDefault(false)
         throw Exception(
-            if (restored) "上传后校验失败，已从备份恢复；请检查网盘状态后重试"
-            else "上传后校验失败（远端文件可能不完整），且备份恢复失败；请手动检查 passvault.kdbx 与 .bak"
+            if (rolledBack) "上传后校验失败，已回滚到上传前的状态；请检查网盘状态后重试"
+            else "上传后校验失败（远端文件可能不完整），且无法回滚；请手动检查 passvault.kdbx 与 .bak"
         )
     }
 
-    /** 创建目录（支持多级 dir）；已存在等情况忽略，但最后一层失败会抛出 */
+    /** 创建目录（支持多级 dir）；已存在等情况忽略。创建失败只记日志，由后续上传去报错 */
     fun mkcol() {
         ensureDir()
     }

@@ -48,7 +48,10 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.extra.SuperDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 详情页行类型 */
 private enum class RowKind { TEXT, SECRET, URL, DATE }
@@ -287,16 +290,23 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            runCatching {
-                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
-                                intent.setDataAndType(
-                                    com.passvault.app.data.NoteFiles.providerUri(App.appContext, att.id, att.name),
-                                    com.passvault.app.data.NoteFiles.mimeOf(att.name),
-                                )
-                                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                App.appContext.startActivity(intent)
-                            }.onFailure { App.toast("无法打开此附件") }
+                            // 解密要读整个附件：放 IO 线程，大文件不会卡住点击
+                            App.scope.launch {
+                                val intent = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                                            setDataAndType(
+                                                com.passvault.app.data.NoteFiles.providerUri(App.appContext, att.id, att.name),
+                                                com.passvault.app.data.NoteFiles.mimeOf(att.name),
+                                            )
+                                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                    }.getOrNull()
+                                }
+                                val opened = intent != null && runCatching { App.appContext.startActivity(intent) }.isSuccess
+                                if (!opened) App.toast("无法打开此附件")
+                            }
                         }
                         .padding(vertical = 6.dp),
                 ) {

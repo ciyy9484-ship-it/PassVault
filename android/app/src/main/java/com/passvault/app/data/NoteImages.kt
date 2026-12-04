@@ -46,8 +46,11 @@ object NoteImages {
         return d
     }
 
-    /** 新图入库：压缩为 PNG，返回 imageId */
-    fun save(ctx: android.content.Context, source: android.net.Uri): String? {
+    /**
+     * 从系统选择器读图并压缩成 PNG，返回文件内容；失败返回 null。
+     * 解码比较慢，调用方放 IO 线程，再用 write(imageId, bytes) 落盘。
+     */
+    fun readForInsert(ctx: android.content.Context, source: android.net.Uri): ByteArray? {
         return try {
             val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 ImageDecoder.decodeBitmap(
@@ -58,14 +61,17 @@ object NoteImages {
                 android.provider.MediaStore.Images.Media.getBitmap(ctx.contentResolver, source)
             } ?: return null
             val scaled = scaleDown(bitmap, 1080)
-            val id = newId()
-            val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.PNG, 88, out)
-            write(id, out.toByteArray())
-            id
+            ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.PNG, 88, it) }.toByteArray()
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** 新插图的本地 id；先登记进编辑草稿再落盘，见 App.importNoteImage */
+    fun newId(): String {
+        val alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+        val rnd = SecureRandom()
+        return buildString { repeat(16) { append(alphabet[rnd.nextInt(alphabet.length)]) } }
     }
 
     fun write(imageId: String, bytes: ByteArray) {
@@ -88,12 +94,6 @@ object NoteImages {
         val img = bmp.asImageBitmap()
         memory.put(imageId, img)
         return img
-    }
-
-    private fun newId(): String {
-        val alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
-        val rnd = SecureRandom()
-        return buildString { repeat(16) { append(alphabet[rnd.nextInt(alphabet.length)]) } }
     }
 
     private fun scaleDown(src: Bitmap, maxSide: Int): Bitmap {

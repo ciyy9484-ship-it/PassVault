@@ -94,18 +94,8 @@ fun MainScreen() {
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
-                if (tab == 2) TopAppBar(
-                    largeTitle = "",
-                    title = "设置",
-                    actions = {
-                        if (tab == 0) {
-                            TextButton(text = "＋ 新增", onClick = { openDefaultForTab() })
-                        }
-                        if (tab == 0 || tab == 1) {
-                            TextButton(text = "⟳", enabled = !App.syncing && !App.bwPulling, onClick = { App.syncAll() })
-                        }
-                    },
-                )
+                // 只有设置页需要标题栏；密码页 / 笔记页的「新增」「同步」按钮在各自页面内
+                if (tab == 2) TopAppBar(largeTitle = "", title = "设置")
             },
             bottomBar = { BottomNav(current = tab, onSelect = { App.tab = it }) },
             floatingActionButton = {

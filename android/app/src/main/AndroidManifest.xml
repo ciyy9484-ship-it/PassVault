@@ -25,9 +25,10 @@
             </intent-filter>
         </activity>
 
+        <!-- 用 ${applicationId} 而不是写死包名：装独立包名的测试副本时不会和正式版的 authority 冲突 -->
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="com.passvault.app.files"
+            android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data

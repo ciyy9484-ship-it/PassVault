@@ -111,4 +111,77 @@ class SyncConflictTest {
         assertEquals("remote-new", merged.items.single().fields["password"])
         assertTrue(!merged.items.single().deleted)
     }
+
+    @Test
+    fun `re-merging the same conflict does not add a second copy`() {
+        val base = item()
+        val remote = item(updatedAt = 3000, username = "remote-user")
+        val first = App.mergeVaults(
+            Vault(items = mutableListOf(item(updatedAt = 2000, password = "local-pass"))),
+            Vault(items = mutableListOf(remote)),
+            baseOf(base),
+        ).first
+        // 第一次合并后上传失败（或 412 后重新合并）：本地带着冲突副本、基线没变，同一个远端版本再次冲突
+        val second = App.mergeVaults(first, Vault(items = mutableListOf(remote)), baseOf(base)).first
+        assertEquals(first.items.size, second.items.size)
+        assertEquals(1, second.items.count { it.fields[App.CONFLICT_OF] != null })
+        assertEquals("local-pass", second.items.single { it.fields[App.CONFLICT_OF] != null }.fields["password"])
+    }
+
+    @Test
+    fun `re-merging a conflict lost by the remote side does not add a second copy`() {
+        val base = item()
+        val localWins = item(updatedAt = 5000, password = "local-pass")
+        val first = App.mergeVaults(
+            Vault(items = mutableListOf(localWins)),
+            Vault(items = mutableListOf(item(updatedAt = 3000, username = "remote-user"))),
+            baseOf(base),
+        ).first
+        assertEquals(2, first.items.size)
+        val second = App.mergeVaults(
+            first,
+            Vault(items = mutableListOf(item(updatedAt = 3000, username = "remote-user"))),
+            baseOf(base),
+        ).first
+        assertEquals(2, second.items.size)
+    }
+
+    @Test
+    fun `a different losing version still gets its own copy`() {
+        val base = item()
+        val remote = item(updatedAt = 3000, username = "remote-user")
+        val first = App.mergeVaults(
+            Vault(items = mutableListOf(item(updatedAt = 2000, password = "local-pass"))),
+            Vault(items = mutableListOf(remote)),
+            baseOf(base),
+        ).first
+        // 用户之后又把这条改成别的内容，再次和同一个远端版本冲突：内容不同，各留一份
+        val winner = first.items.single { it.fields[App.CONFLICT_OF] == null }
+        val edited = winner.copy(fields = mutableMapOf("username" to winner.fields["username"]!!, "password" to "local-pass-2"), updatedAt = 6000)
+        val localAgain = Vault(items = (mutableListOf(edited) + first.items.filter { it.fields[App.CONFLICT_OF] != null }).toMutableList())
+        val second = App.mergeVaults(
+            localAgain,
+            Vault(items = mutableListOf(remote)),
+            baseOf(base),
+        ).first
+        assertEquals(2, second.items.count { it.fields[App.CONFLICT_OF] != null })
+    }
+
+    @Test
+    fun `an older backup never replaces newer local items`() {
+        val current = item(updatedAt = 3000, password = "new-pass")
+        val backup = item(updatedAt = 1000, password = "old-pass")
+        val local = Vault(items = mutableListOf(current))
+        // 导入文件不是同步对端，必须走「无基线」合并：本地较新的内容保留
+        val merged = App.mergeVaults(local, Vault(items = mutableListOf(backup))).first
+        assertEquals("new-pass", merged.items.single().fields["password"])
+        // 只存在于备份里的条目照常补回
+        val onlyInBackup = VaultItem(
+            id = "22222222-2222-2222-2222-222222222222", type = "password", title = "仅备份里有",
+            updatedAt = 1000, fields = mutableMapOf("password" to "x"),
+        )
+        val withExtra = App.mergeVaults(local, Vault(items = mutableListOf(backup, onlyInBackup))).first
+        assertEquals(setOf(current.id, onlyInBackup.id), withExtra.items.map { it.id }.toSet())
+        assertEquals("new-pass", withExtra.items.single { it.id == current.id }.fields["password"])
+    }
 }
