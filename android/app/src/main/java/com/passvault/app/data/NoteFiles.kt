@@ -26,8 +26,9 @@ object NoteFiles {
         return try {
             val name = queryName(ctx, uri) ?: "file"
             val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            if (bytes.size > MAX_ATTACHMENT_BYTES) return null
             val id = newId()
-            fileFor(ctx, id).writeBytes(bytes)
+            fileFor(ctx, id).writeBytes(MediaCrypto.encrypt(bytes))
             id to name
         } catch (_: Exception) {
             null
@@ -40,26 +41,35 @@ object NoteFiles {
     }
 
     fun read(ctx: Context, id: String): ByteArray? = try {
-        fileFor(ctx, id).takeIf { it.exists() }?.readBytes()
+        fileFor(ctx, id).takeIf { it.exists() }?.let { MediaCrypto.decrypt(it.readBytes()) }
     } catch (_: Exception) {
         null
     }
 
     fun write(ctx: Context, id: String, bytes: ByteArray) {
-        fileFor(ctx, id).writeBytes(bytes)
+        // 同步导入路径不限大小（KDBX 里已有的附件不能因为上限被丢弃）；用户新增走 save() 的 25MB 限制
+        fileFor(ctx, id).writeBytes(MediaCrypto.encrypt(bytes))
     }
 
     fun remove(ctx: Context, id: String) {
         try { fileFor(ctx, id).delete() } catch (_: Exception) {}
     }
 
-    /** 打开/分享用：FileProvider Uri（需 manifest 注册 provider） */
-    fun providerUri(ctx: Context, id: String, name: String): Uri =
-        androidx.core.content.FileProvider.getUriForFile(
+    /** 打开/分享用：先把密文解密到 cache 目录，再返回 FileProvider Uri */
+    fun providerUri(ctx: Context, id: String, name: String): Uri {
+        val bytes = read(ctx, id) ?: throw IllegalStateException("附件不存在")
+        val shareDir = File(ctx.cacheDir, "notes_share").apply { mkdirs() }
+        val safeName = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(80).ifBlank { "file" }
+        val out = File(shareDir, "${id.take(12)}-$safeName")
+        out.writeBytes(bytes)
+        return androidx.core.content.FileProvider.getUriForFile(
             ctx,
             ctx.packageName + ".files",
-            fileFor(ctx, id),
+            out,
         )
+    }
+
+    private const val MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 
     fun mimeOf(name: String): String = when {
         name.endsWith(".pdf", true) -> "application/pdf"

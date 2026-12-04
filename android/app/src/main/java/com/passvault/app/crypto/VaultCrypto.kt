@@ -23,15 +23,25 @@ object VaultCrypto {
     class BadPasswordException : Exception("主密码错误")
     class FormatException(message: String) : Exception(message)
 
-    fun deriveKey(password: String, salt: ByteArray, iterations: Int): SecretKey {
+    fun deriveKey(password: CharArray, salt: ByteArray, iterations: Int): SecretKey {
         require(iterations in MIN_ITERATIONS..MAX_ITERATIONS) { "PBKDF2 迭代数超出支持范围" }
         require(salt.size == 16) { "PBKDF2 盐长度非法" }
-        val spec = PBEKeySpec(password.toCharArray(), salt, iterations, 256)
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        return SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
+        // 复制一份再交给 PBEKeySpec：避免某些 JDK 实现清空调用方持有的 CharArray
+        val copy = password.copyOf()
+        val spec = PBEKeySpec(copy, salt, iterations, 256)
+        try {
+            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            return SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
+        } finally {
+            spec.clearPassword()
+            copy.fill('\u0000')
+        }
     }
 
-    fun encrypt(password: String, plain: String): ByteArray {
+    fun deriveKey(password: String, salt: ByteArray, iterations: Int): SecretKey =
+        deriveKey(password.toCharArray(), salt, iterations)
+
+    fun encrypt(password: CharArray, plain: String): ByteArray {
         val salt = ByteArray(16).also { random.nextBytes(it) }
         val iv = ByteArray(12).also { random.nextBytes(it) }
         val key = deriveKey(password, salt, DEFAULT_ITERATIONS)
@@ -53,7 +63,9 @@ object VaultCrypto {
         return out
     }
 
-    fun decrypt(password: String, data: ByteArray): String {
+    fun encrypt(password: String, plain: String): ByteArray = encrypt(password.toCharArray(), plain)
+
+    fun decrypt(password: CharArray, data: ByteArray): String {
         if (data.size < 37 || !data.copyOfRange(0, 4).contentEquals(MAGIC)) {
             throw FormatException("不是 PassVault 文件")
         }
@@ -83,4 +95,6 @@ object VaultCrypto {
         }
         return String(plain, Charsets.UTF_8)
     }
+
+    fun decrypt(password: String, data: ByteArray): String = decrypt(password.toCharArray(), data)
 }

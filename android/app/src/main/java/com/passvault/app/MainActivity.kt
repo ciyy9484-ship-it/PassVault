@@ -1,6 +1,7 @@
 package com.passvault.app
 
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -25,6 +26,8 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // 禁止截图 / 录屏 / 最近任务缩略图出现保险库内容
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         App.init(this)
         setContent { PassVaultApp() }
     }

@@ -39,11 +39,8 @@ object TypeDefs {
         TypeMeta("custom", "自定义", "📦", Color(0xFFFF2D55)),
     )
 
-    /** 通行密钥不在手动新建的类型列表里，只用于展示 */
-    val passkey = TypeMeta("passkey", "通行密钥", "🔑", Color(0xFF5856D6))
-
     fun of(type: String): TypeMeta =
-        all.find { it.type == type } ?: if (type == "passkey") passkey else all.last()
+        all.find { it.type == type } ?: all.last()
 }
 
 fun itemSummary(it: VaultItem): String {
@@ -56,8 +53,6 @@ fun itemSummary(it: VaultItem): String {
         "domain" -> listOf(f["domain"], f["registrar"], f["expiresAt"]?.let { "到期 $it" })
             .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
         "cert" -> listOf(f["domain"], f["issuer"], f["expiresAt"]?.let { "到期 $it" })
-            .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
-        "passkey" -> listOf(f["pkUserName"], f["pkRpId"])
             .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
         "note" -> (f["content"] ?: "").take(60)
         "custom" -> it.entries.map { it.key }.filter { it.isNotBlank() }.joinToString(" / ")
@@ -231,20 +226,43 @@ private fun TotpCountdownText() {
     }
 }
 
+private const val CLIP_LABEL = "PassVault"
+private const val CLIP_CLEAR_MS = 45_000L
+private val clipHandler = android.os.Handler(android.os.Looper.getMainLooper())
+private var clipClearTask: Runnable? = null
+
 /**
  * 复制敏感内容（密码 / 验证码 / 私钥）：
- * 标记 EXTRA_IS_SENSITIVE，让系统剪贴板预览和部分输入法不展示明文。
+ * 标记 EXTRA_IS_SENSITIVE，并在 45 秒后自动清空（只清自己写入的内容）。
  */
 fun copySensitive(context: android.content.Context, text: String): Boolean = try {
     val cm = context.getSystemService(android.content.ClipboardManager::class.java)
     if (cm == null) false else {
-        val clip = android.content.ClipData.newPlainText("PassVault", text)
+        val clip = android.content.ClipData.newPlainText(CLIP_LABEL, text)
         clip.description.extras = android.os.PersistableBundle().apply {
             putBoolean("android.content.extra.IS_SENSITIVE", true)
         }
         cm.setPrimaryClip(clip)
+        clipClearTask?.let { clipHandler.removeCallbacks(it) }
+        val task = Runnable {
+            runCatching {
+                if (cm.primaryClip?.description?.label == CLIP_LABEL) cm.clearPrimaryClip()
+            }
+        }
+        clipClearTask = task
+        clipHandler.postDelayed(task, CLIP_CLEAR_MS)
         true
     }
 } catch (_: Exception) {
     false
+}
+
+/** 锁库 / 清空数据时立刻清掉剪贴板里的敏感内容 */
+fun clearSensitiveClipboard(context: android.content.Context) {
+    clipClearTask?.let { clipHandler.removeCallbacks(it) }
+    clipClearTask = null
+    runCatching {
+        val cm = context.getSystemService(android.content.ClipboardManager::class.java) ?: return
+        if (cm.primaryClip?.description?.label == CLIP_LABEL) cm.clearPrimaryClip()
+    }
 }

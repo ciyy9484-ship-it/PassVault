@@ -42,6 +42,7 @@ data class BwCipher(
     val key: String? = null,         // 条目密钥 cipherstring（可选）
     val favorite: Boolean = false,
     val deletedDate: String? = null, // 非空表示在回收站
+    val revisionDate: String? = null, // 服务端最后修改时间（ISO 8601），用于冲突保护
     val login: BwLogin? = null,
     val card: BwCard? = null,
     val identity: BwIdentity? = null,

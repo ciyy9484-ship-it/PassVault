@@ -71,12 +71,12 @@ object NoteImages {
     fun write(imageId: String, bytes: ByteArray) {
         val f = fileFor(App.appContext, imageId)
         f.parentFile?.mkdirs()
-        f.writeBytes(bytes)
+        f.writeBytes(MediaCrypto.encrypt(bytes))
         memory.remove(imageId)
     }
 
     fun read(imageId: String): ByteArray? = try {
-        fileFor(App.appContext, imageId).takeIf { it.exists() }?.readBytes()
+        fileFor(App.appContext, imageId).takeIf { it.exists() }?.let { MediaCrypto.decrypt(it.readBytes()) }
     } catch (_: Exception) {
         null
     }

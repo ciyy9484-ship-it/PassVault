@@ -1,14 +1,22 @@
 package com.passvault.app.data
 
 import android.content.Context
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** 本机加密缓存（filesDir/vault.bin），内容与 WebDAV 上的文件完全一致 */
 object VaultStore {
 
     private val cacheCommitLock = Any()
+    private val baseJson = Json { ignoreUnknownKeys = true }
 
     private fun file(ctx: Context) = File(ctx.filesDir, "vault.bin")
+    private fun baseFile(ctx: Context) = File(ctx.filesDir, "sync_base.json")
 
     fun readCache(ctx: Context): ByteArray? {
         val f = file(ctx)
@@ -22,18 +30,30 @@ object VaultStore {
     fun writeCacheIf(ctx: Context, bytes: ByteArray, mayCommit: () -> Boolean): Boolean = synchronized(cacheCommitLock) {
         if (!mayCommit()) return@synchronized false
         val tmp = File(ctx.filesDir, "vault.bin.tmp")
-        tmp.writeBytes(bytes)
+        // 先落盘并 fsync，再原子替换；任一步失败都保留旧缓存，绝不直接截断写正式文件
+        try {
+            FileOutputStream(tmp).use { out ->
+                out.write(bytes)
+                out.flush()
+                out.fd.sync()
+            }
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
+        }
         if (!mayCommit()) {
             tmp.delete()
             return@synchronized false
         }
-        if (!tmp.renameTo(file(ctx))) {
-            if (!mayCommit()) {
+        try {
+            Files.move(tmp.toPath(), file(ctx).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (_: Exception) {
+            try {
+                Files.move(tmp.toPath(), file(ctx).toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } catch (e: Exception) {
                 tmp.delete()
-                return@synchronized false
+                throw e
             }
-            file(ctx).writeBytes(bytes)
-            tmp.delete()
         }
         true
     }
@@ -41,5 +61,24 @@ object VaultStore {
     fun clearCache(ctx: Context) = synchronized(cacheCommitLock) {
         file(ctx).delete()
         File(ctx.filesDir, "vault.bin.tmp").delete()
+        baseFile(ctx).delete()
+    }
+
+    /** 上次成功同步后的条目指纹（id → SHA-256），用于三方合并识别真正的冲突 */
+    fun readBaseHashes(ctx: Context): Map<String, String> = try {
+        val f = baseFile(ctx)
+        if (!f.exists()) emptyMap()
+        else baseJson.decodeFromString(MapSerializer(String.serializer(), String.serializer()), f.readText())
+    } catch (_: Exception) {
+        emptyMap()
+    }
+
+    fun writeBaseHashes(ctx: Context, hashes: Map<String, String>) {
+        try {
+            val tmp = File(ctx.filesDir, "sync_base.json.tmp")
+            tmp.writeText(baseJson.encodeToString(MapSerializer(String.serializer(), String.serializer()), hashes))
+            Files.move(tmp.toPath(), baseFile(ctx).toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: Exception) {
+        }
     }
 }

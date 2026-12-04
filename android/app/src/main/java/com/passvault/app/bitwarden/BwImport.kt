@@ -23,6 +23,7 @@ object BwImport {
         val skippedErr: Int,
         val userKey: ByteArray?,      // 登录路径返回（64B），供保存会话
         val refreshToken: String?,    // 登录路径返回
+        val revisions: Map<String, Long> = emptyMap(), // cipherId → 服务端 revisionDate（毫秒）
     )
 
     /** 首次登录并拉取（需要主密码，可选 2FA 验证码） */
@@ -172,6 +173,7 @@ object BwImport {
         }
 
         val mapped = mutableListOf<VaultItem>()
+        val revisions = mutableMapOf<String, Long>()
         var org = 0
         var trash = 0
         var err = 0
@@ -274,13 +276,29 @@ object BwImport {
             if (!folder.isNullOrBlank()) item.tags = listOf(folder)
 
             mapped.add(item)
+            parseRevision(c.revisionDate)?.let { revisions[id] = it }
         }
 
         return BwPullResult(
             mapped = mapped,
             skippedOrg = org, skippedTrash = trash, skippedErr = err,
             userKey = userKey, refreshToken = refresh,
+            revisions = revisions,
         )
+    }
+
+    /** Bitwarden revisionDate（ISO 8601，可能带小数秒）→ 毫秒 */
+    private fun parseRevision(raw: String?): Long? {
+        if (raw.isNullOrBlank()) return null
+        return try {
+            java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
+        } catch (_: Exception) {
+            try {
+                java.time.Instant.parse(raw).toEpochMilli()
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
     private fun addEntry(item: VaultItem, key: String, value: String?, secret: Boolean) {

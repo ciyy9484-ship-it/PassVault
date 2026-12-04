@@ -1,12 +1,15 @@
 package com.passvault.app.data
 
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 data class DavConfig(
@@ -19,12 +22,14 @@ data class DavConfig(
 /** WebDAV 错误：带 HTTP 状态码和给用户看的中文说明 */
 class DavException(val code: Int, override val message: String) : Exception(message)
 
-/** 远端 KDBX 内容 + 可用于 If-Match 的强 ETag（同源时才保留） */
-data class DavFile(val bytes: ByteArray, val etag: String?)
+/** 远端 KDBX 内容 + 可用于 If-Match 的强 ETag / If-Unmodified-Since 的 Last-Modified（同源时才保留） */
+data class DavFile(val bytes: ByteArray, val etag: String?, val lastModified: String? = null)
 
 /**
  * WebDAV 客户端（OkHttp）。
- * 参考 Keyguard 的网络层做法：统一 User-Agent、失败重试一次、错误带类型和可读信息、全流程记日志。
+ *
+ * 上传策略：先 PUT 到临时文件，再 MOVE 覆盖正式文件（服务器不支持 MOVE 时回退为直接 PUT）。
+ * 这样上传中断只会留下临时文件，不会把唯一的远端库截断。覆盖前尽力保留一份 .bak。
  */
 class WebDavClient(private val cfg: DavConfig) {
 
@@ -32,6 +37,7 @@ class WebDavClient(private val cfg: DavConfig) {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
+        .callTimeout(120, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .followRedirects(false)
         .followSslRedirects(false)
@@ -41,6 +47,8 @@ class WebDavClient(private val cfg: DavConfig) {
     private fun dirUrl() = base() + "/" + cfg.dir.trim('/')
     private fun kdbxUrl() = dirUrl() + "/passvault.kdbx"
     private fun legacyUrl() = dirUrl() + "/vault.bin"
+    private fun tmpUrl() = dirUrl() + "/passvault.kdbx.upload-" + UUID.randomUUID().toString().take(8)
+    private fun backupUrl() = dirUrl() + "/passvault.kdbx.bak"
 
     private fun auth(): String? {
         if (cfg.user.isBlank() && cfg.pass.isBlank()) return null
@@ -50,14 +58,15 @@ class WebDavClient(private val cfg: DavConfig) {
     private fun req(
         url: String,
         method: String,
-        body: okhttp3.RequestBody? = null,
+        body: RequestBody? = null,
         headers: List<Pair<String, String>> = emptyList(),
+        withAuth: Boolean = true,
     ): Request {
         val b = Request.Builder()
             .url(url)
             .header("User-Agent", "PassVault/Android")
             .method(method, body)
-        auth()?.let { b.header("Authorization", it) }
+        if (withAuth) auth()?.let { b.header("Authorization", it) }
         headers.forEach { (k, v) -> b.header(k, v) }
         return b.build()
     }
@@ -74,12 +83,11 @@ class WebDavClient(private val cfg: DavConfig) {
         else -> "$action 失败：HTTP $code"
     }
 
-    /** 日志里只保留短路径，避免把签名 URL 整个写进去 */
+    /** 日志里只保留路径，去掉 query、fragment 与 userinfo，避免凭据/签名写进日志 */
     private fun shortUrl(u: String): String {
-        // 去掉 query/fragment，避免把签名 URL 的 token 写进可复制的日志
-        val clean = u.substringBefore('?').substringBefore('#')
-        val path = clean.substringAfter("://", clean).substringAfter("/", "")
-        return "/" + path.take(80) + if (path.length > 80) "…" else ""
+        val path = u.toHttpUrlOrNull()?.encodedPath ?: return "/…"
+        val clean = path.trimStart('/')
+        return "/" + clean.take(80) + if (clean.length > 80) "…" else ""
     }
 
     /** 执行请求；网络异常或 5xx 重试一次，并记录耗时与状态码 */
@@ -166,7 +174,11 @@ class WebDavClient(private val cfg: DavConfig) {
         }
     }
 
-    /** KDBX 主格式：远端不存在返回 null；同源强 ETag 一并带回用于 If-Match */
+    private fun strongEtag(raw: String?): String? = raw?.takeIf { value ->
+        !value.startsWith("W/", ignoreCase = true) && Regex("^\"[^\"]+\"$").matches(value)
+    }
+
+    /** KDBX 主格式：远端不存在返回 null；同源强 ETag / Last-Modified 一并带回用于条件写入 */
     fun getKdbx(): DavFile? {
         val target = kdbxUrl().toHttpUrl()
         val resp = follow(execute(req(kdbxUrl(), "GET", headers = listOf("Accept" to "application/octet-stream")), "下载"), "下载")
@@ -185,43 +197,180 @@ class WebDavClient(private val cfg: DavConfig) {
                     val finalUrl = it.request.url
                     val sameOrigin = finalUrl.scheme == target.scheme &&
                         finalUrl.host == target.host && finalUrl.port == target.port
-                    val raw = it.header("ETag")
-                    val etag = raw?.takeIf { value ->
-                        sameOrigin && !value.startsWith("W/", ignoreCase = true) &&
-                            Regex("^\"[^\"]+\"$").matches(value)
-                    }
-                    DavFile(bytes, etag)
+                    val etag = if (sameOrigin) strongEtag(it.header("ETag")) else null
+                    val lastModified = if (sameOrigin) it.header("Last-Modified") else null
+                    DavFile(bytes, etag, lastModified)
                 }
                 else -> throw DavException(it.code, friendly(it.code, "下载"))
             }
         }
     }
 
-    /**
-     * 上传 KDBX。
-     * - createOnly：新建时带 If-None-Match: *，防止覆盖别人刚建的文件
-     * - ifMatch：更新时带 If-Match，别的设备改过就返回 412，不覆盖
-     */
-    fun putKdbx(bytes: ByteArray, ifMatch: String? = null, createOnly: Boolean = false) {
-        val body = bytes.toRequestBody("application/x-kdbx".toMediaType())
-        val headers = buildList {
-            if (createOnly) add("If-None-Match" to "*")
-            if (ifMatch != null) add("If-Match" to ifMatch)
-        }
-        execute(req(kdbxUrl(), "PUT", body, headers), "上传", retry = false).use { resp ->
-            if (resp.code == 412) {
-                throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
+    private data class RemoteMeta(val etag: String?, val lastModified: String?)
+
+    /** 读取正式文件的当前元数据；不存在返回 null，服务器不支持 PROPFIND 时返回 null */
+    private fun metaOf(url: String): RemoteMeta? {
+        return try {
+            execute(req(url, "PROPFIND", headers = listOf("Depth" to "0")), "探测").use { resp ->
+                when {
+                    resp.code == 404 -> null
+                    resp.code == 207 || resp.isSuccessful ->
+                        RemoteMeta(strongEtag(resp.header("ETag")), resp.header("Last-Modified"))
+                    else -> null
+                }
             }
-            if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
+        } catch (e: Exception) {
+            AppLog.log("dav", "读取文件元数据失败，跳过条件校验", e)
+            null
         }
     }
 
-    /** 创建目录；已存在等情况忽略 */
-    fun mkcol() {
+    /** PUT 的一次性 body：避免 OkHttp 在连接层自动重发，造成假 412 */
+    private fun oneShot(bytes: ByteArray, type: String): RequestBody =
+        object : RequestBody() {
+            override fun contentType() = type.toMediaType()
+            override fun contentLength() = bytes.size.toLong()
+            override fun writeTo(sink: okio.BufferedSink) {
+                sink.write(bytes)
+            }
+            override fun isOneShot(): Boolean = true
+        }
+
+    /**
+     * 上传 KDBX：临时文件 + MOVE 覆盖，成功后回读校验文件头。
+     * - createOnly：远端必须不存在
+     * - ifMatch / ifUnmodifiedSince：远端当前版本必须匹配，否则 412
+     * 服务器不支持 MOVE（405/501）时回退为直接条件 PUT。
+     */
+    fun putKdbx(
+        bytes: ByteArray,
+        ifMatch: String? = null,
+        ifUnmodifiedSince: String? = null,
+        createOnly: Boolean = false,
+    ) {
+        ensureDir()
+        val type = "application/x-kdbx"
+        // 新建：直接条件 PUT，If-None-Match 由服务器原子判定，避免并发覆盖别人刚建的文件
+        if (createOnly) {
+            execute(
+                req(kdbxUrl(), "PUT", oneShot(bytes, type), listOf("If-None-Match" to "*")),
+                "上传",
+                retry = false,
+            ).use { resp ->
+                if (resp.code == 412) throw DavException(412, "文件已被其他设备创建（412），本次未覆盖；请重新同步合并")
+                if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
+            }
+            verifyUploaded()
+            return
+        }
+        // 先尽力留一份服务端备份（COPY 很快，不支持就算了）
+        runCatching {
+            execute(
+                req(backupUrl(), "COPY", headers = listOf("Destination" to kdbxUrl(), "Overwrite" to "T")),
+                "备份",
+                retry = false,
+            ).use { if (!it.isSuccessful) AppLog.log("dav", "备份失败 HTTP ${it.code}") }
+        }
+
+        val tmp = tmpUrl()
         try {
-            execute(req(dirUrl(), "MKCOL"), "创建目录").use { }
+            execute(req(tmp, "PUT", oneShot(bytes, type)), "上传临时文件", retry = false).use { resp ->
+                if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
+            }
+
+            // MOVE 前校验正式文件没被别人改过（缩小竞态窗口；MOVE 本身不带条件头）
+            val meta = metaOf(kdbxUrl())
+            if (createOnly && meta != null) {
+                throw DavException(412, "文件已被其他设备创建（412），本次未覆盖；请重新同步合并")
+            }
+            if (!createOnly) {
+                val etagMismatch = ifMatch != null && meta?.etag != null && meta.etag != ifMatch
+                val timeMismatch = ifMatch == null && ifUnmodifiedSince != null &&
+                    meta?.lastModified != null && meta.lastModified != ifUnmodifiedSince
+                if (etagMismatch || timeMismatch) {
+                    throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
+                }
+            }
+
+            val moved = execute(
+                req(tmp, "MOVE", headers = listOf("Destination" to kdbxUrl(), "Overwrite" to "T")),
+                "替换正式文件",
+                retry = false,
+            )
+            if (moved.code == 405 || moved.code == 501) {
+                // 服务器不支持 MOVE：回退为直接 PUT（仍是条件写入）
+                moved.close()
+                val headers = buildList {
+                    if (createOnly) add("If-None-Match" to "*")
+                    if (ifMatch != null) add("If-Match" to ifMatch)
+                    if (ifMatch == null && ifUnmodifiedSince != null) add("If-Unmodified-Since" to ifUnmodifiedSince)
+                }
+                execute(req(kdbxUrl(), "PUT", oneShot(bytes, type), headers), "上传", retry = false).use { resp ->
+                    if (resp.code == 412) throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
+                    if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
+                }
+                runCatching { execute(req(tmp, "DELETE"), "清理临时文件").close() }
+            } else {
+                moved.use { resp ->
+                    if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "替换正式文件"))
+                }
+            }
+            verifyUploaded()
         } catch (e: Exception) {
-            AppLog.log("dav", "创建目录失败（忽略）", e)
+            // 失败时清掉临时文件；正式文件保持原样
+            runCatching { execute(req(tmp, "DELETE"), "清理临时文件", retry = false).close() }
+            throw e
+        }
+    }
+
+    /** 上传后回读文件头，确认远端不是截断/空文件；失败时尝试从 .bak 恢复 */
+    private fun verifyUploaded() {
+        val ok = try {
+            follow(execute(req(kdbxUrl(), "GET", headers = listOf("Accept" to "application/x-kdbx")), "校验上传"), "校验上传").use { resp ->
+                if (!resp.isSuccessful) false else {
+                    val bytes = resp.body?.bytes() ?: return@use false
+                    KdbxVault.isKdbx(bytes) && bytes.size > 64
+                }
+            }
+        } catch (e: Exception) {
+            AppLog.log("dav", "上传后校验失败", e)
+            false
+        }
+        if (ok) return
+        AppLog.log("dav", "上传校验失败，尝试恢复 .bak")
+        val restored = runCatching {
+            execute(
+                req(backupUrl(), "COPY", headers = listOf("Destination" to kdbxUrl(), "Overwrite" to "T")),
+                "恢复备份",
+                retry = false,
+            ).use { it.isSuccessful }
+        }.getOrDefault(false)
+        throw Exception(
+            if (restored) "上传后校验失败，已从备份恢复；请检查网盘状态后重试"
+            else "上传后校验失败（远端文件可能不完整），且备份恢复失败；请手动检查 passvault.kdbx 与 .bak"
+        )
+    }
+
+    /** 创建目录（支持多级 dir）；已存在等情况忽略，但最后一层失败会抛出 */
+    fun mkcol() {
+        ensureDir()
+    }
+
+    private fun ensureDir() {
+        var acc = base()
+        for (segment in cfg.dir.trim('/').split('/').filter { it.isNotBlank() }) {
+            acc += "/" + segment
+            try {
+                execute(req(acc, "MKCOL"), "创建目录", retry = false).use { resp ->
+                    when {
+                        resp.code == 405 || resp.code == 301 || resp.code == 302 -> Unit // 已存在或已重定向
+                        resp.code == 409 -> throw DavException(409, friendly(409, "创建目录"))
+                        !resp.isSuccessful -> AppLog.log("dav", "创建目录 ${shortUrl(acc)} 返回 ${resp.code}")
+                    }
+                }
+            } catch (e: Exception) {
+                AppLog.log("dav", "创建目录失败（继续尝试上传）", e)
+            }
         }
     }
 

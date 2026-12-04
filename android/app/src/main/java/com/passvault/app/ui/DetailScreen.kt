@@ -332,8 +332,8 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        clipboard.setText(AnnotatedString(item.fields["content"]!!))
-                        App.toast("全文已复制")
+                        copySensitive(context, item.fields["content"]!!)
+                        App.toast("全文已复制（45 秒后自动清除）")
                     }
                     .padding(vertical = 6.dp),
             ) {

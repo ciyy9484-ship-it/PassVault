@@ -16,8 +16,8 @@ android {
         applicationId = "com.passvault.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "1.7.13"
+        versionCode = 32
+        versionName = "1.7.14"
     }
 
     buildTypes {
@@ -51,8 +51,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.activity:activity-compose:1.12.0")
 
-    // 通行密钥：Credential Manager 的提供方（PasskeyProviderService / PublicKeyCredentialEntry）
-    implementation("androidx.credentials:credentials:1.6.0")
     implementation("androidx.fragment:fragment-ktx:1.8.6")
     implementation("androidx.biometric:biometric:1.1.0")
 

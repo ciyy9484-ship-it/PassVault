@@ -113,6 +113,8 @@ object FaviconCache {
                     return@withContext bmp
                 }
             }
+            // 未开启在线图标时只用本地缓存，不把条目域名发给第三方
+            if (!com.passvault.app.data.Prefs.onlineIcons(context)) return@withContext null
             for (source in sourcesFor(domain)) {
                 val bmp = fetch(source) ?: continue
                 try {

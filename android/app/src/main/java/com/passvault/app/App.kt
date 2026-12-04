@@ -16,6 +16,7 @@ import androidx.fragment.app.FragmentActivity
 import com.passvault.app.bitwarden.BwImport
 import com.passvault.app.crypto.VaultCrypto
 import com.passvault.app.data.DavConfig
+import com.passvault.app.data.DavException
 import com.passvault.app.data.Interop
 import com.passvault.app.data.KdbxVault
 import com.passvault.app.data.KeystoreBox
@@ -28,6 +29,7 @@ import com.passvault.app.data.VaultItem
 import com.passvault.app.data.VaultStore
 import com.passvault.app.data.WebDavClient
 import com.passvault.app.data.moveNote
+import com.passvault.app.data.snapshot
 import com.passvault.app.data.vaultJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -73,11 +75,23 @@ object App {
     /** 原地修改 items（删除/收藏/保存）后自增，驱动依赖它的列表立即刷新 */
     var dataVersion by mutableIntStateOf(0)
 
-    private var masterPassword: String? = null
+    // 主密码以 CharArray 持有，锁定时清零；避免不可擦除的 String 长期留在堆里
+    private var masterPassword: CharArray? = null
+
+    private fun setMasterPassword(pw: String) {
+        masterPassword?.fill('\u0000')
+        masterPassword = pw.toCharArray()
+    }
+
+    private fun clearMasterPassword() {
+        masterPassword?.fill('\u0000')
+        masterPassword = null
+    }
     // Media created in the current note-edit draft is temporary until the user saves.
     private var noteDraftFiles: com.passvault.app.data.NoteDraftFiles? = null
     private var syncJob: Job? = null
     private var syncPending = false
+    private var lastSyncAttemptAt = 0L
     private val cacheWriteMutex = Mutex()
     private var initialized = false
 
@@ -90,7 +104,7 @@ object App {
     @Volatile private var authGeneration = 0L
 
     fun init(ctx: Context) {
-        // Activity 重建/多入口（Main、Passkey、Provider）都会调用，必须幂等
+        // Activity 重建/多入口都会调用，必须幂等
         if (initialized) return
         initialized = true
         appContext = ctx.applicationContext
@@ -109,6 +123,19 @@ object App {
                 }
             }
         }
+        // 前台定期拉取：长时间停留时也能看到其他设备的修改，避免用旧数据覆盖远端
+        scope.launch {
+            while (true) {
+                delay(60_000)
+                val now = System.currentTimeMillis()
+                if (unlocked && backgroundAt == 0L && davConfigured() &&
+                    Prefs.autosync(appContext) && !syncing &&
+                    now - maxOf(lastSyncAt, lastSyncAttemptAt) > 15 * 60_000L
+                ) {
+                    syncNow(silent = true)
+                }
+            }
+        }
     }
 
     /** 纯函数便于单测：距离上次操作是否已达自动锁定阈值（0 = 不自动锁定） */
@@ -124,7 +151,7 @@ object App {
         backgroundAt = System.currentTimeMillis()
     }
 
-    /** 回到前台：后台停留超过阈值就立即锁定 */
+    /** 回到前台：后台停留超过阈值就立即锁定；解锁状态下太久没同步则先拉一次 */
     fun onAppForeground() {
         val min = Prefs.lockMin(appContext)
         if (unlocked && backgroundAt > 0 && shouldAutoLock(System.currentTimeMillis(), backgroundAt, min)) {
@@ -133,6 +160,11 @@ object App {
         }
         backgroundAt = 0
         markActivity()
+        if (unlocked && davConfigured() && Prefs.autosync(appContext) && !syncing &&
+            System.currentTimeMillis() - maxOf(lastSyncAt, lastSyncAttemptAt) > 3 * 60_000L
+        ) {
+            syncNow(silent = true)
+        }
     }
 
     // ---------- 崩溃捕获 ----------
@@ -198,6 +230,12 @@ object App {
 
     /** 返回 null 表示无数据可解锁（应进入创建流程） */
     fun unlockWithPassword(pw: String, onDone: (String?) -> Unit) {
+        val now = System.currentTimeMillis()
+        val until = Prefs.unlockUntil(appContext)
+        if (now < until) {
+            onDone("尝试次数过多，请 ${(until - now) / 1000 + 1} 秒后再试")
+            return
+        }
         scope.launch {
             val session = authGeneration
             try {
@@ -208,6 +246,8 @@ object App {
                         vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt(pw, cache))
                     }
                     if (session != authGeneration) throw CancellationException("解锁会话已取消")
+                    Prefs.setUnlockFails(appContext, 0)
+                    Prefs.setUnlockUntil(appContext, 0L)
                     enter(pw, v)
                     onDone(null)
                 } else if (davConfigured()) {
@@ -242,7 +282,18 @@ object App {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: VaultCrypto.BadPasswordException) {
-                onDone(e.message)
+                val fails = Prefs.unlockFails(appContext) + 1
+                if (fails >= 5) {
+                    Prefs.setUnlockFails(appContext, 0)
+                    Prefs.setUnlockUntil(appContext, System.currentTimeMillis() + 30_000L)
+                    onDone("密码错误次数过多，已冷却 30 秒")
+                } else {
+                    Prefs.setUnlockFails(appContext, fails)
+                    onDone(e.message)
+                }
+            } catch (e: kotlinx.serialization.SerializationException) {
+                // 解密成功但 JSON 损坏：和密码错误区分开，提示走远端恢复
+                onDone("本地缓存已损坏，请用「从 WebDAV 恢复」重新下载保险库")
             } catch (e: Exception) {
                 onDone(e.message ?: "出错")
             }
@@ -278,13 +329,14 @@ object App {
                     ?: throw Exception("WebDAV 上没有保险库文件")
                 val remote = withContext(Dispatchers.IO) { KdbxVault.decode(bytes, remotePw) }
                 if (session != authGeneration) return@launch
-                masterPassword = localPw
+                setMasterPassword(localPw)
                 vault = remote
                 stateGeneration++
                 // 恢复成功后才保存 WebDAV 配置，失败不会把错误地址留在本机
                 davConfig?.let { Prefs.setDav(appContext, it.url, it.user, it.pass, it.dir) }
                 Prefs.setSyncPass(appContext, remotePw)
                 writeUnlockCache(localPw, remote)
+                VaultStore.writeBaseHashes(appContext, baseHashes(remote))
                 unlocked = true
                 screen = Screen.HOME
                 lastActivityAt = System.currentTimeMillis()
@@ -316,7 +368,7 @@ object App {
 
     private fun enter(pw: String, v: Vault) {
         authGeneration++
-        masterPassword = pw
+        setMasterPassword(pw)
         vault = v
         stateGeneration++
         unlocked = true
@@ -335,7 +387,8 @@ object App {
         // 会话代次立即失效：在途的解锁/同步/写盘一律作废
         authGeneration++
         discardNoteEdit()
-        masterPassword = null
+        com.passvault.app.ui.clearSensitiveClipboard(appContext)
+        clearMasterPassword()
         vault = null
         detailId = null
         editingItem = null
@@ -424,21 +477,28 @@ object App {
     fun deleteItem(id: String) {
         val v = vault ?: return
         val it = v.items.find { it.id == id } ?: return
-        // 删除即清理笔记图片/附件，避免文件长期留在本机
-        if (it.type == "note") {
-            com.passvault.app.data.NoteAtts.parse(it.fields["atts"]).forEach { att ->
-                com.passvault.app.data.NoteFiles.remove(appContext, att.id)
-            }
-            KdbxVault.extractImageIds(it.fields["content"].orEmpty()).forEach { imageId ->
-                com.passvault.app.data.NoteImages.remove(imageId)
-            }
-            it.fields.remove("atts")
-        }
+        // 只打墓碑；媒体等新缓存落盘后由 gcNoteFiles 清理，避免保存失败留下悬空引用
         it.deleted = true
         it.touch()
         v.rev += 1
         dataVersion++
         persist()
+    }
+
+    /** 清空回收站：永久移除墓碑条目（删除已同步到各设备后才会收敛） */
+    fun purgeDeleted() {
+        val v = vault ?: return
+        val removed = v.items.count { it.deleted }
+        if (removed == 0) {
+            toast("回收站已经是空的")
+            return
+        }
+        v.items.removeAll { it.deleted }
+        v.rev += 1
+        v.updatedAt = System.currentTimeMillis()
+        dataVersion++
+        persist()
+        toast("已永久删除 $removed 条")
     }
 
     fun toggleFavorite(id: String) {
@@ -463,7 +523,7 @@ object App {
     }
 
     private suspend fun writeCache(
-        pw: String,
+        pw: CharArray,
         snapshot: String,
         generation: Long = stateGeneration,
         session: Long = authGeneration,
@@ -505,12 +565,15 @@ object App {
         val generation = ++stateGeneration
         val session = authGeneration
         val snapshot = vaultJson.encodeToString(Vault.serializer(), v)
+        // 在 IO 线程回收媒体时只读这份冻结快照，避免主线程继续编辑
+        val mediaSnapshot = v.snapshot()
         scope.launch {
             try {
                 writeCache(pw, snapshot, generation, session)
                 if (generation == stateGeneration && session == authGeneration) {
                     // 新缓存已不含这些媒体，此时删文件不会留下悬空引用
                     cleanup?.let { deleteNoteMediaNow(it) }
+                    gcNoteFiles(mediaSnapshot)
                     scheduleSync()
                 }
             } catch (e: Exception) {
@@ -599,14 +662,17 @@ object App {
             onDone?.invoke("正在同步中")
             return
         }
-        val pw = masterPassword
-        if (pw == null) {
+        val pwChars = masterPassword
+        if (pwChars == null) {
             onDone?.invoke("未解锁")
             return
         }
+        // KDBX 的 kotpass API 需要字符串；只做一次临时转换，长期存储仍是 CharArray
+        val pw = pwChars.concatToString()
         // 同步库密码：加密 WebDAV 上的 KDBX，和本机主密码分开；未设置时先沿用主密码（老版本兼容）
         var dbPw = Prefs.syncPass(appContext)
         val session = authGeneration
+        lastSyncAttemptAt = System.currentTimeMillis()
         syncing = true
         syncStatus = "同步中…"
         val syncStart = System.currentTimeMillis()
@@ -616,7 +682,7 @@ object App {
             try {
                 val dav = davClient() ?: throw Exception("未配置 WebDAV")
                 // 主格式：passvault.kdbx（KeePass 兼容）；旧 vault.bin 自动迁移为 KDBX（旧文件保留作备份）
-                val remoteFile = withContext(Dispatchers.IO) { dav.getKdbx() }
+                var remoteFile = withContext(Dispatchers.IO) { dav.getKdbx() }
                 val remoteBytes = remoteFile?.bytes
                 AppLog.log("sync", if (remoteBytes == null) "远端无 KDBX，准备新建" else "远端 KDBX ${remoteBytes.size} 字节")
                 var remote: Vault? = null
@@ -657,26 +723,51 @@ object App {
                 }
                 // 期间已锁定或换了会话：这次同步结果作废，不能写回内存/缓存
                 if (session != authGeneration) return@launch
-                val local = vault ?: Vault()
-                val merged = if (remote != null) mergeVaults(local, remote).first else local
-                val generation = ++stateGeneration
+                val base = VaultStore.readBaseHashes(appContext)
+                var merged = if (remote != null) mergeVaults(vault ?: Vault(), remote, base).first else (vault ?: Vault())
+                var generation = ++stateGeneration
                 vault = merged
-                val mergedJson = vaultJson.encodeToString(Vault.serializer(), merged)
-                // 只比较条目本身：rev/updatedAt 每次合并都会变，比较整份 JSON 会导致每次都重传
-                val needPut = remote == null || comparableItems(merged) != comparableItems(remote)
-                AppLog.log("sync", "合并完成：local=" + local.items.size + " remote=" + (remote?.items?.size ?: 0) + " merged=" + merged.items.size + " needPut=" + needPut)
-                writeCache(pw, mergedJson, generation, session)
+                writeCache(pwChars, vaultJson.encodeToString(Vault.serializer(), merged), generation, session)
                 gcNoteFiles(merged)
-                if (needPut) {
-                    withContext(Dispatchers.IO) {
-                        dav.putKdbx(
-                            KdbxVault.encode(merged, dbPw),
-                            ifMatch = remoteFile?.etag,
-                            createOnly = remoteFile == null,
-                        )
+                // 先冻结快照，再在 IO 线程编码：编码期间主线程继续编辑也不会污染上传内容
+                var snapshot = merged.snapshot()
+                // 只比较条目本身：rev/updatedAt 每次合并都会变，比较整份 JSON 会导致每次都重传
+                var needPut = remote == null || comparableItems(snapshot) != comparableItems(remote)
+                AppLog.log("sync", "合并完成：local=" + (vault?.items?.size ?: 0) + " remote=" + (remote?.items?.size ?: 0) + " merged=" + merged.items.size + " needPut=" + needPut)
+                var retries = 0
+                while (needPut) {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            dav.putKdbx(
+                                KdbxVault.encode(snapshot, dbPw!!),
+                                ifMatch = remoteFile?.etag,
+                                ifUnmodifiedSince = remoteFile?.lastModified,
+                                createOnly = remoteFile == null,
+                            )
+                        }
+                        AppLog.log("sync", "已上传 KDBX")
+                        break
+                    } catch (e: DavException) {
+                        // 别的设备刚好也写了：重新拉取、合并后重试（最多 2 次）
+                        if (e.code != 412 || retries >= 2) throw e
+                        retries++
+                        AppLog.log("sync", "上传遇到 412，重新拉取合并后重试（$retries）")
+                        remoteFile = withContext(Dispatchers.IO) { dav.getKdbx() }
+                        remote = if (remoteFile == null) null else withContext(Dispatchers.IO) {
+                            KdbxVault.decode(remoteFile!!.bytes, dbPw!!)
+                        }
+                        if (session != authGeneration) return@launch
+                        merged = if (remote != null) mergeVaults(vault ?: Vault(), remote, base).first else (vault ?: Vault())
+                        generation = ++stateGeneration
+                        vault = merged
+                        writeCache(pwChars, vaultJson.encodeToString(Vault.serializer(), merged), generation, session)
+                        gcNoteFiles(merged)
+                        snapshot = merged.snapshot()
+                        needPut = remote == null || comparableItems(snapshot) != comparableItems(remote)
                     }
-                    AppLog.log("sync", "已上传 KDBX")
                 }
+                // 远端现在与本快照一致：记下基线，供下次三方合并识别冲突
+                VaultStore.writeBaseHashes(appContext, baseHashes(snapshot))
                 if (session == authGeneration) {
                     lastSyncAt = System.currentTimeMillis()
                     syncStatus = "已同步 · ${fmtTime(lastSyncAt)}"
@@ -716,8 +807,8 @@ object App {
             item.copy(fields = fields)
         }
 
-    /** 稳定指纹：字段/标签/自定义字段排序后拼接，用于同时间戳的确定性胜负 */
-    private fun itemFingerprint(item: VaultItem): String = buildString {
+    /** 稳定指纹：字段/标签/自定义字段排序后拼接 */
+    internal fun itemFingerprint(item: VaultItem): String = buildString {
         append(item.type).append('|').append(item.title).append('|').append(item.favorite)
         append('|').append(item.deleted).append('|').append(item.noteOrder).append('|').append(item.createdAt)
         append('|').append(item.tags.sorted().joinToString(","))
@@ -727,36 +818,104 @@ object App {
         }
     }
 
-    /** 合并：按 id 取 updatedAt 较大者；返回 (合并结果, 本地是否有领先改动) */
-    fun mergeVaults(local: Vault, remote: Vault): Pair<Vault, Boolean> {
-        val map = linkedMapOf<String, VaultItem>()
-        local.items.forEach { map[it.id] = it }
+    /** 指纹摘要（不含明文），用于本地保存「上次同步基线」 */
+    internal fun fingerprintHash(item: VaultItem): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(itemFingerprint(item).toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    internal fun baseHashes(v: Vault): Map<String, String> =
+        v.items.associate { it.id to fingerprintHash(it) }
+
+    /**
+     * 三方合并：base 是上次成功同步时的条目指纹。
+     * 只有双方都改过的同一条目才算冲突；冲突时保留胜者，并把败者复制成「冲突副本」，
+     * 不再按墙钟静默丢掉一边。没有基线（首次同步/导入）时退回按 updatedAt 取新。
+     */
+    fun mergeVaults(local: Vault, remote: Vault, base: Map<String, String> = emptyMap()): Pair<Vault, Boolean> {
+        val localMap = local.items.associateBy { it.id }
+        val remoteMap = remote.items.associateBy { it.id }
+        val ids = LinkedHashSet<String>().apply {
+            addAll(localMap.keys)
+            addAll(remoteMap.keys)
+        }
+        val out = mutableListOf<VaultItem>()
         var localAhead = false
-        remote.items.forEach { r ->
-            val cur = map[r.id]
+
+        fun addConflictCopy(loser: VaultItem, winnerId: String) {
+            val copy = loser.copy(
+                id = java.util.UUID.randomUUID().toString(),
+                title = loser.title + " (冲突副本 " +
+                    SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date()) + ")",
+                favorite = false,
+                deleted = false,
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis(),
+                tags = loser.tags.toList(),
+                fields = LinkedHashMap(loser.fields),
+                entries = loser.entries.map { it.copy() }.toMutableList(),
+            )
+            copy.fields["conflictOf"] = winnerId
+            copy.fields["history"] = com.passvault.app.data.History.encode(
+                listOf(com.passvault.app.data.HistoryEntry(System.currentTimeMillis(), "同步冲突副本"))
+            )
+            out += copy
+        }
+
+        for (id in ids) {
+            val l = localMap[id]
+            val r = remoteMap[id]
+            val b = base[id]
+            if (l == null && r == null) continue
+            if (l == null) {
+                // 本地没有：本地删除，或远端新增
+                if (b != null && r != null && fingerprintHash(r) == b) continue // 本地删除，远端未改 → 保持删除
+                if (r != null) out += r // 远端新增/编辑（编辑优先于删除）
+                continue
+            }
+            if (r == null) {
+                // 远端没有：远端删除，或本地新增
+                if (b != null && fingerprintHash(l) == b) { localAhead = true; continue } // 远端删除，本地未改 → 跟随删除
+                localAhead = true
+                out += l
+                continue
+            }
+            val lf = fingerprintHash(l)
+            val rf = fingerprintHash(r)
+            if (lf == rf) { out += l; continue }
+            if (b == null) {
+                // 没有基线：保持旧行为，按 updatedAt 取新（同秒按指纹收敛）
+                when {
+                    l.updatedAt > r.updatedAt -> { out += l; localAhead = true }
+                    l.updatedAt < r.updatedAt -> out += r
+                    lf > rf -> { out += l; localAhead = true }
+                    else -> out += r
+                }
+                continue
+            }
+            val lChanged = lf != b
+            val rChanged = rf != b
             when {
-                cur == null -> map[r.id] = r
-                (r.updatedAt) > (cur.updatedAt) -> map[r.id] = r
-                (r.updatedAt) < (cur.updatedAt) -> localAhead = true
-                // 时间戳相同且远端是墓碑：删除优先，避免旧版本复活
-                r.deleted && !cur.deleted -> map[r.id] = r
-                // 时间戳相同但内容不同：按规范化指纹取较大者，保证两端收敛
-                r.updatedAt == cur.updatedAt -> {
-                    val remoteFp = itemFingerprint(r)
-                    val localFp = itemFingerprint(cur)
-                    if (remoteFp > localFp) map[r.id] = r
-                    else if (remoteFp < localFp) localAhead = true
+                lChanged && !rChanged -> { out += l; localAhead = true }
+                !lChanged && rChanged -> out += r
+                !lChanged && !rChanged -> out += l
+                else -> when {
+                    l.deleted && r.deleted -> out += if (l.updatedAt >= r.updatedAt) l else r
+                    l.deleted -> out += r // 删除 vs 编辑：编辑优先，避免内容丢失
+                    r.deleted -> out += l
+                    else -> {
+                        val (winner, loser) = if (l.updatedAt >= r.updatedAt) l to r else r to l
+                        out += winner
+                        addConflictCopy(loser, winner.id)
+                        localAhead = true
+                    }
                 }
             }
         }
-        local.items.forEach { l ->
-            if (remote.items.none { it.id == l.id }) localAhead = true
-        }
-        val items = map.values.sortedByDescending { it.updatedAt }.toMutableList()
         val merged = Vault(
             rev = maxOf(local.rev, remote.rev) + 1,
             updatedAt = System.currentTimeMillis(),
-            items = items,
+            items = out.sortedByDescending { it.updatedAt }.toMutableList(),
         )
         return merged to localAhead
     }
@@ -765,8 +924,11 @@ object App {
 
     fun canBiometricUnlock(): Boolean {
         val bm = BiometricManager.from(appContext)
-        val okHw = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
-        return okHw && Prefs.biometric(appContext) && Prefs.bioBlob(appContext) != null
+        val okHw = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+        val blob = Prefs.bioBlob(appContext)?.let {
+            runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull()
+        }
+        return okHw && Prefs.biometric(appContext) && blob != null && KeystoreBox.isBioBlob(blob)
     }
 
     fun biometricUnlock(activity: FragmentActivity, onDone: (String?) -> Unit) {
@@ -775,18 +937,37 @@ object App {
             onDone("未启用生物识别")
             return
         }
+        val blob = runCatching { Base64.decode(blobB64, Base64.DEFAULT) }.getOrNull()
+        if (blob == null || !KeystoreBox.isBioBlob(blob)) {
+            Prefs.setBioBlob(appContext, null)
+            Prefs.setBiometric(appContext, false)
+            onDone("生物识别数据版本过旧，请用主密码解锁后重新开启")
+            return
+        }
+        val pair = try {
+            KeystoreBox.bioDecryptCipher(blob)
+        } catch (e: Exception) {
+            Prefs.setBioBlob(appContext, null)
+            Prefs.setBiometric(appContext, false)
+            onDone("生物识别数据失效，请用主密码解锁后重新开启")
+            return
+        }
+        val (cipher, ciphertext) = pair
         val prompt = BiometricPrompt(
             activity,
             ContextCompat.getMainExecutor(activity),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     try {
-                        val pw = String(KeystoreBox.unwrap(Base64.decode(blobB64, Base64.DEFAULT)), Charsets.UTF_8)
+                        val c = result.cryptoObject?.cipher ?: throw Exception("生物识别未返回解密结果")
+                        val bytes = c.doFinal(ciphertext)
+                        val pw = String(bytes, Charsets.UTF_8)
+                        bytes.fill(0)
                         unlockWithPassword(pw, onDone)
                     } catch (e: Exception) {
-                        // Keystore 密钥失效（如新增指纹）
                         Prefs.setBioBlob(appContext, null)
                         Prefs.setBiometric(appContext, false)
+                        KeystoreBox.wipeBio()
                         onDone("生物识别数据失效，请用主密码解锁后重新开启")
                     }
                 }
@@ -803,25 +984,53 @@ object App {
             .setSubtitle("验证生物识别以打开保险库")
             .setNegativeButtonText("取消")
             .build()
-        prompt.authenticate(info)
+        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
-    /** 解锁状态下启用生物识别：包裹当前主密码 */
-    fun enableBiometric(): Boolean {
-        val pw = masterPassword ?: return false
-        return try {
-            Prefs.setBioBlob(appContext, Base64.encodeToString(KeystoreBox.wrap(pw.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP))
-            Prefs.setBiometric(appContext, true)
-            true
+    /** 解锁状态下启用生物识别：密钥绑定 BIOMETRIC_STRONG，每次解密都需要认证 */
+    fun enableBiometric(activity: FragmentActivity, onDone: (String?) -> Unit) {
+        val pw = masterPassword?.concatToString() ?: run { onDone("请先解锁"); return }
+        val cipher = try {
+            KeystoreBox.bioEncryptCipher()
         } catch (e: Exception) {
-            toast("开启失败：" + e.message)
-            false
+            onDone("无法创建生物识别密钥：${e.message}")
+            return
         }
+        val prompt = BiometricPrompt(
+            activity,
+            ContextCompat.getMainExecutor(activity),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    try {
+                        val c = result.cryptoObject?.cipher ?: cipher
+                        val blob = KeystoreBox.bioWrap(c, pw.toByteArray(Charsets.UTF_8))
+                        Prefs.setBioBlob(appContext, Base64.encodeToString(blob, Base64.NO_WRAP))
+                        Prefs.setBiometric(appContext, true)
+                        onDone(null)
+                    } catch (e: Exception) {
+                        onDone("开启失败：${e.message}")
+                    }
+                }
+
+                override fun onAuthenticationError(code: Int, msg: CharSequence) {
+                    if (code != BiometricPrompt.ERROR_NEGATIVE_BUTTON && code != BiometricPrompt.ERROR_USER_CANCELED) {
+                        onDone(msg.toString())
+                    }
+                }
+            }
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("开启生物识别解锁")
+            .setSubtitle("验证指纹 / 人脸以保存解锁凭据")
+            .setNegativeButtonText("取消")
+            .build()
+        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
     fun disableBiometric() {
         Prefs.setBiometric(appContext, false)
         Prefs.setBioBlob(appContext, null)
+        KeystoreBox.wipeBio()
     }
 
     // ---------- 导入导出 ----------
@@ -842,7 +1051,7 @@ object App {
                 }
                 if (remote.items.isEmpty()) throw Exception("未从文件中解析出任何条目")
                 val local = vault ?: Vault()
-                val merged = mergeVaults(local, remote).first
+                val merged = mergeVaults(local, remote, VaultStore.readBaseHashes(appContext)).first
                 vault = merged
                 gcNoteFiles(merged)
                 persist()
@@ -855,7 +1064,7 @@ object App {
 
     /** 导出 KDBX（KeePass 兼容，需已解锁） */
     fun exportKdbxBytes(): ByteArray? {
-        val pw = masterPassword ?: return null
+        val pw = masterPassword?.concatToString() ?: return null
         val v = vault ?: return null
         return try {
             kotlinx.coroutines.runBlocking { kotlinx.coroutines.withContext(Dispatchers.IO) { KdbxVault.encode(v, pw) } }
@@ -870,11 +1079,15 @@ object App {
 
     /** 修改主密码：用旧密码校验本地缓存后重新加密 */
     fun changePassword(old: String, new: String, onDone: (String?) -> Unit) {
+        if (new.length < 6) {
+            onDone("新主密码至少 6 位")
+            return
+        }
         scope.launch {
             try {
                 val cache = VaultStore.readCache(appContext)
                 if (cache != null) withContext(Dispatchers.IO) { VaultCrypto.decrypt(old, cache) } // 校验旧密码（PBKDF2 放 IO）
-                masterPassword = new
+                setMasterPassword(new)
                 disableBiometric() // 需要重新用新密码开启
                 persist()
                 if (davConfigured() && Prefs.autosync(appContext)) syncNow(silent = true, force = true)
@@ -903,15 +1116,22 @@ object App {
                 // 真正打开远端的是 remotePw：上传必须用它，并同步更新本机保存的同步库密码
                 val dbPw = remotePw
                 val local = vault ?: Vault()
-                val merged = mergeVaults(local, remote).first
+                val base = VaultStore.readBaseHashes(appContext)
+                val merged = mergeVaults(local, remote, base).first
                 val generation = ++stateGeneration
                 vault = merged
                 val json = vaultJson.encodeToString(Vault.serializer(), merged)
                 writeCache(localPw, json, generation, session)
+                val snapshot = merged.snapshot()
                 withContext(Dispatchers.IO) {
-                    dav.putKdbx(KdbxVault.encode(merged, dbPw), ifMatch = remoteFile.etag)
+                    dav.putKdbx(
+                        KdbxVault.encode(snapshot, dbPw),
+                        ifMatch = remoteFile.etag,
+                        ifUnmodifiedSince = remoteFile.lastModified,
+                    )
                 }
                 if (session != authGeneration) return@launch
+                VaultStore.writeBaseHashes(appContext, baseHashes(snapshot))
                 Prefs.setSyncPass(appContext, dbPw)
                 dataVersion++
                 lastSyncAt = System.currentTimeMillis()
@@ -941,7 +1161,7 @@ object App {
                     val remoteBytes = remoteFile.bytes
                     // 依次尝试：新密码（新设备首次填写）→ 已保存的同步库密码 → 本机主密码（老版本）
                     val oldPw = Prefs.syncPass(appContext)
-                    val candidates = listOf(newPw, oldPw, localPw).filterNotNull().distinct()
+                    val candidates = listOf(newPw, oldPw, localPw.concatToString()).filterNotNull().distinct()
                     val decoded = withContext(Dispatchers.IO) {
                         candidates.firstNotNullOfOrNull { pw ->
                             try {
@@ -958,7 +1178,7 @@ object App {
                     if (session != authGeneration) return@launch
                     val (opener, remote) = decoded
                     val local = vault ?: Vault()
-                    val merged = mergeVaults(local, remote).first
+                    val merged = mergeVaults(local, remote, VaultStore.readBaseHashes(appContext)).first
                     if (opener == newPw && comparableItems(merged) == comparableItems(remote)) {
                         // 远端已经是这个密码且无需合并：直接保存，不重传
                         Prefs.setSyncPass(appContext, newPw)
@@ -967,12 +1187,18 @@ object App {
                     }
                     // 先合并再重传；PUT 成功后才切换本机状态，失败不会出现内存/缓存不一致
                     val json = vaultJson.encodeToString(Vault.serializer(), merged)
+                    val snapshot = merged.snapshot()
                     withContext(Dispatchers.IO) {
-                        dav.putKdbx(KdbxVault.encode(merged, newPw), ifMatch = remoteFile.etag)
+                        dav.putKdbx(
+                            KdbxVault.encode(snapshot, newPw),
+                            ifMatch = remoteFile.etag,
+                            ifUnmodifiedSince = remoteFile.lastModified,
+                        )
                     }
                     val generation = ++stateGeneration
                     vault = merged
                     writeCache(localPw, json, generation, session)
+                    VaultStore.writeBaseHashes(appContext, baseHashes(snapshot))
                     Prefs.setSyncPass(appContext, newPw)
                     dataVersion++
                     onDone(null)
@@ -996,6 +1222,7 @@ object App {
         runCatching { File(appContext.filesDir, "notes").deleteRecursively() }
         runCatching { File(appContext.filesDir, "logs").deleteRecursively() }
         runCatching { File(appContext.cacheDir, "favicons").deleteRecursively() }
+        runCatching { File(appContext.cacheDir, "notes_share").deleteRecursively() }
         com.passvault.app.data.NoteImages.clearMemory()
         lock()
     }
@@ -1044,6 +1271,10 @@ object App {
         if (bwPulling) return
         if (server.isBlank() || email.isBlank() || password.isBlank()) {
             onDone("请填写服务器地址、邮箱和主密码")
+            return
+        }
+        com.passvault.app.data.UrlPolicy.error(server)?.let {
+            onDone(it)
             return
         }
         bwPulling = true
@@ -1202,6 +1433,7 @@ object App {
         var created = 0
         var updated = 0
         var unchanged = 0
+        var skippedLocal = 0
         for (item in result.mapped) {
             val cur = existing[item.fields["bwId"]]
             // 本地已有同标题+账号+密码、但还没 bwId 的条目：视为同一条，直接认领，避免重复
@@ -1221,16 +1453,24 @@ object App {
                 v.items.add(0, item)
                 created++
             } else if (bwContentDiffers(cur, item)) {
-                cur.type = item.type
-                cur.title = item.title
-                cur.favorite = item.favorite
-                cur.tags = item.tags
-                cur.fields.clear()
-                cur.fields.putAll(item.fields)
-                cur.entries.clear()
-                cur.entries.addAll(item.entries)
-                cur.touch()
-                updated++
+                val bwId = cur.fields["bwId"]
+                val remoteRev = bwId?.let { result.revisions[it] }
+                val localEditedAt = com.passvault.app.data.History.parse(cur.fields["history"])
+                    .filterNot { it.a.startsWith("Bitwarden") || it.a == "同步到 Bitwarden" }
+                    .maxOfOrNull { it.t } ?: 0
+                if (remoteRev != null && localEditedAt > remoteRev) {
+                    // 远端确实有更新，但本地在它之后也改过：保留本地，绝不静默覆盖
+                    com.passvault.app.data.History.record(cur.fields, "Bitwarden 远端有更新，但本地修改更晚，已保留本地版本")
+                    skippedLocal++
+                } else {
+                    // 整体替换实例，不原地 clear/putAll（同步编码线程可能正在读旧实例）
+                    val idx = v.items.indexOfFirst { it.id == cur.id }
+                    val replacement = item.copy(id = cur.id, createdAt = cur.createdAt)
+                    replacement.updatedAt = maxOf(System.currentTimeMillis(), cur.updatedAt + 1)
+                    com.passvault.app.data.History.record(replacement.fields, "被 Bitwarden 更新覆盖", cur.fields["password"])
+                    if (idx >= 0) v.items[idx] = replacement else v.items.add(0, replacement)
+                    updated++
+                }
             } else {
                 unchanged++
             }
@@ -1251,6 +1491,7 @@ object App {
         ).joinToString(" · ")
         bwStatus = "已同步 Bitwarden：新增 $created · 更新 $updated" +
             (if (unchanged > 0) " · 不变 $unchanged" else "") +
+            (if (skippedLocal > 0) " · 本地较新保留 $skippedLocal" else "") +
             (if (extras.isNotBlank()) " · $extras" else "")
         persist()
     }

@@ -193,7 +193,6 @@ object KdbxVault {
                 groupOf("密码", PredefinedIcon.Key, listOf("password")),
                 groupOf("笔记", PredefinedIcon.Note, listOf("note")),
                 groupOf("其他", PredefinedIcon.Package, listOf("panel", "vps", "domain", "cert", "custom")),
-                groupOf("通行密钥", PredefinedIcon.Star, listOf("passkey")),
                 trash,
             ),
         )
@@ -271,12 +270,14 @@ object KdbxVault {
         val id = pv(FIELD_ID).ifBlank { entry.uuid.toString() }
         val title = text(basicKey(BasicField.Title))
         val notes = text(basicKey(BasicField.Notes))
-        val type = pv(FIELD_TYPE).ifBlank {
+        val rawType = pv(FIELD_TYPE).ifBlank {
             when {
                 notes.isNotBlank() && text(basicKey(BasicField.Password)).isBlank() -> "note"
                 else -> "password"
             }
         }
+        // 通行密钥功能已移除：旧条目保留数据，按自定义条目展示
+        val type = if (rawType == "passkey") "custom" else rawType
         val dataExtra: Map<String, String> = try {
             val raw = pv(FIELD_DATA)
             if (raw.isNotBlank()) json.decodeFromString<Map<String, String>>(raw) else emptyMap()

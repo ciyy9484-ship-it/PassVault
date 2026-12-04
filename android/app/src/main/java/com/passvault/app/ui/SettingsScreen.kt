@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
+import com.passvault.app.rememberActivity
 import com.passvault.app.data.Prefs
 import com.passvault.app.data.AppLog
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +55,6 @@ private val SETTINGS_SUBS = mapOf(
     "security" to "安全",
     "bitwarden" to "Bitwarden",
     "backup" to "备份与导入导出",
-    "passkeys" to "通行密钥",
     "about" to "关于",
     "logs" to "日志",
 )
@@ -62,6 +62,7 @@ private val SETTINGS_SUBS = mapOf(
 @Composable
 fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     val ctx = LocalContext.current
+    val activity = rememberActivity()
 
     var davUrl by remember { mutableStateOf(Prefs.davUrl(ctx)) }
     var davUser by remember { mutableStateOf(Prefs.davUser(ctx)) }
@@ -70,6 +71,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     var davDir by remember { mutableStateOf(Prefs.davDir(ctx)) }
     var autosync by remember { mutableStateOf(Prefs.autosync(ctx)) }
     var biometric by remember { mutableStateOf(Prefs.biometric(ctx)) }
+    var onlineIcons by remember { mutableStateOf(Prefs.onlineIcons(ctx)) }
     val lockOptions = listOf("不自动锁定", "1 分钟", "5 分钟", "10 分钟", "30 分钟")
     val lockValues = listOf(0, 1, 5, 10, 30)
     var lockSel by remember { mutableIntStateOf(lockValues.indexOf(Prefs.lockMin(ctx)).coerceAtLeast(0)) }
@@ -77,6 +79,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     var testing by remember { mutableStateOf(false) }
     var showChangePw by remember { mutableStateOf(false) }
     var showWipe by remember { mutableStateOf(false) }
+    var showPurge by remember { mutableStateOf(false) }
+    var pendingPlainExport by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<ByteArray?>(null) }
 
     // Bitwarden 登录表单（会话材料保存在 Prefs，主密码只留在输入框）
@@ -184,7 +188,13 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     }
 
     fun saveDav() {
-        Prefs.setDav(ctx, davUrl, davUser, davPass, davDir)
+        if (davUrl.isNotBlank()) {
+            com.passvault.app.data.UrlPolicy.error(davUrl)?.let {
+                App.toast(it)
+                return
+            }
+        }
+        Prefs.setDav(ctx, com.passvault.app.data.UrlPolicy.normalize(davUrl), davUser, davPass, davDir)
         if (App.davConfigured()) {
             App.syncStatus = if (App.unlocked) "WebDAV 已配置，点「同步」立即生效" else App.syncStatus
         }
@@ -227,11 +237,6 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     title = "💾 备份与导入导出",
                     summary = "KDBX / Bitwarden JSON / CSV / .pvault",
                     onClick = { settingsSub = "backup" }
-                )
-                SuperArrow(
-                    title = "🔑 通行密钥",
-                    summary = "系统通行密钥提供方 · 自检 · 已保存条目",
-                    onClick = { settingsSub = "passkeys" }
                 )
             }
             SmallTitle(text = "其他")
@@ -440,14 +445,29 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     if (it) {
                                         if (!App.unlocked) {
                                             App.toast("请先解锁后再开启")
-                                        } else if (App.enableBiometric()) {
-                                            biometric = true
-                                            App.toast("已开启生物识别解锁")
+                                        } else {
+                                            App.enableBiometric(activity) { err ->
+                                                if (err == null) {
+                                                    biometric = true
+                                                    App.toast("已开启生物识别解锁")
+                                                } else {
+                                                    App.toast(err)
+                                                }
+                                            }
                                         }
                                     } else {
                                         App.disableBiometric()
                                         biometric = false
                                     }
+                                },
+                            )
+                            SuperSwitch(
+                                title = "在线网站图标",
+                                summary = "开启后会向第三方图标服务查询你保存的域名；默认关闭，只用本地缓存",
+                                checked = onlineIcons,
+                                onCheckedChange = {
+                                    onlineIcons = it
+                                    Prefs.setOnlineIcons(ctx, it)
                                 },
                             )
                         }
@@ -550,20 +570,12 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 SuperArrow(
                                     title = "导出 Bitwarden JSON",
                                     summary = "明文 JSON，可导入 Bitwarden / Vaultwarden",
-                                    onClick = {
-                                        val name = "passvault-" +
-                                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".json"
-                                        exportJsonLauncher.launch(name)
-                                    }
+                                    onClick = { pendingPlainExport = "json" }
                                 )
                                 SuperArrow(
                                     title = "导出 CSV",
                                     summary = "Bitwarden 列格式，兼容 Chrome / Edge 密码导入",
-                                    onClick = {
-                                        val name = "passvault-" +
-                                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".csv"
-                                        exportCsvLauncher.launch(name)
-                                    }
+                                    onClick = { pendingPlainExport = "csv" }
                                 )
                                 SuperArrow(
                                     title = "导出 .pvault 文件",
@@ -583,11 +595,12 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 summary = "支持 KDBX / Bitwarden JSON / CSV / .pvault，与当前数据合并",
                                 onClick = { importLauncher.launch(arrayOf("*/*")) }
                             )
+                            SuperArrow(
+                                title = "清空回收站",
+                                summary = "永久删除已标记删除的条目；下次同步会传播到其他设备",
+                                onClick = { showPurge = true }
+                            )
                         }
-                    }
-
-                    "passkeys" -> {
-                        PasskeySettingsSection()
                     }
 
                     "logs" -> {
@@ -826,9 +839,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     TextButton(
                         text = "📋 复制",
                         onClick = {
-                            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", trace))
-                            App.toast("已复制")
+                            com.passvault.app.ui.copySensitive(ctx, trace)
+                            App.toast("已复制（45 秒后自动清除）")
                         },
                         modifier = Modifier.weight(1f),
                     )
@@ -837,6 +849,61 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         modifier = Modifier.weight(1f),
                     ) { Text("清除") }
                 }
+            }
+        }
+    }
+
+    // 清空回收站确认
+    SuperDialog(show = showPurge, title = "清空回收站", onDismissRequest = { showPurge = false }) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("将永久删除所有已标记删除的条目。删除会在下次同步时传播到其他设备；若其他设备长时间离线，之后同步可能让旧条目重新出现。")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { showPurge = false }, modifier = Modifier.weight(1f)) { Text("取消") }
+                Button(
+                    onClick = {
+                        showPurge = false
+                        App.purgeDeleted()
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(color = Color(0xFFFA5151), contentColor = Color.White),
+                ) { Text("永久删除") }
+            }
+        }
+    }
+
+    // 明文导出确认
+    SuperDialog(
+        show = pendingPlainExport != null,
+        title = "明文导出确认",
+        onDismissRequest = { pendingPlainExport = null },
+    ) {
+        val notesWithMedia = App.vault?.items?.count { item ->
+            !item.deleted && item.type == "note" &&
+                (item.fields["atts"]?.isNotBlank() == true ||
+                    item.fields["content"]?.contains("monica-image://") == true)
+        } ?: 0
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "JSON / CSV 是明文格式，包含全部密码和 2FA 种子。" +
+                    "不包含笔记图片、附件与手动排序" +
+                    (if (notesWithMedia > 0) "（当前有 $notesWithMedia 条笔记含媒体，导出后会丢失）" else "") +
+                    "。请勿保存到网盘或共享目录。",
+                fontSize = 12.sp,
+                color = MiuixTheme.colorScheme.onBackgroundVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { pendingPlainExport = null }, modifier = Modifier.weight(1f)) { Text("取消") }
+                Button(
+                    onClick = {
+                        val kind = pendingPlainExport
+                        pendingPlainExport = null
+                        val stamp = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
+                        if (kind == "json") exportJsonLauncher.launch("passvault-$stamp.json")
+                        else exportCsvLauncher.launch("passvault-$stamp.csv")
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) { Text("仍要导出") }
             }
         }
     }

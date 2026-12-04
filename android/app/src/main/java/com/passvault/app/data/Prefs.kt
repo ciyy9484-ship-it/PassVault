@@ -15,6 +15,9 @@ object Prefs {
     private const val K_BIOMETRIC = "biometric"
     private const val K_BIO_BLOB = "bio_blob" // 主密码 Keystore wrap 后的 Base64
     private const val K_LOCK_MIN = "lock_min"
+    private const val K_UNLOCK_FAILS = "unlock_fails"
+    private const val K_UNLOCK_UNTIL = "unlock_until"
+    private const val K_ONLINE_ICONS = "online_icons"
     private const val K_SYNC_PASS = "sync_pass" // 同步库密码（加密 WebDAV 上的 KDBX），Keystore wrap 后 Base64
     private const val K_BW_SERVER = "bw_server"
     private const val K_BW_EMAIL = "bw_email"
@@ -99,6 +102,16 @@ object Prefs {
     }
 
     fun setLockMin(ctx: Context, v: Int) = sp(ctx).edit().putInt(K_LOCK_MIN, v).apply()
+
+    /** 主密码失败计数与冷却截止时间（毫秒），用于阻挡在线暴力尝试 */
+    fun unlockFails(ctx: Context) = sp(ctx).getInt(K_UNLOCK_FAILS, 0)
+    fun setUnlockFails(ctx: Context, v: Int) = sp(ctx).edit().putInt(K_UNLOCK_FAILS, v).apply()
+    fun unlockUntil(ctx: Context) = sp(ctx).getLong(K_UNLOCK_UNTIL, 0L)
+    fun setUnlockUntil(ctx: Context, v: Long) = sp(ctx).edit().putLong(K_UNLOCK_UNTIL, v).apply()
+
+    /** 是否允许向第三方图标服务查询条目域名（默认关闭，避免泄露资产清单） */
+    fun onlineIcons(ctx: Context) = sp(ctx).getBoolean(K_ONLINE_ICONS, false)
+    fun setOnlineIcons(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_ONLINE_ICONS, v).apply()
 
     // ---------- Bitwarden 会话 ----------
     // 只保存服务器/邮箱/设备号与经 Keystore 包裹的会话材料；主密码永不落盘。

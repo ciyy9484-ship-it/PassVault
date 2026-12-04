@@ -12,6 +12,21 @@ data class Vault(
     var items: MutableList<VaultItem> = mutableListOf(),
 )
 
+/** 深拷贝：上传编码在 IO 线程进行，必须先冻结一份不可变快照，避免与主线程编辑竞争 */
+fun Vault.snapshot(): Vault = Vault(
+    app = app,
+    format = format,
+    rev = rev,
+    updatedAt = updatedAt,
+    items = items.map { item ->
+        item.copy(
+            tags = item.tags.toList(),
+            fields = LinkedHashMap(item.fields),
+            entries = item.entries.map { it.copy() }.toMutableList(),
+        )
+    }.toMutableList(),
+)
+
 @Serializable
 data class VaultItem(
     val id: String,
