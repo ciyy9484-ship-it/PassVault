@@ -8,6 +8,10 @@ plugins {
     id("org.jetbrains.compose")
 }
 
+/** 发布签名参数：优先读 Gradle 属性（~/.gradle/gradle.properties 或 -P），其次读环境变量 */
+fun signingValue(name: String): String? =
+    (providers.gradleProperty(name).orNull ?: providers.environmentVariable(name).orNull)?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "com.passvault.app"
     compileSdk = 36
@@ -16,15 +20,44 @@ android {
         applicationId = "com.passvault.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 34
-        versionName = "1.7.16"
+        versionCode = 35
+        versionName = "1.7.17"
+    }
+
+    signingConfigs {
+        // 发布签名：密钥库路径 / 密码 / 别名由 signingValue 提供（CI 上来自仓库 Secrets）。
+        // 四项都没配置时 release 退回 debug 签名，方便本机自测；只配了一部分直接报错，不能悄悄退回——
+        // 签名一变，用户就必须卸载重装。
+        val required = listOf(
+            "PV_KEYSTORE_FILE" to signingValue("PV_KEYSTORE_FILE"),
+            "PV_KEYSTORE_PASSWORD" to signingValue("PV_KEYSTORE_PASSWORD"),
+            "PV_KEY_ALIAS" to signingValue("PV_KEY_ALIAS"),
+            "PV_KEY_PASSWORD" to signingValue("PV_KEY_PASSWORD"),
+        )
+        if (required.any { it.second != null }) {
+            val missing = required.filter { it.second == null }.map { it.first }
+            if (missing.isNotEmpty()) {
+                throw GradleException("发布签名配置不完整，缺少：${missing.joinToString()}；不用发布签名就四项全部不配（退回 debug 签名）")
+            }
+            val keystorePath = required[0].second!!
+            if (!file(keystorePath).isFile) throw GradleException("发布密钥库不存在：$keystorePath")
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = required[1].second
+                storeType = "PKCS12"
+                keyAlias = required[2].second
+                keyPassword = required[3].second
+                // v3 签名给以后留轮换密钥的余地（钥匙泄露后换钥匙也能覆盖安装）；v2 照常带上
+                enableV3Signing = true
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // 自用包：直接用 debug 签名，装完即用；正式发布请换成自己的签名
-            signingConfig = signingConfigs.getByName("debug")
+            // 没有发布密钥时退回 debug 签名：只是本机自测包，不能覆盖安装正式包
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

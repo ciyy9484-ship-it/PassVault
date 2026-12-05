@@ -127,6 +127,29 @@ node tools/bw_mock_server.mjs --vectors
 gradle -p android :app:testDebugUnitTest
 ```
 
+## 发布与签名
+
+Release 页的 APK 用固定的发布密钥签名，新版可以直接覆盖安装。证书 SHA-256：
+
+```
+a071dacd4d539424a4e8302c33220c6048e96d4291d2fa2bf508a051ae36c049
+```
+
+密钥库保存在仓库 Secrets 里，两个工作流构建时读取，出包后核对证书指纹，对不上就直接失败：
+
+| Secret | 内容 |
+| --- | --- |
+| `PV_KEYSTORE_BASE64` | 密钥库文件的 Base64 |
+| `PV_KEYSTORE_PASSWORD` | 密钥库密码 |
+| `PV_KEY_ALIAS` | 密钥别名 |
+| `PV_KEY_PASSWORD` | 密钥密码 |
+
+密钥库原件由仓库所有者离线保管。丢了它，之后的版本只能换签名，所有设备都要卸载重装。轮换密钥时同步修改两个工作流里的 `RELEASE_SIGNER_SHA256`。
+
+v1.7.16 及更早的版本每次发布用的都是临时生成的 debug 密钥，彼此不同，升到 v1.7.17 之后的版本需要卸载重装一次。
+
+本机构建 release 包时，没有配置密钥就退回 debug 签名，只能自测，不能覆盖安装正式包。要用发布密钥签名，通过环境变量或 `~/.gradle/gradle.properties` 提供同名参数（`PV_KEYSTORE_FILE` / `PV_KEYSTORE_PASSWORD` / `PV_KEY_ALIAS` / `PV_KEY_PASSWORD`）；只配一部分会直接报错。
+
 ## 技术栈（尽量不造轮子）
 
 | 部分 | 用了什么 |

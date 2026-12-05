@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# 发布 APK 的签名证书指纹（SHA-256）。签名一变用户就必须卸载重装，所以出包后要核对。
+# 轮换密钥时同步修改 android.yml 里的同一处。
+env:
+  RELEASE_SIGNER_SHA256: a071dacd4d539424a4e8302c33220c6048e96d4291d2fa2bf508a051ae36c049
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -25,8 +30,39 @@ jobs:
         with:
           gradle-version: '8.14.3'
 
+      - name: Decode release keystore
+        env:
+          PV_KEYSTORE_BASE64: ${{ secrets.PV_KEYSTORE_BASE64 }}
+          PV_KEYSTORE_PASSWORD: ${{ secrets.PV_KEYSTORE_PASSWORD }}
+          PV_KEY_ALIAS: ${{ secrets.PV_KEY_ALIAS }}
+          PV_KEY_PASSWORD: ${{ secrets.PV_KEY_PASSWORD }}
+        run: |
+          # 没有发布密钥就停止：宁可不出包，也不能再用临时 debug 签名发布
+          if [ -z "$PV_KEYSTORE_BASE64" ]; then
+            echo "::error::缺少 Secret PV_KEYSTORE_BASE64，无法用发布密钥签名"
+            exit 1
+          fi
+          printf '%s' "$PV_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/passvault-release.jks"
+          {
+            echo "PV_KEYSTORE_FILE=$RUNNER_TEMP/passvault-release.jks"
+            echo "PV_KEYSTORE_PASSWORD=$PV_KEYSTORE_PASSWORD"
+            echo "PV_KEY_ALIAS=$PV_KEY_ALIAS"
+            echo "PV_KEY_PASSWORD=$PV_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       - name: Build release APK
         run: gradle -p android assembleRelease --stacktrace --no-daemon
+
+      - name: Check signing certificate
+        run: |
+          apksigner=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner | sort -V | tail -1)
+          actual=$("$apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk \
+            | awk '/^Signer #1 certificate SHA-256 digest/ {print $NF}')
+          echo "signer: $actual"
+          if [ "$actual" != "$RELEASE_SIGNER_SHA256" ]; then
+            echo "::error::APK 的签名证书不是发布密钥（期望 $RELEASE_SIGNER_SHA256，实际 $actual）"
+            exit 1
+          fi
 
       - name: Rename APK
         run: |
