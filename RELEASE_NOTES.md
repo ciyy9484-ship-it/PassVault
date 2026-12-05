@@ -12,6 +12,8 @@
 
 - 101 项 Android 单元测试通过。
 - 本机分别验证三种情况：不配置密钥时退回 debug 签名；配置完整时用发布密钥签名（v2 + v3）；只配置一部分时报错，不会悄悄退回。
+- GitHub Actions 构建出的 APK 经 `apksigner` 核对，签名证书为上面的指纹；工作流里的核对步骤在 CI 上通过。
+- MuMu 模拟器实测：v1.7.14 上覆盖安装本版报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`（即签名不一致的现象）；卸载重装本版后，再用同一密钥签名的包覆盖安装成功，保险库数据保留。
 
 # PassVault v1.7.16
 
