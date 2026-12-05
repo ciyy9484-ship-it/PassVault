@@ -39,6 +39,18 @@ object AppLog {
         return "$time [$tag] ${message.take(MAX_MESSAGE)}$extra"
     }
 
+    /** 异常链摘要（日志文件里 format 只带最外层异常，Keystore 这类包装异常必须看内层原因） */
+    fun chain(t: Throwable): String = buildString {
+        var e: Throwable? = t
+        var depth = 0
+        while (e != null && depth < 6) {
+            if (depth > 0) append(" <- ")
+            append(e.javaClass.simpleName).append(": ").append(e.message)
+            e = e.cause
+            depth++
+        }
+    }
+
     private fun remember(line: String) {
         entries.add(line)
         while (entries.size > MAX_ENTRIES) entries.removeAt(0)

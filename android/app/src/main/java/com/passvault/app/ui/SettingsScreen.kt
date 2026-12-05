@@ -430,7 +430,12 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         Card(modifier = Modifier.fillMaxWidth()) {
                             SuperSwitch(
                                 title = "生物识别解锁",
-                                summary = if (biometric) "已开启，下次可用指纹 / 人脸快速解锁" else "开启后可用指纹 / 人脸解锁（需先解锁）",
+                                summary = when {
+                                    !biometric -> "开启后可用指纹 / 人脸解锁（需先解锁）"
+                                    App.biometricCompatMode() ->
+                                        "已开启（兼容模式：本机密钥未绑定生物识别，安全性较低，常见于 root 或解锁引导的设备）"
+                                    else -> "已开启，下次可用指纹 / 人脸快速解锁"
+                                },
                                 checked = biometric,
                                 onCheckedChange = {
                                     if (it) {
@@ -440,7 +445,10 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                             App.enableBiometric(activity) { err ->
                                                 if (err == null) {
                                                     biometric = true
-                                                    App.toast("已开启生物识别解锁")
+                                                    App.toast(
+                                                        if (App.biometricCompatMode()) "已开启（兼容模式，安全性较低）"
+                                                        else "已开启生物识别解锁"
+                                                    )
                                                 } else {
                                                     App.toast(err)
                                                 }

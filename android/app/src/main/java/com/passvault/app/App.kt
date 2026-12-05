@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import com.passvault.app.bitwarden.BwImport
 import com.passvault.app.crypto.VaultCrypto
+import com.passvault.app.data.BioMode
 import com.passvault.app.data.DavConfig
 import com.passvault.app.data.DavException
 import com.passvault.app.data.Interop
@@ -1029,23 +1030,48 @@ object App {
 
     // ---------- 生物识别解锁 ----------
 
-    fun canBiometricUnlock(): Boolean {
+    /** 当前设备可用的最强认证等级；0 表示没有可用的生物识别 */
+    private fun biometricLevel(): Int {
         val bm = BiometricManager.from(appContext)
-        val okHw = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
-        val blob = Prefs.bioBlob(appContext)?.let {
-            runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull()
+        if (bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS) {
+            return BiometricManager.Authenticators.BIOMETRIC_STRONG
         }
-        return okHw && Prefs.biometric(appContext) && blob != null && KeystoreBox.isBioBlob(blob)
+        if (bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS) {
+            return BiometricManager.Authenticators.BIOMETRIC_WEAK
+        }
+        return 0
+    }
+
+    private fun bioBlobBytes(): ByteArray? = Prefs.bioBlob(appContext)?.let {
+        runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull()
+    }
+
+    fun canBiometricUnlock(): Boolean {
+        val blob = bioBlobBytes()
+        return biometricLevel() != 0 && Prefs.biometric(appContext) && blob != null && KeystoreBox.isBioBlob(blob)
+    }
+
+    /** 已开启的凭据是否为兼容模式（设备无法创建绑定认证的密钥，生物识别只作界面门禁） */
+    fun biometricCompatMode(): Boolean = bioBlobBytes()?.let { KeystoreBox.modeOf(it) == BioMode.PLAIN } == true
+
+    /** 按设备实际可用的生物识别等级生成 Prompt：只有弱生物识别时显式允许弱认证 */
+    private fun bioPromptInfo(title: String, subtitle: String, level: Int): BiometricPrompt.PromptInfo {
+        val builder = BiometricPrompt.PromptInfo.Builder().setTitle(title).setSubtitle(subtitle)
+        if (level == BiometricManager.Authenticators.BIOMETRIC_WEAK) {
+            builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+        }
+        return builder.setNegativeButtonText("取消").build()
     }
 
     fun biometricUnlock(activity: FragmentActivity, onDone: (String?) -> Unit) {
-        val blobB64 = Prefs.bioBlob(appContext)
-        if (blobB64 == null) {
-            onDone("未启用生物识别")
+        val level = biometricLevel()
+        if (level == 0) {
+            onDone("设备没有可用的生物识别，请用主密码解锁")
             return
         }
-        val blob = runCatching { Base64.decode(blobB64, Base64.DEFAULT) }.getOrNull()
-        if (blob == null || !KeystoreBox.isBioBlob(blob)) {
+        val blob = bioBlobBytes()
+        val mode = blob?.let { KeystoreBox.modeOf(it) }
+        if (blob == null || mode == null) {
             Prefs.setBioBlob(appContext, null)
             Prefs.setBiometric(appContext, false)
             onDone("生物识别数据版本过旧，请用主密码解锁后重新开启")
@@ -1054,6 +1080,7 @@ object App {
         val pair = try {
             KeystoreBox.bioDecryptCipher(blob)
         } catch (e: Exception) {
+            AppLog.log("bio", "读取生物识别凭据失败：" + AppLog.chain(e))
             Prefs.setBioBlob(appContext, null)
             Prefs.setBiometric(appContext, false)
             onDone("生物识别数据失效，请用主密码解锁后重新开启")
@@ -1066,12 +1093,18 @@ object App {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     try {
-                        val c = result.cryptoObject?.cipher ?: throw Exception("生物识别未返回解密结果")
-                        val bytes = c.doFinal(ciphertext)
+                        val bytes = if (mode == BioMode.PLAIN) {
+                            // 兼容模式：密钥不绑定认证，生物识别通过后再解密
+                            KeystoreBox.plainDecrypt(blob)
+                        } else {
+                            val c = result.cryptoObject?.cipher ?: throw Exception("生物识别未返回解密结果")
+                            c.doFinal(ciphertext)
+                        }
                         val pw = String(bytes, Charsets.UTF_8)
                         bytes.fill(0)
                         unlockWithPassword(pw, onDone)
                     } catch (e: Exception) {
+                        AppLog.log("bio", "生物识别解密失败：" + AppLog.chain(e))
                         Prefs.setBioBlob(appContext, null)
                         Prefs.setBiometric(appContext, false)
                         KeystoreBox.wipeBio()
@@ -1086,23 +1119,30 @@ object App {
                 }
             }
         )
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("解锁 PassVault")
-            .setSubtitle("验证生物识别以打开保险库")
-            .setNegativeButtonText("取消")
-            .build()
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        val info = bioPromptInfo("解锁 PassVault", "验证生物识别以打开保险库", level)
+        if (cipher == null) prompt.authenticate(info) else prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
-    /** 解锁状态下启用生物识别：密钥绑定 BIOMETRIC_STRONG，每次解密都需要认证 */
+    /**
+     * 解锁状态下启用生物识别：优先用绑定 BIOMETRIC_STRONG 的密钥，每次解密都需要认证；
+     * 设备创建不了绑定认证的密钥（root / 解锁引导后常见）时降级为兼容模式（生物识别只作界面门禁）。
+     */
     fun enableBiometric(activity: FragmentActivity, onDone: (String?) -> Unit) {
         val pw = masterPassword?.concatToString() ?: run { onDone("请先解锁"); return }
-        val cipher = try {
-            KeystoreBox.bioEncryptCipher()
+        val level = biometricLevel()
+        if (level == 0) {
+            AppLog.log("bio", "设备没有可用的生物识别（未录入或没有传感器）")
+            onDone("设备没有可用的生物识别，请先在系统设置里录入指纹或人脸")
+            return
+        }
+        val (cipher, mode) = try {
+            KeystoreBox.bioEncryptCipher(strongAvailable = level == BiometricManager.Authenticators.BIOMETRIC_STRONG)
         } catch (e: Exception) {
+            AppLog.log("bio", "创建生物识别密钥失败：" + AppLog.chain(e))
             onDone("无法创建生物识别密钥：${e.message}")
             return
         }
+        AppLog.log("bio", "生物识别密钥已创建：mode=$mode")
         val prompt = BiometricPrompt(
             activity,
             ContextCompat.getMainExecutor(activity),
@@ -1110,11 +1150,12 @@ object App {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     try {
                         val c = result.cryptoObject?.cipher ?: cipher
-                        val blob = KeystoreBox.bioWrap(c, pw.toByteArray(Charsets.UTF_8))
+                        val blob = KeystoreBox.bioWrap(c, pw.toByteArray(Charsets.UTF_8), mode)
                         Prefs.setBioBlob(appContext, Base64.encodeToString(blob, Base64.NO_WRAP))
                         Prefs.setBiometric(appContext, true)
                         onDone(null)
                     } catch (e: Exception) {
+                        AppLog.log("bio", "保存生物识别凭据失败：" + AppLog.chain(e))
                         onDone("开启失败：${e.message}")
                     }
                 }
@@ -1126,12 +1167,8 @@ object App {
                 }
             }
         )
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("开启生物识别解锁")
-            .setSubtitle("验证指纹 / 人脸以保存解锁凭据")
-            .setNegativeButtonText("取消")
-            .build()
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        val info = bioPromptInfo("开启生物识别解锁", "验证指纹 / 人脸以保存解锁凭据", level)
+        if (mode == BioMode.PLAIN) prompt.authenticate(info) else prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
     fun disableBiometric() {
