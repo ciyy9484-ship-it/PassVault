@@ -87,7 +87,7 @@ Android 端「Bitwarden 登录拉取」把 Bitwarden / Vaultwarden 条目解密�
 
 1. 拉取远端 `passvault.kdbx` 并用同步库密码解密。确认 KDBX 尚未建立时，再检查旧版 `vault.bin`
 2. 以上次成功同步后的条目指纹（`sync_base.json`）为基线做三方合并：只有一边改过的，采用改过的那边；两边都改过同一条目时保留 `updatedAt` 较新的一份，并给另一份生成带 `conflictOf` 标记的「冲突副本」条目；删除与编辑冲突时编辑优先。没有基线（首次同步、导入文件）时退回按 `updatedAt` 取新
-3. 合并结果写入本地缓存；与远端不同才上传。上传先把正式文件 COPY 成 `passvault.kdbx.bak`，再 PUT 到临时文件并 MOVE 覆盖，最后回读校验文件头，失败则回滚。条件写入优先用强 ETag（`If-Match`），缺失时用 `If-Unmodified-Since`；遇到 412 自动重新拉取、合并后重试，最多 2 次。MOVE 之前用 PROPFIND 再核对一次正式文件的 ETag / Last-Modified（取自 multistatus 响应体），和下载时不一致就放弃本次替换，按 412 处理
+3. 合并结果写入本地缓存；与远端不同才上传。上传先把正式文件 COPY 成 `passvault.kdbx.bak`，再 PUT 到临时文件并 MOVE 覆盖，最后回读校验文件头，失败则回滚。条件写入优先用强 ETag（`If-Match`），缺失时用 `If-Unmodified-Since`；遇到 412 自动重新拉取、合并后重试，最多 2 次。MOVE 之前用 PROPFIND 再核对一次正式文件的 ETag / Last-Modified（取自 multistatus 响应体），和下载时不一致就放弃本次替换，按 412 处理。MOVE 没成功时（405/501 表示不支持，123 云盘这类直接回 500）回退为直接条件 PUT 覆盖正式文件
 4. 编辑保存：更新条目 `updatedAt` → 重新加密 → 写本地缓存 → 若开启自动同步则去抖推送（推送前先执行一次合并流程）
 
 > 导入文件（KDBX / Bitwarden JSON / CSV / .pvault）不是同步对端，不使用同步基线：按 `updatedAt` 取新，旧备份只补回本地缺少的条目。

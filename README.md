@@ -114,6 +114,8 @@ gradle assembleRelease          # 或用 Android Studio 打开 android/ 目录
 python -I tools/dav_mock_server.py 8322
 # 模拟不支持 COPY / MOVE 的服务器，测试回退到直接 PUT 的路径
 DAV_NO_MOVE=1 python -I tools/dav_mock_server.py 8322
+# 模拟 123 云盘这类对 COPY / MOVE 都回 500 的服务器
+DAV_COPY_STATUS=500 DAV_MOVE_STATUS=500 python -I tools/dav_mock_server.py 8322
 
 # 模拟旧版 PVLT 同步库中的数据改动，供迁移测试
 node tools/simulate_other_device.mjs http://127.0.0.1:8322/dav/passvault/vault.bin 主密码 "来自另一台设备的笔记"

@@ -437,4 +437,72 @@ class WebDavClientTest {
         // 回退后临时文件要删掉
         assertEquals(1, d.seen.count { it.method == "DELETE" })
     }
+
+    @Test
+    fun `move failing with 500 falls back to a direct put`() {
+        // 123 云盘这类网盘对 MOVE 回 500 而不是 405：按状态码判断会永远上传不上去
+        val d = Recording { request ->
+            when (request.method) {
+                "MKCOL", "COPY", "PUT" -> MockResponse().setResponseCode(201)
+                "PROPFIND" -> multiStatus()
+                "MOVE" -> MockResponse().setResponseCode(500).setBody("server error")
+                "DELETE" -> MockResponse().setResponseCode(204)
+                "GET" -> stub(request)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.dispatcher = d
+        client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
+
+        val direct = d.seen.filter { it.method == "PUT" }.single { it.path == "/dav/passvault.kdbx" }
+        assertEquals("\"v1\"", direct.getHeader("If-Match"))
+        assertTrue(d.seen.any { it.method == "DELETE" }) // 临时文件清理掉
+        assertTrue(d.seen.last().method == "GET") // 回读校验照常执行
+    }
+
+    @Test
+    fun `move failing with 500 and a concurrent write surfaces 412`() {
+        val d = Recording { request ->
+            when (request.method) {
+                "MKCOL", "COPY" -> MockResponse().setResponseCode(201)
+                "PUT" -> if (request.path == "/dav/passvault.kdbx") MockResponse().setResponseCode(412)
+                         else MockResponse().setResponseCode(201)
+                "PROPFIND" -> multiStatus()
+                "MOVE" -> MockResponse().setResponseCode(500)
+                "DELETE" -> MockResponse().setResponseCode(204)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.dispatcher = d
+        try {
+            client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
+            fail("expected 412")
+        } catch (e: DavException) {
+            assertEquals(412, e.code)
+        }
+    }
+
+    @Test
+    fun `move failing for another reason still reports the upload error`() {
+        // 403 之类的问题在回退 PUT 上同样会失败，报出来的是更准确的「上传失败：服务器拒绝访问」
+        val d = Recording { request ->
+            when (request.method) {
+                "MKCOL", "COPY" -> MockResponse().setResponseCode(201)
+                "PUT" -> if (request.path == "/dav/passvault.kdbx") MockResponse().setResponseCode(403)
+                         else MockResponse().setResponseCode(201)
+                "PROPFIND" -> multiStatus()
+                "MOVE" -> MockResponse().setResponseCode(403)
+                "DELETE" -> MockResponse().setResponseCode(204)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.dispatcher = d
+        try {
+            client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
+            fail("expected 403")
+        } catch (e: DavException) {
+            assertEquals(403, e.code)
+            assertTrue(e.message.orEmpty().contains("上传"))
+        }
+    }
 }

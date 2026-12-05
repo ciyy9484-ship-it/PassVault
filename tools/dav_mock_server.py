@@ -9,6 +9,8 @@ MOVE 前的 ETag 校验也能真正生效。
 用法: python -I dav_mock_server.py [port] [root]
 环境变量 DAV_BIND_ALL=1 监听 0.0.0.0（手机经局域网访问）。
 环境变量 DAV_NO_MOVE=1 时 COPY / MOVE 返回 405，模拟不支持的服务器，用来测试回退到直接 PUT 的路径。
+环境变量 DAV_COPY_STATUS / DAV_MOVE_STATUS 指定这两个方法的应答码，模拟各家网盘的差异
+（例如 123 云盘对两者都回 500：DAV_COPY_STATUS=500 DAV_MOVE_STATUS=500）。
 """
 import hashlib
 import os
@@ -21,6 +23,9 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8322
 ROOT = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(__file__), "dav_root"))
 NO_MOVE = os.environ.get("DAV_NO_MOVE") == "1"
+# 0 表示正常处理；非 0 时 COPY / MOVE 直接回这个状态码
+COPY_STATUS = int(os.environ.get("DAV_COPY_STATUS") or 0)
+MOVE_STATUS = int(os.environ.get("DAV_MOVE_STATUS") or 0)
 LOCK = threading.Lock()
 ALLOW = "OPTIONS, GET, HEAD, PUT, DELETE, COPY, MOVE, MKCOL, PROPFIND"
 PROP_NAMES = {"ETag": "getetag", "Last-Modified": "getlastmodified"}
@@ -107,6 +112,9 @@ class Handler(BaseHTTPRequestHandler):
     def _copy_move(self, method):
         if NO_MOVE:
             return self._reply(405, b"%s not supported" % method.encode())
+        forced = COPY_STATUS if method == "COPY" else MOVE_STATUS
+        if forced:
+            return self._reply(forced, b"%s failed" % method.encode())
         try:
             source = fs_path(self.path)
             target = fs_path(self.headers.get("Destination", ""))

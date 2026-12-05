@@ -329,7 +329,7 @@ class WebDavClient(private val cfg: DavConfig) {
      * 上传 KDBX：临时文件 + MOVE 覆盖，成功后回读校验文件头。
      * - createOnly：远端必须不存在
      * - ifMatch / ifUnmodifiedSince：远端当前版本必须匹配，否则 412
-     * 服务器不支持 MOVE（405/501）时回退为直接条件 PUT。
+     * MOVE 没成功（405/501 表示不支持，123 云盘这类直接回 500）时回退为直接条件 PUT。
      */
     fun putKdbx(
         bytes: ByteArray,
@@ -387,9 +387,12 @@ class WebDavClient(private val cfg: DavConfig) {
                 "替换正式文件",
                 retry = false,
             )
-            if (moved.code == 405 || moved.code == 501) {
-                // 服务器不支持 MOVE：回退为直接 PUT（仍是条件写入）
-                moved.close()
+            val moveCode = moved.code
+            moved.close()
+            if (moveCode !in 200..299) {
+                // 不支持 MOVE 的服务器不止回 405/501：123 云盘直接回 500，按状态码判断会永远上传不上去。
+                // 一律回退为直接 PUT（仍带条件头）；MOVE 若其实已生效，条件头不匹配会得到 412，走重新合并，不会丢数据。
+                AppLog.log("dav", "MOVE 失败（$moveCode），回退为直接 PUT 覆盖正式文件")
                 val headers = buildList {
                     if (ifMatch != null) add("If-Match" to ifMatch)
                     if (ifMatch == null && ifUnmodifiedSince != null) add("If-Unmodified-Since" to ifUnmodifiedSince)
@@ -399,10 +402,6 @@ class WebDavClient(private val cfg: DavConfig) {
                     if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
                 }
                 runCatching { execute(req(tmp, "DELETE"), "清理临时文件").close() }
-            } else {
-                moved.use { resp ->
-                    if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "替换正式文件"))
-                }
             }
             // 只恢复本次刚做的那份备份；没备份成功就不动远端，避免拿旧的 .bak 覆盖
             verifyUploaded {
