@@ -62,7 +62,8 @@ jobs:
           # apksigner 的完整输出（含报错）记进日志，签名出问题时排查用
           output=$("$apksigner" verify --print-certs --verbose android/app/build/outputs/apk/release/app-release.apk 2>&1) || echo "apksigner exit code: $?"
           echo "$output"
-          actual=$(printf '%s\n' "$output" | awk '/^Signer #1 certificate SHA-256 digest/ {print $NF}')
+          # apksigner 各版本输出格式不同（Signer #1 … / V3.0 Signer …），只认「certificate SHA-256 digest:」；多个签名者时会得到多行，照样判失败
+          actual=$(printf '%s\n' "$output" | awk '/certificate SHA-256 digest:/ {print $NF}' | sort -u)
           echo "signer: $actual"
           if [ "$actual" != "$RELEASE_SIGNER_SHA256" ]; then
             echo "::error::APK 的签名证书不是发布密钥（期望 $RELEASE_SIGNER_SHA256，实际 $actual）"
