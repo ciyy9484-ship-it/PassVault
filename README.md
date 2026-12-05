@@ -125,6 +125,9 @@ node tools/bw_mock_server.mjs --vectors
 
 # 跑 Android 单元测试（BwCrypto 向量对拍 + Bitwarden 拉取全流程，无需设备）
 gradle -p android :app:testDebugUnitTest
+
+# 重新生成某个版本的 Release 正文（安装包链接 + 该版本在 RELEASE_NOTES.md 里的说明）
+python -I tools/release_body.py v1.7.17 > release-body.md
 ```
 
 ## 发布与签名
