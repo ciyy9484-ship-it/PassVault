@@ -54,9 +54,14 @@ jobs:
 
       - name: Check signing certificate
         run: |
-          apksigner=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner | sort -V | tail -1)
-          actual=$("$apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk \
-            | awk '/^Signer #1 certificate SHA-256 digest/ {print $NF}')
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          apksigner=$(find "$sdk/build-tools" -maxdepth 2 -type f -name apksigner 2>/dev/null | sort -V | tail -1)
+          echo "android sdk: $sdk"
+          echo "apksigner: ${apksigner:-not found}"
+          # apksigner 的完整输出（含报错）记进日志，签名出问题时排查用
+          output=$("$apksigner" verify --print-certs --verbose android/app/build/outputs/apk/release/app-release.apk 2>&1) || echo "apksigner exit code: $?"
+          echo "$output"
+          actual=$(printf '%s\n' "$output" | awk '/^Signer #1 certificate SHA-256 digest/ {print $NF}')
           echo "signer: $actual"
           if [ "$actual" != "$RELEASE_SIGNER_SHA256" ]; then
             echo "::error::APK 的签名证书不是发布密钥（期望 $RELEASE_SIGNER_SHA256，实际 $actual）"
