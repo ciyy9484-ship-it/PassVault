@@ -1,5 +1,10 @@
 package com.passvault.app.data
 
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -55,14 +60,27 @@ class WebDavClientTest {
         }
     }
 
-    /** 常规 WebDAV：COPY / MOVE / PUT / DELETE 都支持，PROPFIND 回给定 ETag，GET 回 get() */
+    /** RFC 4918 风格的 PROPFIND 应答：getetag / getlastmodified 在 multistatus 响应体里，响应头不带 */
+    private fun multiStatus(etag: String? = "\"v1\"", lastModified: String? = "Sun, 06 Nov 1994 08:49:37 GMT"): MockResponse {
+        val props = (etag?.let { "<D:getetag>$it</D:getetag>" } ?: "") +
+            (lastModified?.let { "<D:getlastmodified>$it</D:getlastmodified>" } ?: "")
+        return MockResponse().setResponseCode(207).setBody(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+                "<D:multistatus xmlns:D=\"DAV:\"><D:response><D:href>/dav/passvault.kdbx</D:href>" +
+                "<D:propstat><D:prop>$props</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>" +
+                "</D:response></D:multistatus>",
+        )
+    }
+
+    /** 常规 WebDAV：COPY / MOVE / PUT / DELETE 都支持，PROPFIND 回 multistatus（ETag 在响应体里），GET 回 get() */
     private fun recording(
-        etag: String = "\"v1\"",
+        etag: String? = "\"v1\"",
         get: (RecordedRequest) -> MockResponse = stub,
+        lastModified: String? = "Sun, 06 Nov 1994 08:49:37 GMT",
     ): Recording = Recording { request ->
         when (request.method) {
             "MKCOL", "COPY", "MOVE", "PUT" -> MockResponse().setResponseCode(201)
-            "PROPFIND" -> MockResponse().setResponseCode(207).addHeader("ETag", etag)
+            "PROPFIND" -> multiStatus(etag, lastModified)
             "DELETE" -> MockResponse().setResponseCode(204)
             "GET" -> get(request)
             else -> MockResponse().setResponseCode(404)
@@ -183,6 +201,212 @@ class WebDavClientTest {
         assertTrue(methods.containsAll(listOf("COPY", "PUT", "PROPFIND", "DELETE")))
         assertTrue(methods.indexOf("PROPFIND") < methods.indexOf("DELETE"))
         assertTrue(d.seen.none { it.method == "MOVE" })
+    }
+
+    @Test
+    fun `a write that lands during the upload is not overwritten`() {
+        // 标准 WebDAV 的 ETag 只在 PROPFIND 的 multistatus 响应体里，响应头没有；
+        // 另一台设备在「下载之后、MOVE 之前」写了远端，这次上传必须放弃
+        var remote = "\"v1\""
+        val d = Recording { request ->
+            when (request.method) {
+                "MKCOL", "COPY" -> MockResponse().setResponseCode(201)
+                "PUT" -> { remote = "\"v2\""; MockResponse().setResponseCode(201) } // 临时文件传完的瞬间，别的设备写入
+                "PROPFIND" -> multiStatus(etag = remote)
+                "MOVE" -> { remote = "\"v3\""; MockResponse().setResponseCode(204) }
+                "GET" -> stub(request).addHeader("ETag", remote)
+                "DELETE" -> MockResponse().setResponseCode(204)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.dispatcher = d
+        val got = client().getKdbx()!!
+        assertEquals("\"v1\"", got.etag)
+        try {
+            client().putKdbx(byteArrayOf(1), ifMatch = got.etag)
+            fail("expected 412")
+        } catch (e: DavException) {
+            assertEquals(412, e.code)
+        }
+        assertEquals("\"v2\"", remote) // 远端保持另一台设备写的内容
+        assertTrue(d.seen.none { it.method == "MOVE" })
+        val methods = d.seen.map { it.method }
+        assertTrue(methods.indexOf("PROPFIND") < methods.indexOf("DELETE"))
+    }
+
+    @Test
+    fun `multistatus is parsed regardless of namespace prefix or escaping`() {
+        val expected = RemoteMeta("\"v1\"", "Sun, 06 Nov 1994 08:49:37 GMT")
+        assertEquals(expected, parseMultiStatus(
+            "<?xml version=\"1.0\"?><D:multistatus xmlns:D=\"DAV:\"><D:response><D:href>/dav/passvault.kdbx</D:href>" +
+                "<D:propstat><D:prop><D:getetag>\"v1\"</D:getetag>" +
+                "<D:getlastmodified>Sun, 06 Nov 1994 08:49:37 GMT</D:getlastmodified></D:prop>" +
+                "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>",
+        ))
+        // 默认命名空间 + 实体转义
+        assertEquals(expected, parseMultiStatus(
+            "<?xml version=\"1.0\"?><multistatus xmlns=\"DAV:\"><response><propstat><prop>" +
+                "<getetag>&quot;v1&quot;</getetag>" +
+                "<getlastmodified>Sun, 06 Nov 1994 08:49:37 GMT</getlastmodified>" +
+                "</prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>",
+        ))
+        // 小写前缀
+        assertEquals(expected, parseMultiStatus(
+            "<?xml version=\"1.0\"?><d:multistatus xmlns:d=\"DAV:\"><d:response><d:propstat><d:prop>" +
+                "<d:getetag>\"v1\"</d:getetag>" +
+                "<d:getlastmodified>Sun, 06 Nov 1994 08:49:37 GMT</d:getlastmodified>" +
+                "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>",
+        ))
+        // Nextcloud / sabre/dav 风格：带换行缩进、多个命名空间、一堆别的属性，ETag 用实体转义
+        assertEquals(expected, parseMultiStatus(
+                """<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns" xmlns:oc="http://owncloud.org/ns">
+ <d:response>
+  <d:href>/remote.php/dav/files/alice/%E5%AF%86%E7%A0%81%20%E5%BA%93/passvault.kdbx</d:href>
+  <d:propstat>
+   <d:prop>
+    <d:getlastmodified>Sun, 06 Nov 1994 08:49:37 GMT</d:getlastmodified>
+    <d:getcontentlength>1901</d:getcontentlength>
+    <d:resourcetype/>
+    <d:quota-used-bytes>1901</d:quota-used-bytes>
+    <d:getetag>&quot;v1&quot;</d:getetag>
+    <oc:fileid>123</oc:fileid>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+</d:multistatus>""",
+        ))
+    }
+
+    @Test
+    fun `missing properties come back as null`() {
+        // 服务器不支持的属性会单列一个 404 的 propstat，不能当成取到了值
+        assertEquals(RemoteMeta(null, null), parseMultiStatus(
+            "<?xml version=\"1.0\"?><D:multistatus xmlns:D=\"DAV:\"><D:response>" +
+                "<D:propstat><D:prop/><D:status>HTTP/1.1 200 OK</D:status></D:propstat>" +
+                "<D:propstat><D:prop><D:getetag/><D:getlastmodified/></D:prop>" +
+                "<D:status>HTTP/1.1 404 Not Found</D:status></D:propstat></D:response></D:multistatus>",
+        ))
+    }
+
+    /** 直接构造一个 PROPFIND 应答，用来单测响应体的解析（不起服务器） */
+    private fun propfindResponse(
+        body: String,
+        url: String = "http://localhost/dav/passvault.kdbx",
+        headers: Map<String, String> = emptyMap(),
+    ): Response = Response.Builder()
+        .request(Request.Builder().url(url).build())
+        .protocol(Protocol.HTTP_1_1)
+        .code(207)
+        .message("Multi-Status")
+        .body(body.toResponseBody("application/xml".toMediaType()))
+        .apply { headers.forEach { (k, v) -> header(k, v) } }
+        .build()
+
+    private fun listed(href: String, etag: String) =
+        "<D:response><D:href>$href</D:href><D:propstat><D:prop><D:getetag>$etag</D:getetag></D:prop>" +
+            "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+
+    @Test
+    fun `a directory listing is narrowed to the requested file by href`() {
+        // 个别服务器不看 Depth:0，把整个目录都列出来：必须认出请求的那个文件，别的资源的 ETag 不能用
+        val body = "<?xml version=\"1.0\"?><D:multistatus xmlns:D=\"DAV:\">" +
+            listed("/dav/", "\"dir\"") +
+            listed("/dav/other.kdbx", "\"other\"") +
+            // href 可能是绝对地址，编码方式也可能和请求不一样
+            listed("http://localhost:8080/dav/%70assvault.kdbx", "\"v1\"") +
+            "</D:multistatus>"
+        assertEquals(RemoteMeta("\"v1\"", null), remoteMetaOf(propfindResponse(body)))
+    }
+
+    @Test
+    fun `a listing without the requested file yields no metadata`() {
+        val body = "<?xml version=\"1.0\"?><D:multistatus xmlns:D=\"DAV:\">" +
+            listed("/dav/", "\"dir\"") + listed("/dav/other.kdbx", "\"other\"") + "</D:multistatus>"
+        // 认不出来就不校验，绝不拿别人的 ETag 去比；响应头里有再用响应头
+        assertEquals(RemoteMeta(null, null), remoteMetaOf(propfindResponse(body)))
+        assertEquals(RemoteMeta("\"h\"", null), remoteMetaOf(propfindResponse(body, headers = mapOf("ETag" to "\"h\""))))
+    }
+
+    @Test
+    fun `an oversized propfind body is not parsed`() {
+        // 超过读取上限的响应体被截断（注释都没闭合），XML 解析失败，按没取到值处理
+        val body = "<?xml version=\"1.0\"?><!--" + "a".repeat(300 * 1024) + "-->" +
+            "<D:multistatus xmlns:D=\"DAV:\">" + listed("/dav/passvault.kdbx", "\"v2\"") + "</D:multistatus>"
+        assertEquals(RemoteMeta(null, null), remoteMetaOf(propfindResponse(body)))
+        assertEquals(RemoteMeta("\"h\"", null), remoteMetaOf(propfindResponse(body, headers = mapOf("ETag" to "\"h\""))))
+    }
+
+    @Test
+    fun `doctype in a propfind response is rejected`() {
+        // 响应体来自网盘，按不可信输入处理
+        val parsed = runCatching {
+            parseMultiStatus(
+                "<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY e \"x\">]>" +
+                    "<D:multistatus xmlns:D=\"DAV:\"><D:response/></D:multistatus>",
+            )
+        }
+        assertTrue(parsed.isFailure)
+    }
+
+    @Test
+    fun `weak etag in the propfind body does not trigger 412`() {
+        val d = recording(etag = "W/\"v2\"")
+        server.dispatcher = d
+        client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
+        // 弱 ETag 不能和强 ETag 比，只能当作没拿到值：照常替换
+        assertTrue(d.seen.any { it.method == "MOVE" })
+    }
+
+    @Test
+    fun `etag response header is the fallback when the body has none`() {
+        val d = Recording { request ->
+            when (request.method) {
+                "MKCOL", "COPY", "MOVE", "PUT" -> MockResponse().setResponseCode(201)
+                // 个别服务器把 ETag 放在响应头里
+                "PROPFIND" -> MockResponse().setResponseCode(207).addHeader("ETag", "\"v2\"")
+                "DELETE" -> MockResponse().setResponseCode(204)
+                "GET" -> stub(request)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.dispatcher = d
+        try {
+            client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
+            fail("expected 412")
+        } catch (e: DavException) {
+            assertEquals(412, e.code)
+        }
+        assertTrue(d.seen.none { it.method == "MOVE" })
+    }
+
+    @Test
+    fun `last-modified mismatch surfaces 412 when there is no etag`() {
+        val d = recording(etag = null, lastModified = "Mon, 07 Nov 1994 08:49:37 GMT")
+        server.dispatcher = d
+        try {
+            client().putKdbx(byteArrayOf(1), ifUnmodifiedSince = "Sun, 06 Nov 1994 08:49:37 GMT")
+            fail("expected 412")
+        } catch (e: DavException) {
+            assertEquals(412, e.code)
+        }
+        assertTrue(d.seen.none { it.method == "MOVE" })
+    }
+
+    @Test
+    fun `unparseable propfind body skips the check instead of failing the upload`() {
+        val d = Recording { request ->
+            when (request.method) {
+                "MKCOL", "COPY", "MOVE", "PUT" -> MockResponse().setResponseCode(201)
+                "PROPFIND" -> MockResponse().setResponseCode(207).setBody("not xml")
+                "GET" -> stub(request)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.dispatcher = d
+        client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
+        assertTrue(d.seen.any { it.method == "MOVE" })
     }
 
     @Test

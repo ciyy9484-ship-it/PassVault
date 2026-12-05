@@ -1,5 +1,6 @@
 package com.passvault.app.data
 
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -8,9 +9,12 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.w3c.dom.Element
+import org.w3c.dom.Node
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import javax.xml.parsers.DocumentBuilderFactory
 
 data class DavConfig(
     val url: String,
@@ -24,6 +28,92 @@ class DavException(val code: Int, override val message: String) : Exception(mess
 
 /** 远端 KDBX 内容 + 可用于 If-Match 的强 ETag / If-Unmodified-Since 的 Last-Modified（同源时才保留） */
 data class DavFile(val bytes: ByteArray, val etag: String?, val lastModified: String? = null)
+
+/** 远端文件的当前元数据：etag 是强 ETag，lastModified 是 HTTP-date 原文 */
+internal data class RemoteMeta(val etag: String?, val lastModified: String?)
+
+/** 只有强 ETag 能拿去 If-Match / 比较；弱 ETag（W/）和格式不对的都当没有 */
+internal fun strongEtag(raw: String?): String? = raw?.takeIf { value ->
+    !value.startsWith("W/", ignoreCase = true) && Regex("^\"[^\"]+\"$").matches(value)
+}
+
+/**
+ * 从 PROPFIND 的 multistatus 响应体里取 getetag / getlastmodified。
+ * RFC 4918 里这两个是 live 属性，放在响应体的 <prop> 里；207 响应本身没有 ETag / Last-Modified 头，
+ * 只读响应头的话在标准 WebDAV 上永远拿不到值。前缀各家写法不一（D: / d: / 默认命名空间），所以只认本地名。
+ *
+ * Depth:0 正常只回一个 response。个别服务器不看 Depth、把整个目录都列出来，这时要按 href 认出请求的那个文件：
+ * 拿别的资源的 ETag 去比会误判 412，同步一直失败。认不出来就当没取到值，宁可不校验也不乱校验。
+ */
+internal fun parseMultiStatus(body: String, requestUrl: HttpUrl? = null): RemoteMeta {
+    val factory = DocumentBuilderFactory.newInstance()
+    factory.isNamespaceAware = true
+    // 响应来自网盘，按不可信输入处理：不展开实体、不加载外部 DTD
+    factory.isExpandEntityReferences = false
+    listOf(
+        "http://apache.org/xml/features/disallow-doctype-decl",
+        "http://xml.org/sax/features/external-general-entities",
+        "http://xml.org/sax/features/external-parameter-entities",
+    ).forEach { feature -> runCatching { factory.setFeature(feature, true) } }
+    val doc = factory.newDocumentBuilder().parse(body.byteInputStream())
+
+    fun List<Node>.elements(name: String): List<Element> = filterIsInstance<Element>()
+        .filter { it.localName.equals(name, ignoreCase = true) }
+
+    fun all(name: String): List<Element> {
+        val nodes = doc.getElementsByTagName("*")
+        return (0 until nodes.length).map { nodes.item(it) }.elements(name)
+    }
+
+    fun children(parent: Element, name: String): List<Element> {
+        val nodes = parent.childNodes
+        return (0 until nodes.length).map { nodes.item(it) }.elements(name)
+    }
+
+    /** href 可能是绝对地址也可能是路径；统一解析成请求地址再比路径段（已解码） */
+    fun pathOf(href: String): List<String>? {
+        if (href.isBlank() || requestUrl == null) return null
+        return requestUrl.resolve(href.trim())?.pathSegments?.filter { it.isNotEmpty() }
+    }
+
+    val responses = all("response").map { response ->
+        var etag: String? = null
+        var lastModified: String? = null
+        for (propstat in children(response, "propstat")) {
+            // 属性没取到时服务器会回 404 的 propstat，只认 200
+            if (children(propstat, "status").none { it.textContent.orEmpty().contains(" 200") }) continue
+            val prop = children(propstat, "prop").firstOrNull() ?: continue
+            if (etag == null) etag = children(prop, "getetag").firstOrNull()?.textContent?.trim()
+            if (lastModified == null) lastModified = children(prop, "getlastmodified").firstOrNull()?.textContent?.trim()
+        }
+        Triple(pathOf(children(response, "href").firstOrNull()?.textContent.orEmpty()), etag, lastModified)
+    }
+    val requestPath = requestUrl?.pathSegments?.filter { it.isNotEmpty() }
+    val pick = when {
+        responses.isEmpty() -> null
+        responses.size == 1 -> responses[0]
+        else -> responses.firstOrNull { (hrefPath, _, _) -> hrefPath != null && hrefPath == requestPath }
+    }
+    return RemoteMeta(pick?.second?.takeIf { it.isNotEmpty() }, pick?.third?.takeIf { it.isNotEmpty() })
+}
+
+/** Depth:0 的 multistatus 很小；服务器若不看 Depth 把整棵目录都回来，最多读这么多就停 */
+private const val MAX_PROPFIND_BODY = 256 * 1024L
+
+/** 从 PROPFIND 应答里取元数据：以 multistatus 响应体为准；个别服务器只放在响应头里，响应体取不到时再用响应头兜底 */
+internal fun remoteMetaOf(resp: Response): RemoteMeta {
+    val source = resp.body?.source()
+    val body = if (source == null) "" else {
+        // request 返回 false 表示响应体已经到末尾；截断的 XML 解析会失败，按没取到值处理
+        val size = if (source.request(MAX_PROPFIND_BODY)) MAX_PROPFIND_BODY else source.buffer.size
+        source.buffer.clone().readUtf8(size)
+    }
+    val fromBody = if (body.isBlank()) null else runCatching { parseMultiStatus(body, resp.request.url) }.getOrNull()
+    return RemoteMeta(
+        fromBody?.etag?.let(::strongEtag) ?: strongEtag(resp.header("ETag")),
+        fromBody?.lastModified ?: resp.header("Last-Modified"),
+    )
+}
 
 /**
  * WebDAV 客户端（OkHttp）。
@@ -174,10 +264,6 @@ class WebDavClient(private val cfg: DavConfig) {
         }
     }
 
-    private fun strongEtag(raw: String?): String? = raw?.takeIf { value ->
-        !value.startsWith("W/", ignoreCase = true) && Regex("^\"[^\"]+\"$").matches(value)
-    }
-
     /** KDBX 主格式：远端不存在返回 null；同源强 ETag / Last-Modified 一并带回用于条件写入 */
     fun getKdbx(): DavFile? {
         val target = kdbxUrl().toHttpUrl()
@@ -206,16 +292,13 @@ class WebDavClient(private val cfg: DavConfig) {
         }
     }
 
-    private data class RemoteMeta(val etag: String?, val lastModified: String?)
-
     /** 读取正式文件的当前元数据；不存在返回 null，服务器不支持 PROPFIND 时返回 null */
     private fun metaOf(url: String): RemoteMeta? {
         return try {
             execute(req(url, "PROPFIND", headers = listOf("Depth" to "0")), "探测").use { resp ->
                 when {
                     resp.code == 404 -> null
-                    resp.code == 207 || resp.isSuccessful ->
-                        RemoteMeta(strongEtag(resp.header("ETag")), resp.header("Last-Modified"))
+                    resp.code == 207 || resp.isSuccessful -> remoteMetaOf(resp)
                     else -> null
                 }
             }
@@ -295,6 +378,7 @@ class WebDavClient(private val cfg: DavConfig) {
             val timeMismatch = ifMatch == null && ifUnmodifiedSince != null &&
                 meta?.lastModified != null && meta.lastModified != ifUnmodifiedSince
             if (etagMismatch || timeMismatch) {
+                AppLog.log("dav", "MOVE 前校验未通过：正式文件的 ${if (etagMismatch) "ETag" else "Last-Modified"} 已变，放弃本次替换")
                 throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
             }
 

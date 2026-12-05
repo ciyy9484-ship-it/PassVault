@@ -16,8 +16,8 @@ android {
         applicationId = "com.passvault.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 33
-        versionName = "1.7.15"
+        versionCode = 34
+        versionName = "1.7.16"
     }
 
     buildTypes {

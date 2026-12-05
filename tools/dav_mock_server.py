@@ -1,72 +1,212 @@
-"""极简 WebDAV 模拟服务器（仅用于本地测试 PassVault 同步）
-支持 MKCOL / GET / PUT / PROPFIND / OPTIONS，文件落在 <root> 目录。
+"""本地 WebDAV 模拟服务器（仅用于本地测试 PassVault 同步）
+
+按 RFC 4918 的常见行为实现：MKCOL / GET / HEAD / PUT / DELETE / COPY / MOVE / PROPFIND / OPTIONS，
+强 ETag（内容 MD5）与条件请求头 If-Match / If-None-Match / If-Unmodified-Since。
+getetag / getlastmodified 放在 PROPFIND 的 multistatus 响应体里（207 响应本身不带这两个头），
+和 nginx / Apache / Nextcloud 一致；这样本地测试走的是和线上相同的「COPY 备份 + 临时文件 + MOVE」路径，
+MOVE 前的 ETag 校验也能真正生效。
+
 用法: python -I dav_mock_server.py [port] [root]
+环境变量 DAV_BIND_ALL=1 监听 0.0.0.0（手机经局域网访问）。
+环境变量 DAV_NO_MOVE=1 时 COPY / MOVE 返回 405，模拟不支持的服务器，用来测试回退到直接 PUT 的路径。
 """
-import sys
+import hashlib
 import os
-from http.server import HTTPServer, BaseHTTPRequestHandler
+import sys
+import threading
+import urllib.parse
+from email.utils import formatdate
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8322
-ROOT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(__file__), "dav_root")
+ROOT = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(__file__), "dav_root"))
+NO_MOVE = os.environ.get("DAV_NO_MOVE") == "1"
+LOCK = threading.Lock()
+ALLOW = "OPTIONS, GET, HEAD, PUT, DELETE, COPY, MOVE, MKCOL, PROPFIND"
+PROP_NAMES = {"ETag": "getetag", "Last-Modified": "getlastmodified"}
+
+
+def fs_path(url_path):
+    """URL 路径 → 本地路径：先解码再拼（中文、空格目录名会落成正常文件名），并挡住越出 root 的 .."""
+    rel = urllib.parse.unquote(urllib.parse.urlsplit(url_path).path).lstrip("/")
+    path = os.path.abspath(os.path.join(ROOT, *rel.split("/"))) if rel else ROOT
+    if path != ROOT and not path.startswith(ROOT + os.sep):
+        raise ValueError("path escapes root")
+    return path
+
+
+def file_headers(path):
+    """ETag 只当「内容有没有变」的标识用，不涉及安全，MD5 足够"""
+    with open(path, "rb") as f:
+        etag = '"%s"' % hashlib.md5(f.read()).hexdigest()
+    return [("ETag", etag), ("Last-Modified", formatdate(os.stat(path).st_mtime, usegmt=True))]
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _path(self):
-        return os.path.join(ROOT, self.path.lstrip("/").replace("/", os.sep))
+    protocol_version = "HTTP/1.1"
 
-    def _reply(self, code, body=b"", ctype="text/plain"):
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s %s\n" % (self.command, self.path))
+
+    def _reply(self, code, body=b"", ctype="text/plain", headers=()):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, PUT, PROPFIND, MKCOL, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, Depth, Accept")
+        self.send_header("Access-Control-Allow-Methods", ALLOW)
+        self.send_header(
+            "Access-Control-Allow-Headers",
+            "Authorization, Content-Type, Depth, Accept, Destination, Overwrite, If-Match, If-None-Match, If-Unmodified-Since",
+        )
+        for key, value in headers:
+            self.send_header(key, value)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if body:
             self.wfile.write(body)
 
+    def _resolve(self):
+        """取请求对应的本地路径；越出 root 时直接应答 403 并返回 None"""
+        try:
+            return fs_path(self.path)
+        except ValueError:
+            self._reply(403, b"forbidden")
+            return None
+
+    def _read_body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(length) if length > 0 else b""
+
+    def _precondition(self, path):
+        """条件写入：返回 None 表示可以写，否则返回应答的状态码"""
+        exists = os.path.isfile(path)
+        current = dict(file_headers(path)) if exists else {}
+        if self.headers.get("If-None-Match") == "*" and exists:
+            return 412
+        match = self.headers.get("If-Match")
+        if match and match != "*":
+            if not exists or current["ETag"] != match:
+                return 412
+        since = self.headers.get("If-Unmodified-Since")
+        if since and match is None and exists and current["Last-Modified"] != since:
+            return 412
+        return None
+
+    def _write(self, path):
+        # 先把请求体读完再应答：条件不满足时如果不读，残留的请求体会污染同一条长连接上的下一个请求
+        data = self._read_body()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        existed = os.path.isfile(path)
+        code = self._precondition(path) if existed else None
+        if code:
+            return self._reply(code, b"precondition failed")
+        with open(path, "wb") as f:
+            f.write(data)
+        # 204 不能带响应体：OkHttp 遇到「204 + Content-Length>0」会直接当协议错误
+        self._reply(204) if existed else self._reply(201, str(len(data)).encode())
+
+    def _copy_move(self, method):
+        if NO_MOVE:
+            return self._reply(405, b"%s not supported" % method.encode())
+        try:
+            source = fs_path(self.path)
+            target = fs_path(self.headers.get("Destination", ""))
+        except ValueError:
+            return self._reply(403, b"forbidden")
+        if not os.path.exists(source):
+            return self._reply(404, b"source missing")
+        existed = os.path.exists(target)
+        if existed and self.headers.get("Overwrite") != "T":
+            return self._reply(412, b"destination exists")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(source, "rb") as f:
+            data = f.read()
+        with open(target, "wb") as f:
+            f.write(data)
+        if method == "MOVE":
+            os.remove(source)
+        self._reply(204 if existed else 201)
+
     def do_OPTIONS(self):
-        self._reply(200)
+        self._reply(200, headers=[("DAV", "1,2"), ("Allow", ALLOW)])
 
     def do_MKCOL(self):
-        p = self._path()
-        os.makedirs(os.path.dirname(p), exist_ok=True)
+        path = self._resolve()
+        if path is None:
+            return
+        if os.path.isdir(path):
+            return self._reply(405, b"already exists")  # 应用把 405 当作「目录已存在」
         try:
-            os.makedirs(p, exist_ok=True)
-            self._reply(201)
-        except Exception as e:
-            self._reply(500, str(e).encode())
+            os.makedirs(path)
+        except OSError:
+            return self._reply(409, b"parent missing")
+        self._reply(201)
 
     def do_PROPFIND(self):
-        p = self._path()
-        if os.path.isdir(p) or os.path.isfile(p):
-            self._reply(207, b"<?xml version=\"1.0\"?><D:multistatus xmlns:D=\"DAV:\"><D:response/></D:multistatus>", "application/xml")
-        else:
-            self._reply(404)
+        path = self._resolve()
+        if path is None:
+            return
+        if not os.path.exists(path):
+            return self._reply(404)
+        # RFC 4918 §14.5 / §15.7：属性值在 multistatus 响应体里，207 响应本身没有 ETag / Last-Modified 头
+        props = "".join(
+            "<D:%s>%s</D:%s>" % (PROP_NAMES[key], value, PROP_NAMES[key])
+            for key, value in (file_headers(path) if os.path.isfile(path) else [])
+        )
+        # self.path 是已编码的 URL，先解码再编码一次，避免 href 被二次转义
+        href = urllib.parse.quote(urllib.parse.unquote(urllib.parse.urlsplit(self.path).path))
+        body = ('<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>%s</D:href>'
+                '<D:propstat><D:prop>%s</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>'
+                '</D:response></D:multistatus>' % (href, props)).encode()
+        self._reply(207, body, "application/xml")
 
     def do_GET(self):
-        p = self._path()
-        if os.path.isfile(p):
-            with open(p, "rb") as f:
-                self._reply(200, f.read(), "application/octet-stream")
-        else:
-            self._reply(404)
+        path = self._resolve()
+        if path is None:
+            return
+        if not os.path.isfile(path):
+            return self._reply(404)
+        with open(path, "rb") as f:
+            self._reply(200, f.read(), "application/octet-stream", file_headers(path))
+
+    def do_HEAD(self):
+        path = self._resolve()
+        if path is None:
+            return
+        if not os.path.isfile(path):
+            return self._reply(404)
+        self.send_response(200)
+        for key, value in file_headers(path):
+            self.send_header(key, value)
+        self.send_header("Content-Length", str(os.path.getsize(path)))
+        self.end_headers()
 
     def do_PUT(self):
-        p = self._path()
-        length = int(self.headers.get("Content-Length", 0))
-        data = self.rfile.read(length)
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "wb") as f:
-            f.write(data)
-        self._reply(201, str(len(data)).encode())
+        path = self._resolve()
+        if path is None:
+            return
+        with LOCK:
+            self._write(path)
 
-    def log_message(self, fmt, *args):
-        sys.stderr.write("%s %s\n" % (self.command, self.path))
+    def do_DELETE(self):
+        path = self._resolve()
+        if path is None:
+            return
+        if not os.path.exists(path):
+            return self._reply(404)
+        os.remove(path)
+        self._reply(204)
+
+    def do_COPY(self):
+        with LOCK:
+            self._copy_move("COPY")
+
+    def do_MOVE(self):
+        with LOCK:
+            self._copy_move("MOVE")
 
 
 if __name__ == "__main__":
     os.makedirs(ROOT, exist_ok=True)
     bind = ("0.0.0.0", PORT) if os.environ.get("DAV_BIND_ALL") else ("127.0.0.1", PORT)
-    HTTPServer(bind, Handler).serve_forever()
-    print(f"DAV mock on {bind} root {ROOT}")
+    print(f"DAV mock on {bind} root {ROOT} no_move={NO_MOVE}", flush=True)
+    ThreadingHTTPServer(bind, Handler).serve_forever()
