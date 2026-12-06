@@ -379,7 +379,10 @@ class WebDavClient(private val cfg: DavConfig) {
                 if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
             }
 
-            // MOVE 前校验正式文件没被别人改过（缩小竞态窗口；MOVE 本身不带条件头）
+            // MOVE 前校验正式文件没被别人改过（缩小竞态窗口；MOVE 本身不带条件头）。
+            // 校验必须 fail-safe：下载时拿到过校验值、现在却读不到或读到的不可比，
+            // 绝不能无条件 MOVE 覆盖——那会把「下载之后、替换之前」其他设备的写入静默清掉。
+            // 读不到元数据时改走带条件头的直接 PUT，让服务器原子判定；不匹配得 412 走重新合并。
             val meta = metaOf(kdbxUrl())
             val etagMismatch = ifMatch != null && meta?.etag != null && meta.etag != ifMatch
             val timeMismatch = ifMatch == null && ifUnmodifiedSince != null &&
@@ -387,6 +390,17 @@ class WebDavClient(private val cfg: DavConfig) {
             if (etagMismatch || timeMismatch) {
                 AppLog.log("dav", "MOVE 前校验未通过：正式文件的 ${if (etagMismatch) "ETag" else "Last-Modified"} 已变，放弃本次替换")
                 throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
+            }
+            // 下载时有哪些校验值、现在还拿不拿得到：拿不到就放弃 MOVE（见上），不能盲替换
+            val hadValidators = ifMatch != null || ifUnmodifiedSince != null
+            val canVerify = when {
+                ifMatch != null -> meta?.etag != null
+                ifUnmodifiedSince != null -> meta?.lastModified != null
+                else -> false
+            }
+            if (hadValidators && !canVerify) {
+                AppLog.log("dav", "上传前读不到正式文件的校验值（此前下载时有），放弃 MOVE，改走条件 PUT")
+                throw DavException(412, "无法确认服务器上的文件版本，本次未覆盖；请重新同步合并")
             }
             // 没有条件头可用的服务器，只能按内容复核正式文件。比不上条件写入原子，
             // 但把竞态窗口从「下载到替换」缩小到「复核到替换」；读不到时不拦着上传。

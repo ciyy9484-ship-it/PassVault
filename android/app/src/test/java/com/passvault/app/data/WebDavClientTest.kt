@@ -351,12 +351,18 @@ class WebDavClientTest {
     }
 
     @Test
-    fun `weak etag in the propfind body does not trigger 412`() {
+    fun `weak etag in the propfind body blocks the unconditional move`() {
+        // 下载时拿到的强 ETag "v1"，上传前 PROPFIND 只回弱 ETag：读不到可比较的强 ETag
+        // 就不能无条件 MOVE——那会把「下载之后、替换之前」其他设备的写入静默清掉
         val d = recording(etag = "W/\"v2\"")
         server.dispatcher = d
-        client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
-        // 弱 ETag 不能和强 ETag 比，只能当作没拿到值：照常替换
-        assertTrue(d.seen.any { it.method == "MOVE" })
+        try {
+            client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
+            fail("expected 412")
+        } catch (e: DavException) {
+            assertEquals(412, e.code)
+        }
+        assertTrue(d.seen.none { it.method == "MOVE" })
     }
 
     @Test
@@ -395,7 +401,9 @@ class WebDavClientTest {
     }
 
     @Test
-    fun `unparseable propfind body skips the check instead of failing the upload`() {
+    fun `unparseable propfind body refuses the unconditional move`() {
+        // PROPFIND 被网关劫持回 HTML / 截断时拿不到 ETag：下载时明明有校验值，
+        // 现在读不到就必须放弃 MOVE，不能盲替换覆盖其他设备的写入
         val d = Recording { request ->
             when (request.method) {
                 "MKCOL", "COPY", "MOVE", "PUT" -> MockResponse().setResponseCode(201)
@@ -405,7 +413,29 @@ class WebDavClientTest {
             }
         }
         server.dispatcher = d
-        client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
+        try {
+            client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
+            fail("expected 412")
+        } catch (e: DavException) {
+            assertEquals(412, e.code)
+        }
+        assertTrue(d.seen.none { it.method == "MOVE" })
+    }
+
+    @Test
+    fun `without any downloaded validators the plain move is still allowed`() {
+        // 123 云盘这类 GET 跳 CDN 的服务器下载时就没有 ETag / Last-Modified：
+        // 上传前读不读得到元数据都无所谓（本来就没承诺过），按内容复核路径照常走
+        val d = Recording { request ->
+            when (request.method) {
+                "MKCOL", "COPY", "MOVE", "PUT" -> MockResponse().setResponseCode(201)
+                "PROPFIND" -> MockResponse().setResponseCode(207).setBody("not xml")
+                "GET" -> stub(request)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.dispatcher = d
+        client().putKdbx(byteArrayOf(1))
         assertTrue(d.seen.any { it.method == "MOVE" })
     }
 
@@ -589,10 +619,26 @@ class WebDavClientTest {
 
     @Test
     fun `validators make the content re-read unnecessary`() {
-        val d = recording(etag = null, lastModified = null)
+        // 下载时有 Last-Modified，上传前 PROPFIND 也正常回它：可比对，MOVE 照常，无需内容复核
+        val d = recording(etag = null, lastModified = "Sun, 06 Nov 1994 08:49:37 GMT")
         server.dispatcher = d
         client().putKdbx(byteArrayOf(1), ifUnmodifiedSince = "Sun, 06 Nov 1994 08:49:37 GMT", expectedSha256 = sha256Hex(kdbxStub()))
         // 只有上传后的回读，没有替换前的复核
         assertEquals(1, d.seen.count { it.method == "GET" })
+    }
+
+    @Test
+    fun `a downloaded last-modified that propfind no longer reports blocks the move`() {
+        // 下载时有 Last-Modified，上传前 PROPFIND 却什么都没回（劫持/网关行为）：
+        // 校验不可比 → 放弃 MOVE，不能盲替换
+        val d = recording(etag = null, lastModified = null)
+        server.dispatcher = d
+        try {
+            client().putKdbx(byteArrayOf(1), ifUnmodifiedSince = "Sun, 06 Nov 1994 08:49:37 GMT")
+            fail("expected 412")
+        } catch (e: DavException) {
+            assertEquals(412, e.code)
+        }
+        assertTrue(d.seen.none { it.method == "MOVE" })
     }
 }
