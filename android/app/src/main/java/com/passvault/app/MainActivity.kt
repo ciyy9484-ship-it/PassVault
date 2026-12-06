@@ -73,5 +73,9 @@ fun PassVaultApp() {
 
 /** 给需要 FragmentActivity（BiometricPrompt）的屏幕取当前 Activity */
 @Composable
-fun rememberActivity(): FragmentActivity =
-    androidx.compose.ui.platform.LocalContext.current as FragmentActivity
+fun rememberActivity(): FragmentActivity {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // 单 Activity 架构下一定是 FragmentActivity；防御性处理避免未来上下文变化直接崩
+    return context as? FragmentActivity
+        ?: throw IllegalStateException("当前 Context 不是 FragmentActivity：${context.javaClass.name}")
+}

@@ -9,8 +9,39 @@ on:
 env:
   RELEASE_SIGNER_SHA256: a071dacd4d539424a4e8302c33220c6048e96d4291d2fa2bf508a051ae36c049
 
+permissions:
+  contents: read
+
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Run unit tests
+        # 同步合并、Bitwarden 加解密、KDBX 往返的回归门禁：测试不过不出包
+        run: gradle -p android testDebugUnitTest --stacktrace --no-daemon
+
+      - name: Upload test results (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: android/app/build/reports/tests/testDebugUnitTest/
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

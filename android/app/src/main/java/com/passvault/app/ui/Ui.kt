@@ -232,6 +232,21 @@ private val clipHandler = android.os.Handler(android.os.Looper.getMainLooper())
 private var clipClearTask: Runnable? = null
 
 /**
+ * 清掉自己写入的剪贴板内容。clearPrimaryClip 要 API 28（minSdk 26）：
+ * 低版本用一个空 ClipData 覆盖，效果一样且不崩。只清 label 匹配的内容，
+ * 用户复制了别的东西时不覆盖用户的剪贴板。
+ */
+private fun clearOwnClipboard(cm: android.content.ClipboardManager) {
+    if (cm.primaryClip?.description?.label != CLIP_LABEL) return
+    if (android.os.Build.VERSION.SDK_INT >= 28) {
+        cm.clearPrimaryClip()
+    } else {
+        @Suppress("DEPRECATION")
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("", ""))
+    }
+}
+
+/**
  * 复制敏感内容（密码 / 验证码 / 私钥）：
  * 标记 EXTRA_IS_SENSITIVE，并在 45 秒后自动清空（只清自己写入的内容）。
  */
@@ -245,9 +260,7 @@ fun copySensitive(context: android.content.Context, text: String): Boolean = try
         cm.setPrimaryClip(clip)
         clipClearTask?.let { clipHandler.removeCallbacks(it) }
         val task = Runnable {
-            runCatching {
-                if (cm.primaryClip?.description?.label == CLIP_LABEL) cm.clearPrimaryClip()
-            }
+            runCatching { clearOwnClipboard(cm) }
         }
         clipClearTask = task
         clipHandler.postDelayed(task, CLIP_CLEAR_MS)
@@ -263,6 +276,6 @@ fun clearSensitiveClipboard(context: android.content.Context) {
     clipClearTask = null
     runCatching {
         val cm = context.getSystemService(android.content.ClipboardManager::class.java) ?: return
-        if (cm.primaryClip?.description?.label == CLIP_LABEL) cm.clearPrimaryClip()
+        clearOwnClipboard(cm)
     }
 }
