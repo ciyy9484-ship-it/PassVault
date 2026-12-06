@@ -264,6 +264,19 @@ object App {
         return WebDavClient(DavConfig(url, Prefs.davUser(appContext), pass, Prefs.davDir(appContext)))
     }
 
+    /** 记录一次解锁失败；达到阈值时进入 30 秒冷却并返回冷却提示 */
+    private fun registerUnlockFailure(): String {
+        val fails = Prefs.unlockFails(appContext) + 1
+        return if (fails >= 5) {
+            Prefs.setUnlockFails(appContext, 0)
+            Prefs.setUnlockUntil(appContext, System.currentTimeMillis() + 30_000L)
+            "密码错误次数过多，已冷却 30 秒"
+        } else {
+            Prefs.setUnlockFails(appContext, fails)
+            "主密码错误"
+        }
+    }
+
     /** 返回 null 表示无数据可解锁（应进入创建流程） */
     fun unlockWithPassword(pw: String, onDone: (String?) -> Unit) {
         val now = System.currentTimeMillis()
@@ -293,6 +306,8 @@ object App {
                         val v = try {
                             withContext(Dispatchers.IO) { KdbxVault.decode(kdbx.bytes, pw) }
                         } catch (e: KdbxVault.KdbxBadPassword) {
+                            val msg = registerUnlockFailure()
+                            if (msg.startsWith("密码错误次数过多")) throw Exception(msg)
                             throw Exception("远端保险库由「同步库密码」加密，请用「从 WebDAV 恢复」")
                         }
                         if (session != authGeneration) throw CancellationException("解锁会话已取消")
@@ -321,15 +336,7 @@ object App {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: VaultCrypto.BadPasswordException) {
-                val fails = Prefs.unlockFails(appContext) + 1
-                if (fails >= 5) {
-                    Prefs.setUnlockFails(appContext, 0)
-                    Prefs.setUnlockUntil(appContext, System.currentTimeMillis() + 30_000L)
-                    onDone("密码错误次数过多，已冷却 30 秒")
-                } else {
-                    Prefs.setUnlockFails(appContext, fails)
-                    onDone(e.message)
-                }
+                onDone(registerUnlockFailure())
             } catch (e: kotlinx.serialization.SerializationException) {
                 // 解密成功但 JSON 损坏：和密码错误区分开，提示走远端恢复
                 onDone("本地缓存已损坏，请用「从 WebDAV 恢复」重新下载保险库")
@@ -1260,7 +1267,11 @@ object App {
                             skippedCount = d.skippedIds.size
                             d.vault
                         }
-                        Interop.looksLikeJson(bytes) -> Vault(items = Interop.importBitwardenJson(String(bytes)).toMutableList())
+                        Interop.looksLikeJson(bytes) -> {
+                            val imported = Interop.importBitwardenJsonExt(String(bytes))
+                            skippedCount = imported.skipped
+                            Vault(items = imported.items.toMutableList())
+                        }
                         Interop.looksLikeCsv(bytes) -> Vault(items = Interop.importCsv(String(bytes)).toMutableList())
                         else -> vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt(password, bytes))
                     }

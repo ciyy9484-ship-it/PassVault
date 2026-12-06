@@ -98,10 +98,19 @@ object Interop {
         return json.encodeToString(BwExport(encrypted = false, folders = folders, items = items))
     }
 
-    /** 导入 Bitwarden JSON → VaultItem 列表 */
-    fun importBitwardenJson(text: String): List<VaultItem> {
+    /** Bitwarden JSON 导入结果：条目 + 因畸形被跳过的条数 */
+    data class BwJsonImport(val items: List<VaultItem>, val skipped: Int = 0)
+
+    /** 导入 Bitwarden JSON → VaultItem 列表（保留旧签名；跳过畸形条目不阻断整体导入） */
+    fun importBitwardenJson(text: String): List<VaultItem> = importBitwardenJsonExt(text).items
+
+    fun importBitwardenJsonExt(text: String): BwJsonImport {
         val root = json.parseToJsonElement(text).jsonObject
-        val itemsEl = root["items"]?.jsonArray ?: return emptyList()
+        // 密码保护的官方导出结构是 {"encrypted":true,"data":...}：当成明文解析会产出整批乱码条目
+        if (root["encrypted"]?.jsonPrimitive?.content == "true") {
+            throw IllegalArgumentException("这是 Bitwarden 加密导出（encrypted=true），请改为导出明文 JSON 再导入")
+        }
+        val itemsEl = root["items"]?.jsonArray ?: return BwJsonImport(emptyList())
         val folderNames = root["folders"]?.jsonArray?.mapNotNull { f ->
             val obj = f.jsonObject
             val id = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
@@ -109,55 +118,104 @@ object Interop {
             id to name
         }?.toMap().orEmpty()
         val out = mutableListOf<VaultItem>()
+        var skipped = 0
         for (el in itemsEl) {
-            val obj = el.jsonObject
-            val type = obj["type"]?.jsonPrimitive?.content ?: "1"
-            val name = obj["name"]?.jsonPrimitive?.content.orEmpty()
-            if (name.isBlank()) continue
-            val notes = obj["notes"]?.jsonPrimitive?.content.orEmpty()
-            val favorite = obj["favorite"]?.jsonPrimitive?.content == "true"
-            val id = obj["id"]?.jsonPrimitive?.content ?: UUID.randomUUID().toString()
+            try {
+                parseBwJsonItem(el.jsonObject, folderNames)?.let { out += it }
+            } catch (_: Exception) {
+                // 单条畸形（缺字段/类型错）只跳过这一条，不再让整个导入失败
+                skipped++
+            }
+        }
+        return BwJsonImport(out, skipped)
+    }
 
-            val item = VaultItem(id = id)
-            item.title = name
-            item.favorite = favorite
-            obj["folderId"]?.jsonPrimitive?.content?.let { folderNames[it] }?.let { item.tags = listOf(it) }
-            if (type == "2") {
+    private fun JsonObject.opt(key: String): String =
+        get(key)?.jsonPrimitive?.content.orEmpty()
+
+    private fun parseBwJsonItem(obj: JsonObject, folderNames: Map<String, String>): VaultItem? {
+        val type = obj.opt("type").ifBlank { "1" }
+        val name = obj.opt("name")
+        if (name.isBlank()) return null
+        val notes = obj.opt("notes")
+        val favorite = obj.opt("favorite") == "true"
+        val id = obj.opt("id").ifBlank { UUID.randomUUID().toString() }
+
+        val item = VaultItem(id = id)
+        item.title = name
+        item.favorite = favorite
+        obj.opt("folderId").takeIf { it.isNotBlank() }?.let { folderNames[it] }?.let { item.tags = listOf(it) }
+        when (type) {
+            "2" -> {
                 item.type = "note"
                 item.fields["content"] = notes
                 item.fields["isMarkdown"] = "1"
-            } else {
+            }
+            "3" -> {
+                // 银行卡 → 自定义条目（与 API 拉取的类型映射一致，不再静默丢数据）
+                item.type = "custom"
+                val card = obj["card"]?.jsonObject
+                fun cardField(key: String) = card?.opt(key).orEmpty()
+                addImportEntry(item, "持卡人", cardField("cardholderName"), false)
+                addImportEntry(item, "卡组织", cardField("brand"), false)
+                addImportEntry(item, "卡号", cardField("number"), true)
+                val exp = listOf(cardField("expYear"), cardField("expMonth")).filter { it.isNotBlank() }
+                if (exp.isNotEmpty()) addImportEntry(item, "有效期", exp.joinToString("/"), false)
+                addImportEntry(item, "安全码", cardField("code"), true)
+                if (notes.isNotBlank()) item.fields["notes"] = notes
+            }
+            "4" -> {
+                // 身份信息 → 自定义条目
+                item.type = "custom"
+                val idn = obj["identity"]?.jsonObject
+                fun idField(key: String) = idn?.opt(key).orEmpty()
+                addImportEntry(item, "姓名", (idField("firstName") + " " + idField("lastName")).trim(), false)
+                addImportEntry(item, "邮箱", idField("email"), false)
+                addImportEntry(item, "电话", idField("phone"), false)
+                addImportEntry(item, "公司", idField("company"), false)
+                val addr = listOf("address1", "address2", "address3", "city", "state", "postalCode", "country")
+                    .map { idField(it) }.filter { it.isNotBlank() }.joinToString(" ")
+                addImportEntry(item, "地址", addr, false)
+                addImportEntry(item, "证件号", idField("ssn"), true)
+                addImportEntry(item, "护照号", idField("passportNumber"), true)
+                addImportEntry(item, "执照号", idField("licenseNumber"), true)
+                if (notes.isNotBlank()) item.fields["notes"] = notes
+            }
+            else -> {
                 item.type = "password"
                 val login = obj["login"]?.jsonObject
                 if (login != null) {
-                    item.fields["username"] = login["username"]?.jsonPrimitive?.content.orEmpty()
-                    item.fields["password"] = login["password"]?.jsonPrimitive?.content.orEmpty()
-                    val totp = login["totp"]?.jsonPrimitive?.content.orEmpty()
+                    item.fields["username"] = login.opt("username")
+                    item.fields["password"] = login.opt("password")
+                    val totp = login.opt("totp")
                     if (totp.isNotBlank()) item.fields["totpSecret"] = KdbxVault.otpauthToSecret(totp)
                     val uris = login["uris"]?.jsonArray
                     if (uris != null && uris.isNotEmpty()) {
-                        item.fields["url"] = uris.first().jsonObject["uri"]?.jsonPrimitive?.content.orEmpty()
+                        item.fields["url"] = uris.first().jsonObject.opt("uri")
                     }
                 }
                 if (notes.isNotBlank()) item.fields["notes"] = notes
             }
-            obj["fields"]?.jsonArray?.forEach { f ->
-                val o = f.jsonObject
-                val key = o["key"]?.jsonPrimitive?.content.orEmpty()
-                val value = o["value"]?.jsonPrimitive?.content.orEmpty()
-                if (key.isNotBlank()) {
-                    item.entries.add(
-                        FieldEntry(key, value, o["type"]?.jsonPrimitive?.content == "1")
-                    )
-                }
-            }
-            // 时间戳沿用文件里的（官方导出带 creationDate/revisionDate）；没有就置 0，
-            // 让合并按「只补回本地缺少的条目」处理——绝不把导入时刻当成最新修改覆盖本地。
-            item.createdAt = parseIsoMillis(obj["creationDate"]?.jsonPrimitive?.content) ?: 0L
-            item.updatedAt = parseIsoMillis(obj["revisionDate"]?.jsonPrimitive?.content) ?: 0L
-            out += item
         }
-        return out
+        obj["fields"]?.jsonArray?.forEach { f ->
+            val o = f.jsonObject
+            val key = o.opt("key")
+            val value = o.opt("value")
+            if (key.isNotBlank()) {
+                item.entries.add(
+                    FieldEntry(key, value, o.opt("type") == "1")
+                )
+            }
+        }
+        // 时间戳沿用文件里的（官方导出带 creationDate/revisionDate）；没有就置 0，
+        // 让合并按「只补回本地缺少的条目」处理——绝不把导入时刻当成最新修改覆盖本地。
+        item.createdAt = parseIsoMillis(obj.opt("creationDate")) ?: 0L
+        item.updatedAt = parseIsoMillis(obj.opt("revisionDate")) ?: 0L
+        return item
+    }
+
+    private fun addImportEntry(item: VaultItem, key: String, value: String, secret: Boolean) {
+        if (value.isNotBlank()) item.entries.add(FieldEntry(key, value, secret))
     }
 
     // ================= Bitwarden CSV =================
@@ -196,7 +254,7 @@ object Interop {
         fun col(row: List<String>, vararg names: String): String {
             for (name in names) {
                 val i = header.indexOf(name)
-                if (i >= 0 && i < row.size) return row[i]
+                if (i >= 0 && i < row.size) return unescapeFormula(row[i])
             }
             return ""
         }
@@ -255,11 +313,18 @@ object Interop {
     private fun fav(f: Boolean) = if (f) "true" else "false"
 
     private fun csvEscape(v: String): String {
-        val s = v.replace("\r\n", "\n")
+        val raw = v.replace("\r\n", "\n")
+        // Excel / LibreOffice 会把以 = + - @ 开头的单元格当公式执行（CSV 注入）：
+        // 前置一个 ' 中和；导入时再剥掉，保证本应用内往返数据不变
+        val s = if (raw.isNotEmpty() && raw[0] in "=+-@") "'$raw" else raw
         return if (s.contains(',') || s.contains('"') || s.contains('\n')) {
             "\"" + s.replace("\"", "\"\"") + "\""
         } else s
     }
+
+    /** 还原导出时为防公式注入加的 ' 前缀（仅当后面紧跟危险字符时） */
+    private fun unescapeFormula(v: String): String =
+        if (v.length >= 2 && v[0] == '\'' && v[1] in "=+-@") v.substring(1) else v
 
     /** 简易 CSV 解析（处理引号包裹/转义/换行） */
     fun parseCsv(text: String): List<List<String>> {

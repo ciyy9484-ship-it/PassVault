@@ -33,6 +33,27 @@ data class DavFile(val bytes: ByteArray, val etag: String?, val lastModified: St
 internal fun sha256Hex(bytes: ByteArray): String =
     java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
+/** 下载体积上限：恶意/异常服务器返回超大响应时不能直接 bytes() 读爆内存 */
+private const val MAX_DOWNLOAD_BYTES = 100L * 1024 * 1024
+
+private fun readLimitedBody(resp: Response, action: String): ByteArray? {
+    val body = resp.body ?: return null
+    val declared = body.contentLength()
+    if (declared > MAX_DOWNLOAD_BYTES) {
+        throw Exception("$action 失败：响应过大（${declared / 1024 / 1024}MB）")
+    }
+    val source = body.source()
+    val out = okio.Buffer()
+    var total = 0L
+    while (true) {
+        val read = source.read(out, 64 * 1024)
+        if (read == -1L) break
+        total += read
+        if (total > MAX_DOWNLOAD_BYTES) throw Exception("$action 失败：响应超过 ${MAX_DOWNLOAD_BYTES / 1024 / 1024}MB 上限")
+    }
+    return out.readByteArray()
+}
+
 /** 远端文件的当前元数据：etag 是强 ETag，lastModified 是 HTTP-date 原文 */
 internal data class RemoteMeta(val etag: String?, val lastModified: String?)
 
@@ -214,7 +235,7 @@ class WebDavClient(private val cfg: DavConfig) {
         execute(req(legacyUrl(), "GET", headers = listOf("Accept" to "application/octet-stream")), "下载旧格式").use { resp ->
             return when {
                 resp.code == 404 -> null
-                resp.isSuccessful -> resp.body?.bytes() ?: throw Exception("下载失败：响应为空")
+                resp.isSuccessful -> readLimitedBody(resp, "下载") ?: throw Exception("下载失败：响应为空")
                 else -> throw DavException(resp.code, friendly(resp.code, "下载"))
             }
         }
@@ -282,7 +303,7 @@ class WebDavClient(private val cfg: DavConfig) {
                     null
                 }
                 it.isSuccessful -> {
-                    val bytes = it.body?.bytes() ?: throw Exception("下载失败：响应为空")
+                    val bytes = readLimitedBody(it, "下载") ?: throw Exception("下载失败：响应为空")
                     // 302 跳到 CDN 后 ETag 属于别的源，不能拿去 If-Match
                     val finalUrl = it.request.url
                     val sameOrigin = finalUrl.scheme == target.scheme &&
@@ -480,7 +501,7 @@ class WebDavClient(private val cfg: DavConfig) {
         val ok = try {
             follow(execute(req(kdbxUrl(), "GET", headers = listOf("Accept" to "application/x-kdbx")), "校验上传"), "校验上传").use { resp ->
                 if (!resp.isSuccessful) false else {
-                    val bytes = resp.body?.bytes() ?: return@use false
+                    val bytes = readLimitedBody(resp, "校验上传") ?: return@use false
                     KdbxVault.isKdbx(bytes) && bytes.size > 64
                 }
             }

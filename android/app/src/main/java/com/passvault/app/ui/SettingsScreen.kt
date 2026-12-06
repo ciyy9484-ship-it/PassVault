@@ -59,6 +59,9 @@ private val SETTINGS_SUBS = mapOf(
     "logs" to "日志",
 )
 
+/** 导入文件大小上限：保险库再大也远小于这个量级，超限基本是误选了大文件 */
+private const val MAX_IMPORT_BYTES = 50L * 1024 * 1024
+
 @Composable
 fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     val ctx = LocalContext.current
@@ -166,7 +169,27 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
             // 大文件读取放 IO，避免选完文件后主线程卡住
             App.scope.launch(Dispatchers.IO) {
                 try {
-                    val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    // 导入是无上限读入内存的操作：先问大小，再限制读取量，避免误选大文件 OOM
+                    val declared = runCatching {
+                        ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+                    }.getOrDefault(-1L)
+                    if (declared > MAX_IMPORT_BYTES) {
+                        withContext(Dispatchers.Main) { App.toast("文件过大（>${MAX_IMPORT_BYTES / 1024 / 1024}MB），无法导入") }
+                        return@launch
+                    }
+                    val bytes = ctx.contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_IMPORT_BYTES) throw Exception("文件过大（>${MAX_IMPORT_BYTES / 1024 / 1024}MB）")
+                            out.write(buf, 0, n)
+                        }
+                        out.toByteArray()
+                    }
                     withContext(Dispatchers.Main) {
                         pendingImport = bytes
                         importPw = ""
