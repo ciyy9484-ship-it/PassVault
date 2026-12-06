@@ -812,6 +812,10 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                             if (err == null) {
                                 pendingImport = null
                                 App.toast("导入完成，已合并")
+                            } else if (err.startsWith("已导入")) {
+                                // 部分成功：导入已生效，关掉弹窗只提示跳过了几条
+                                pendingImport = null
+                                App.toast(err)
                             } else {
                                 App.toast(err)
                             }

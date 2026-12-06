@@ -3,6 +3,7 @@ package com.passvault.app
 import com.passvault.app.data.Vault
 import com.passvault.app.data.VaultItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -183,5 +184,35 @@ class SyncConflictTest {
         val withExtra = App.mergeVaults(local, Vault(items = mutableListOf(backup, onlyInBackup))).first
         assertEquals(setOf(current.id, onlyInBackup.id), withExtra.items.map { it.id }.toSet())
         assertEquals("new-pass", withExtra.items.single { it.id == current.id }.fields["password"])
+    }
+
+    @Test
+    fun `a remote entry that failed to parse is not treated as a remote delete`() {
+        // 远端 KDBX 解析时这条损坏被跳过（remote 里没有它，但 id 在 skippedRemoteIds 里）：
+        // 本地条目和附件必须原样保留，绝不能跟随删除。
+        val local = item(updatedAt = 2000, password = "keep-me")
+        val merged = App.mergeVaults(
+            Vault(items = mutableListOf(local)),
+            Vault(items = mutableListOf()),
+            baseOf(item()),
+            skippedRemoteIds = setOf(id),
+        ).first
+        assertEquals(1, merged.items.size)
+        assertEquals("keep-me", merged.items.single().fields["password"])
+        assertFalse(merged.items.single().deleted)
+    }
+
+    @Test
+    fun `a locally deleted item whose remote twin failed to parse stays deleted`() {
+        // 本地已删（墓碑）、远端解析失败：本地墓碑仍是最新状态，保持删除
+        val tombstone = item(updatedAt = 2000, deleted = true)
+        val merged = App.mergeVaults(
+            Vault(items = mutableListOf(tombstone)),
+            Vault(items = mutableListOf()),
+            baseOf(item()),
+            skippedRemoteIds = setOf(id),
+        ).first
+        assertEquals(1, merged.items.size)
+        assertTrue(merged.items.single().deleted)
     }
 }

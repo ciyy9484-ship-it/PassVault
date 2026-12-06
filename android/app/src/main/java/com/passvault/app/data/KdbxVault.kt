@@ -215,7 +215,12 @@ object KdbxVault {
 
     // ---------- 导入：KDBX → Vault ----------
 
-    fun decode(bytes: ByteArray, password: String): Vault {
+    /** decode 的结果：条目列表 + 因损坏/落盘失败被跳过的条目 id（对同步而言这些 id 未知，绝不能当「远端已删除」） */
+    class DecodeResult(val vault: Vault, val skippedIds: Set<String>)
+
+    fun decode(bytes: ByteArray, password: String): Vault = decodeResult(bytes, password).vault
+
+    fun decodeResult(bytes: ByteArray, password: String): DecodeResult {
         val db = try {
             KeePassDatabase.decode(ByteArrayInputStream(bytes), Credentials.from(EncryptedValue.fromString(password)))
         } catch (e: Exception) {
@@ -230,6 +235,7 @@ object KdbxVault {
         }
         val allBinaries = db.binaries
         val items = mutableListOf<VaultItem>()
+        val skippedIds = mutableSetOf<String>()
 
         val meta = db.content.meta
         val trashUuid = meta.recycleBinUuid?.takeIf { meta.recycleBinEnabled && it != UUID(0, 0) }
@@ -244,7 +250,10 @@ object KdbxVault {
                 try {
                     items += entryToItem(entry, allBinaries, trash, trashMovedAt)
                 } catch (e: Exception) {
-                    // 单条损坏不阻塞整体，但留下日志便于排查
+                    // 单条损坏不阻塞整体，但必须把它的 id 带回去：同步合并时这个 id 是「远端未知」，
+                    // 不能当成「远端已删除」把本地对应条目连带附件清掉。
+                    val id = entry.customData[FIELD_ID]?.value ?: entry.fields[FIELD_ID]?.content.orEmpty()
+                    (id.ifBlank { entry.uuid.toString() }).let { skippedIds += it }
                     AppLog.log("kdbx", "跳过无法解析的条目 ${entry.uuid}: ${e.message}")
                 }
             }
@@ -252,7 +261,7 @@ object KdbxVault {
         }
         walk(db.content.group, false, null)
 
-        return Vault(rev = 1, updatedAt = System.currentTimeMillis(), items = items.toMutableList())
+        return DecodeResult(Vault(rev = 1, updatedAt = System.currentTimeMillis(), items = items.toMutableList()), skippedIds)
     }
 
     private fun entryToItem(

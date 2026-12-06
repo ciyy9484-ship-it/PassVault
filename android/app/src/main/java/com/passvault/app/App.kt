@@ -777,22 +777,27 @@ object App {
                 val remoteBytes = remoteFile?.bytes
                 AppLog.log("sync", if (remoteBytes == null) "远端无 KDBX，准备新建" else "远端 KDBX ${remoteBytes.size} 字节")
                 var remote: Vault? = null
+                var remoteSkippedIds: Set<String> = emptySet()
                 if (remoteBytes != null) {
                     if (dbPw.isNullOrBlank()) {
                         // 老版本：远端用主密码加密 → 自动迁移成同步库密码
-                        remote = try {
-                            withContext(Dispatchers.IO) { KdbxVault.decode(remoteBytes, pw) }
+                        val decoded = try {
+                            withContext(Dispatchers.IO) { KdbxVault.decodeResult(remoteBytes, pw) }
                         } catch (e: KdbxVault.KdbxBadPassword) {
                             throw Exception("请先在设置里填写「同步库密码」（WebDAV 上数据库的密码）")
                         }
+                        remote = decoded.vault
+                        remoteSkippedIds = decoded.skippedIds
                         dbPw = pw
                         Prefs.setSyncPass(appContext, pw)
                     } else {
-                        remote = try {
-                            withContext(Dispatchers.IO) { KdbxVault.decode(remoteBytes, dbPw!!) }
+                        val decoded = try {
+                            withContext(Dispatchers.IO) { KdbxVault.decodeResult(remoteBytes, dbPw!!) }
                         } catch (e: KdbxVault.KdbxBadPassword) {
                             throw Exception("同步库密码不正确，请到设置里修改（或用「从 WebDAV 导入」解一次）")
                         }
+                        remote = decoded.vault
+                        remoteSkippedIds = decoded.skippedIds
                     }
                 } else {
                     val legacyBytes = withContext(Dispatchers.IO) { dav.get() }
@@ -815,7 +820,14 @@ object App {
                 // 期间已锁定或换了会话：这次同步结果作废，不能写回内存/缓存
                 if (session != authGeneration) return@launch
                 val base = VaultStore.readBaseHashes(appContext)
-                var merged = if (remote != null) mergeVaults(vault ?: Vault(), remote, base).first else (vault ?: Vault())
+                var merged = if (remote != null) mergeVaults(vault ?: Vault(), remote, base, skippedRemoteIds = remoteSkippedIds).first else (vault ?: Vault())
+                if (remoteSkippedIds.isNotEmpty()) {
+                    val kept = (vault?.items ?: emptyList()).count { it.id in remoteSkippedIds }
+                    if (kept > 0) {
+                        AppLog.log("sync", "远端有 ${remoteSkippedIds.size} 条无法解析的条目，本地对应 $kept 条保持原样未删除")
+                        syncStatus = "同步完成，但远端有 ${remoteSkippedIds.size} 条损坏条目未处理（详见日志）"
+                    }
+                }
                 var generation = ++stateGeneration
                 vault = merged
                 writeCache(pwChars, vaultJson.encodeToString(Vault.serializer(), merged), generation, session)
@@ -846,11 +858,15 @@ object App {
                         retries++
                         AppLog.log("sync", "上传遇到 412，重新拉取合并后重试（$retries）")
                         remoteFile = withContext(Dispatchers.IO) { dav.getKdbx() }
+                        var skipped: Set<String> = emptySet()
                         remote = if (remoteFile == null) null else withContext(Dispatchers.IO) {
-                            KdbxVault.decode(remoteFile.bytes, dbPw)
+                            val d = KdbxVault.decodeResult(remoteFile.bytes, dbPw)
+                            skipped = d.skippedIds
+                            d.vault
                         }
+                        remoteSkippedIds = skipped
                         if (session != authGeneration) return@launch
-                        merged = if (remote != null) mergeVaults(vault ?: Vault(), remote, base).first else (vault ?: Vault())
+                        merged = if (remote != null) mergeVaults(vault ?: Vault(), remote, base, skippedRemoteIds = remoteSkippedIds).first else (vault ?: Vault())
                         generation = ++stateGeneration
                         vault = merged
                         writeCache(pwChars, vaultJson.encodeToString(Vault.serializer(), merged), generation, session)
@@ -936,8 +952,17 @@ object App {
      * 三方合并：base 是上次成功同步时的条目指纹。
      * 只有双方都改过的同一条目才算冲突；冲突时保留胜者，并把败者复制成「冲突副本」，
      * 不再按墙钟静默丢掉一边。没有基线（首次同步/导入）时退回按 updatedAt 取新。
+     *
+     * skippedRemoteIds 是远端 KDBX 里解析失败被丢弃的条目 id：对这些 id 而言「远端没有」
+     * 不代表「远端已删除」，本地对应条目必须原样保留——否则一次附件落盘失败就会把
+     * 本地条目当删除清掉，还会随上传传播到其他设备。
      */
-    fun mergeVaults(local: Vault, remote: Vault, base: Map<String, String> = emptyMap()): Pair<Vault, Boolean> {
+    fun mergeVaults(
+        local: Vault,
+        remote: Vault,
+        base: Map<String, String> = emptyMap(),
+        skippedRemoteIds: Set<String> = emptySet(),
+    ): Pair<Vault, Boolean> {
         val localMap = local.items.associateBy { it.id }
         val remoteMap = remote.items.associateBy { it.id }
         val ids = LinkedHashSet<String>().apply {
@@ -985,6 +1010,8 @@ object App {
                 continue
             }
             if (r == null) {
+                // 远端解析失败被跳过的条目：远端状态未知，本地原样保留，既不当删除也不上传覆盖
+                if (id in skippedRemoteIds) { out += l; continue }
                 // 远端没有：远端删除，或本地新增
                 if (b != null && fingerprintHash(l) == b) { localAhead = true; continue } // 远端删除，本地未改 → 跟随删除
                 localAhead = true
@@ -1188,9 +1215,14 @@ object App {
         scope.launch {
             try {
                 // 格式自适应：KDBX / Bitwarden JSON / CSV / 旧 .pvault（解密与解析都放 IO）
+                var skippedCount = 0
                 val remote: Vault = withContext(Dispatchers.IO) {
                     when {
-                        KdbxVault.isKdbx(bytes) -> KdbxVault.decode(bytes, password)
+                        KdbxVault.isKdbx(bytes) -> {
+                            val d = KdbxVault.decodeResult(bytes, password)
+                            skippedCount = d.skippedIds.size
+                            d.vault
+                        }
                         Interop.looksLikeJson(bytes) -> Vault(items = Interop.importBitwardenJson(String(bytes)).toMutableList())
                         Interop.looksLikeCsv(bytes) -> Vault(items = Interop.importCsv(String(bytes)).toMutableList())
                         else -> vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt(password, bytes))
@@ -1205,7 +1237,7 @@ object App {
                 vault = merged
                 gcNoteFiles(merged)
                 persist()
-                onDone(null)
+                onDone(if (skippedCount > 0) "已导入，但有 $skippedCount 条损坏条目被跳过（详见日志）" else null)
             } catch (e: Exception) {
                 onDone(e.message ?: "导入失败")
             }
