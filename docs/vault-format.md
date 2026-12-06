@@ -80,7 +80,7 @@ Android 端「Bitwarden 登录拉取」把 Bitwarden / Vaultwarden 条目解密�
 - Bitwarden 自定义字段 → `entries`（Hidden 字段 `secret=true`；Boolean 字段存 `"true"`/`"false"`）。其他条目类型也可以在 `entries` 中保留从 Bitwarden 导入的自定义字段
 - Bitwarden 文件夹名 → 条目 `tags`（单标签）
 - 组织共享条目（organizationId 非空）与回收站条目跳过不导入；Bitwarden 侧的删除不会传播（已拉取的副本保留）
-- 仅支持 PBKDF2 KDF 账户（kdf=0/1）；Argon2id 暂不支持
+- 仅支持 PBKDF2 KDF 账户（kdf=0；官方 KdfType：0=PBKDF2_SHA256、1=Argon2id，Argon2id 暂不支持并在 prelogin 阶段明确拒绝）
 - Bitwarden 协议实现对齐官方 Rust SDK：主密钥 PBKDF2(主密码, 邮箱小写, iterations, 256bit)；登录哈希 PBKDF2(主密钥, 主密码, 1 轮)；拉伸 HKDF-Expand-SHA256（仅 expand，info="enc"/"mac" 各 32B）；cipherstring type 2 为 AES-256-CBC + HMAC-SHA256（MAC 覆盖 iv‖ct），兼容旧式 type 0/1
 
 ## 合并与同步策略

@@ -16,6 +16,19 @@ object BwImport {
 
     open class BwImportException(message: String) : Exception(message)
 
+    /**
+     * prelogin 返回的 KDF 类型必须是我们支持的 PBKDF2（官方 KdfType：0=PBKDF2_SHA256，
+     * 1=Argon2id）。任何非 0 值都在派生密钥之前拒绝，不能落到默认分支算出错误密钥再报
+     * 「邮箱或主密码错误」误导用户。
+     */
+    fun requirePbkdf2(kdf: Int) {
+        if (kdf != 0) {
+            throw BwImportException(
+                "该账户使用 Argon2id KDF（kdf=$kdf），暂不支持；请到 Bitwarden「设置 → 安全 → 密钥」把 KDF 算法改为 PBKDF2 后重试",
+            )
+        }
+    }
+
     data class BwPullResult(
         val mapped: List<VaultItem>,
         val skippedOrg: Int,
@@ -30,9 +43,7 @@ object BwImport {
     fun loginPull(server: String, email: String, password: String, totp: String?, deviceId: String): BwPullResult {
         val client = BwClient(server)
         val pre = client.prelogin(email)
-        if (pre.kdf == 2) {
-            throw BwImportException("该账户使用 Argon2id KDF，暂不支持；请到 Bitwarden「设置 → 安全 → 密钥」把 KDF 算法改为 PBKDF2 后重试")
-        }
+        requirePbkdf2(pre.kdf)
         if (pre.kdfIterations < 1000 || pre.kdfIterations > 10_000_000) {
             throw BwImportException("KDF 迭代数异常：${pre.kdfIterations}")
         }
@@ -48,9 +59,7 @@ object BwImport {
     fun requestEmailCode(server: String, email: String, password: String, deviceId: String) {
         val client = BwClient(server)
         val pre = client.prelogin(email)
-        if (pre.kdf == 2) {
-            throw BwImportException("该账户使用 Argon2id KDF，暂不支持")
-        }
+        requirePbkdf2(pre.kdf)
         val masterKey = BwCrypto.deriveMasterKey(password, email, pre.kdfIterations, pre.kdf)
         val hash = BwCrypto.masterPasswordHash(masterKey, password, pre.kdf)
         client.requestEmailTwoFactorCode(email, hash, deviceId)

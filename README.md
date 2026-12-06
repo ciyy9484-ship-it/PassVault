@@ -82,7 +82,7 @@ gradle assembleRelease          # 或用 Android Studio 打开 android/ 目录
 
 - 主密码解锁，可选 **生物识别（指纹/人脸）快速解锁**（密钥经 Android Keystore 加密保管）
 - **底部导航栏**：密码、笔记和设置。密码生成器位于密码页
-- **Bitwarden 登录拉取**：填官方云端或自建 Vaultwarden 地址 + 邮箱 + 主密码（可选 2FA 验证码），把 Bitwarden 条目解密后增量并入保险库（Login→密码、SecureNote→笔记、Card/Identity→自定义；文件夹名变标签；按条目 id 增量更新，可重复执行）。登录后保存会话（Keystore 包裹），之后可免主密码「重新拉取」；主密码永不落盘。仅支持 PBKDF2 KDF 账户（Argon2id 暂不支持）。登录交互照抄 Monica：主密码登录 → 服务器要求两步验证 → 自动弹验证码对话框 → 一键发码
+- **Bitwarden 登录拉取**：填官方云端或自建 Vaultwarden 地址 + 邮箱 + 主密码（可选 2FA 验证码），把 Bitwarden 条目解密后增量并入保险库（Login→密码、SecureNote→笔记、Card/Identity→自定义；文件夹名变标签；按条目 id 增量更新，可重复执行）。登录后保存会话（Keystore 包裹），之后可免主密码「重新拉取」；主密码永不落盘。仅支持 PBKDF2 KDF 账户（kdf=0；Argon2id 账户会在登录前明确提示暂不支持）。登录交互照抄 Monica：主密码登录 → 服务器要求两步验证 → 自动弹验证码对话框 → 一键发码
 - **密码页**：顶部「全部 / 2FA」分类，2FA 视图一键平铺所有动态验证码；条目图标可按网址抓取网站 favicon（Bitwarden 图标服务器 → Google S2 → DuckDuckGo 三级回退，磁盘缓存）。默认关闭，在设置里开启「在线网站图标」后才会向第三方图标服务查询域名
 - **笔记页**：双列瀑布流卡片支持长按拖动排序，也可按时间或标题排序。笔记编辑器支持 Markdown 预览和正文内嵌图片，图片随 KDBX 附件同步
 - **TOTP 2FA**：密码与面板条目可绑定两步验证密钥，实时显示验证码

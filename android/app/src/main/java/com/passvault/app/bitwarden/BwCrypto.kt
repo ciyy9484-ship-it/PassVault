@@ -11,7 +11,8 @@ import javax.crypto.spec.SecretKeySpec
  * Bitwarden 账户加密协议实现（对齐官方 Rust SDK bitwarden-crypto 与旧版 jslib 客户端）：
  *
  * - 主密钥: PBKDF2-HMAC-SHA256(主密码 UTF-8 字节, 邮箱小写 UTF-8 字节, kdfIterations, 256bit)
- *   （kdf=1 时为 PBKDF2-HMAC-SHA512；kdf=2 为 Argon2id，本端不支持）
+ *   （官方协议 KdfType 只有 0=PBKDF2_SHA256、1=Argon2id；本端仅支持 kdf=0，
+ *    kdf=1 在 prelogin 检查处明确拒绝，不存在「PBKDF2-SHA512」这一档）
  * - 登录哈希: PBKDF2(主密钥, 主密码, 1 轮, 256bit) → Base64（HashPurpose.ServerAuthorization）
  * - 拉伸密钥: HKDF-Expand-SHA256（仅 expand、无 extract），prk=主密钥，
  *   info="enc" 得 32B 加密键，info="mac" 得 32B 校验键
@@ -75,23 +76,22 @@ object BwCrypto {
         return out.copyOf(outLen)
     }
 
-    /** Bitwarden 主密钥：PBKDF2(主密码, 邮箱小写, iterations, 256bit) */
+    /** Bitwarden 主密钥：PBKDF2-SHA256(主密码, 邮箱小写, iterations, 256bit)。仅支持 kdf=0 */
     fun deriveMasterKey(password: String, email: String, iterations: Int, kdf: Int = 0): ByteArray {
-        val hash = if (kdf == 1) "HmacSHA512" else "HmacSHA256"
+        if (kdf != 0) throw BwCryptoException("不支持的 KDF 类型 $kdf（本端仅支持 PBKDF2，kdf=0）")
         return pbkdf2(
             password.toByteArray(Charsets.UTF_8),
             email.trim().lowercase().toByteArray(Charsets.UTF_8),
             iterations,
-            if (kdf == 1) 512 else 256,
-            hash,
+            256,
+            "HmacSHA256",
         )
     }
 
-    /** 登录用密码哈希：PBKDF2(主密钥, 主密码, 1 轮) → Base64 */
+    /** 登录用密码哈希：PBKDF2-SHA256(主密钥, 主密码, 1 轮, 256bit) → Base64。官方对任意 KDF 类型都用 SHA256 */
     fun masterPasswordHash(masterKey: ByteArray, password: String, kdf: Int = 0): String {
-        val hash = if (kdf == 1) "HmacSHA512" else "HmacSHA256"
-        val bits = if (kdf == 1) 512 else 256
-        return b64Encode(pbkdf2(masterKey, password.toByteArray(Charsets.UTF_8), 1, bits, hash))
+        if (kdf != 0) throw BwCryptoException("不支持的 KDF 类型 $kdf（本端仅支持 PBKDF2，kdf=0）")
+        return b64Encode(pbkdf2(masterKey, password.toByteArray(Charsets.UTF_8), 1, 256, "HmacSHA256"))
     }
 
     // ---------- HKDF（RFC 5869 仅 Expand 阶段） ----------

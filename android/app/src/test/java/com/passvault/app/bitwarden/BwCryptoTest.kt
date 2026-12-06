@@ -172,4 +172,35 @@ class BwCryptoTest {
             com.passvault.app.crypto.Totp.code("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", atSeconds = 59),
         )
     }
+
+    @Test
+    fun `kdf 1 is argon2id and is rejected before deriving a wrong key`() {
+        // 官方 KdfType：0=PBKDF2_SHA256、1=Argon2id。协议里不存在 PBKDF2-SHA512，
+        // kdf=1 绝不能按 SHA512 派生出错误密钥再报「密码错误」。
+        for (kdf in listOf(1, 2, 99)) {
+            try {
+                BwCrypto.deriveMasterKey("pw", "a@b.c", 100000, kdf)
+                throw IllegalStateException("kdf=$kdf 应当被拒绝")
+            } catch (e: BwCrypto.BwCryptoException) {
+                assertTrue(e.message!!.contains("仅支持 PBKDF2"))
+            }
+            try {
+                BwCrypto.masterPasswordHash(ByteArray(32), "pw", kdf)
+                throw IllegalStateException("kdf=$kdf 的哈希应当被拒绝")
+            } catch (e: BwCrypto.BwCryptoException) {
+                assertTrue(e.message!!.contains("仅支持 PBKDF2"))
+            }
+            try {
+                BwImport.requirePbkdf2(kdf)
+                throw IllegalStateException("prelogin kdf=$kdf 应当被拒绝")
+            } catch (e: BwImport.BwImportException) {
+                assertTrue(e.message!!.contains("Argon2id"))
+            }
+        }
+    }
+
+    @Test
+    fun `prelogin kdf 0 passes the gate`() {
+        BwImport.requirePbkdf2(0)
+    }
 }

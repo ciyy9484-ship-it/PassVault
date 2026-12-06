@@ -12,7 +12,7 @@ val bwJson: Json = Json {
 
 @Serializable
 data class BwPrelogin(
-    val kdf: Int = 0,          // 0=PBKDF2-SHA256, 1=PBKDF2-SHA512, 2=Argon2id
+    val kdf: Int = 0,          // 官方 KdfType：0=PBKDF2-SHA256, 1=Argon2id（本端仅支持 0）
     val kdfIterations: Int = 600000,
     val kdfMemory: Int? = null,
     val kdfParallelism: Int? = null,

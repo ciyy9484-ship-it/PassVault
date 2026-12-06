@@ -1460,10 +1460,7 @@ object App {
                 val deviceId = Prefs.bwDevice(ctx)
                 val client = com.passvault.app.bitwarden.BwClient(server)
                 val pre = withContext(Dispatchers.IO) { client.prelogin(email) }
-                if (pre.kdf == 2) {
-                    throw com.passvault.app.bitwarden.BwImport.BwImportException(
-                        "该账户使用 Argon2id KDF，暂不支持；请到 Bitwarden「设置 → 安全 → 密钥」把 KDF 算法改为 PBKDF2 后重试")
-                }
+                com.passvault.app.bitwarden.BwImport.requirePbkdf2(pre.kdf)
                 if (pre.kdfIterations < 1000 || pre.kdfIterations > 10_000_000) {
                     throw com.passvault.app.bitwarden.BwImport.BwImportException("KDF 迭代数异常：${pre.kdfIterations}")
                 }
