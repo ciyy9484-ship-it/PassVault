@@ -29,6 +29,10 @@ class DavException(val code: Int, override val message: String) : Exception(mess
 /** 远端 KDBX 内容 + 可用于 If-Match 的强 ETag / If-Unmodified-Since 的 Last-Modified（同源时才保留） */
 data class DavFile(val bytes: ByteArray, val etag: String?, val lastModified: String? = null)
 
+/** 内容的 SHA-256（十六进制）。没有 ETag 的服务器靠它做「替换前按内容复核」 */
+internal fun sha256Hex(bytes: ByteArray): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
 /** 远端文件的当前元数据：etag 是强 ETag，lastModified 是 HTTP-date 原文 */
 internal data class RemoteMeta(val etag: String?, val lastModified: String?)
 
@@ -329,6 +333,8 @@ class WebDavClient(private val cfg: DavConfig) {
      * 上传 KDBX：临时文件 + MOVE 覆盖，成功后回读校验文件头。
      * - createOnly：远端必须不存在
      * - ifMatch / ifUnmodifiedSince：远端当前版本必须匹配，否则 412
+     * - expectedSha256：两个条件头都没有时（123 云盘的 GET 跳 CDN，拿不到 ETag / Last-Modified），
+     *   替换前把正式文件重新读一遍，内容必须还是下载时的 [DavFile.bytes]
      * MOVE 没成功（405/501 表示不支持，123 云盘这类直接回 500）时回退为直接条件 PUT。
      */
     fun putKdbx(
@@ -336,6 +342,7 @@ class WebDavClient(private val cfg: DavConfig) {
         ifMatch: String? = null,
         ifUnmodifiedSince: String? = null,
         createOnly: Boolean = false,
+        expectedSha256: String? = null,
     ) {
         ensureDir()
         val type = "application/x-kdbx"
@@ -381,6 +388,18 @@ class WebDavClient(private val cfg: DavConfig) {
                 AppLog.log("dav", "MOVE 前校验未通过：正式文件的 ${if (etagMismatch) "ETag" else "Last-Modified"} 已变，放弃本次替换")
                 throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
             }
+            // 没有条件头可用的服务器，只能按内容复核正式文件。比不上条件写入原子，
+            // 但把竞态窗口从「下载到替换」缩小到「复核到替换」；读不到时不拦着上传。
+            if (ifMatch == null && ifUnmodifiedSince == null && expectedSha256 != null) {
+                val current = digestOf(kdbxUrl())
+                when {
+                    current == null -> AppLog.log("dav", "替换前无法复核正式文件内容，继续上传")
+                    current != expectedSha256 -> {
+                        AppLog.log("dav", "替换前复核未通过：正式文件内容已变，放弃本次替换")
+                        throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
+                    }
+                }
+            }
 
             val moved = execute(
                 req(tmp, "MOVE", headers = listOf("Destination" to destination(kdbxUrl()), "Overwrite" to "T")),
@@ -416,6 +435,27 @@ class WebDavClient(private val cfg: DavConfig) {
             runCatching { execute(req(tmp, "DELETE"), "清理临时文件", retry = false).close() }
             throw e
         }
+    }
+
+    /** 正式文件当前内容的摘要；下载失败（网络错误、文件被删）返回 null，由调用方决定怎么办 */
+    private fun digestOf(url: String): String? = try {
+        follow(execute(req(url, "GET", headers = listOf("Accept" to "application/octet-stream")), "复核"), "复核").use { resp ->
+            if (!resp.isSuccessful) return@use null
+            val source = resp.body?.source() ?: return@use null
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            source.inputStream().use { input ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    digest.update(buf, 0, n)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }
+    } catch (e: Exception) {
+        AppLog.log("dav", "替换前复核正式文件内容失败", e)
+        null
     }
 
     /**

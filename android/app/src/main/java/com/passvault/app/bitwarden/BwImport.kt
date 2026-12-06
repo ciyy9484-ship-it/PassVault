@@ -107,7 +107,10 @@ object BwImport {
         return PushResult(ids, newRefresh)
     }
 
-    /** 登录类型条目 → Bitwarden cipher 请求 JSON（顶层 + login 双写，兼容各服务端版本） */
+    /**
+     * 登录类型条目 → Bitwarden cipher 请求 JSON（顶层 + login 双写，兼容各服务端版本）。
+     * 备注、收藏、自定义字段一并推送：只推用户名密码的话，下一次拉取会拿这份「缺字段的副本」把本地覆盖掉。
+     */
     fun buildCipherJson(item: VaultItem, enc: ByteArray, mac: ByteArray): String {
         fun enc2(v: String?) = v?.takeIf { it.isNotBlank() }?.let {
             "\"" + BwCrypto.encryptToString(it, enc, mac) + "\""
@@ -117,15 +120,22 @@ object BwImport {
         val password = enc2(item.fields["password"])
         val totp = enc2(item.fields["totpSecret"]?.let { com.passvault.app.data.KdbxVault.totpToOtpauth(it, item.title) })
         val uri = enc2(item.fields["url"])
+        val notes = enc2(item.fields["notes"])
+        // 0=文本 1=隐藏（密）；拉取时按同样的规则还原 secret 标记
+        val fieldsJson = item.entries.filter { it.key.isNotBlank() }.joinToString(",", "[", "]") { entry ->
+            val n = enc2(entry.key) ?: "\"\""
+            val v = enc2(entry.value) ?: "\"\""
+            "{\"type\":${if (entry.secret) 1 else 0},\"name\":$n,\"value\":$v}"
+        }
         val loginObj = buildString {
             append("{")
             username?.let { append("\"username\":$it,") }
             password?.let { append("\"password\":$it,") }
             totp?.let { append("\"totp\":$it,") }
-            uri?.let { append("\"uris\":[{\"uri\":$uri,\"match\":null}],") }
+            uri?.let { append("\"uris\":[{\"uri\":$it,\"match\":null}],") }
             append("\"passwordDate\":null,\"createdDate\":null}")
         }
-        return """{"type":1,"name":$name,${username?.let { "\"username\":$it," } ?: ""}${password?.let { "\"password\":$it," } ?: ""}${totp?.let { "\"totp\":$it," } ?: ""}"folderId":null,"organizationId":null,"favorite":false,"reprompt":0,"notes":null,"login":$loginObj}""".replace(",{}", "")
+        return """{"type":1,"name":$name,${username?.let { "\"username\":$it," } ?: ""}${password?.let { "\"password\":$it," } ?: ""}${totp?.let { "\"totp\":$it," } ?: ""}"folderId":null,"organizationId":null,"favorite":${item.favorite},"reprompt":0,"notes":${notes ?: "null"},"fields":$fieldsJson,"login":$loginObj}""".replace(",{}", "")
     }
 
     // ---------- 用户密钥解包 ----------

@@ -11,6 +11,8 @@ MOVE 前的 ETag 校验也能真正生效。
 环境变量 DAV_NO_MOVE=1 时 COPY / MOVE 返回 405，模拟不支持的服务器，用来测试回退到直接 PUT 的路径。
 环境变量 DAV_COPY_STATUS / DAV_MOVE_STATUS 指定这两个方法的应答码，模拟各家网盘的差异
 （例如 123 云盘对两者都回 500：DAV_COPY_STATUS=500 DAV_MOVE_STATUS=500）。
+环境变量 DAV_NO_VALIDATORS=1 时不返回 ETag / Last-Modified，模拟 123 云盘这类下载跳 CDN、
+拿不到校验值的服务器，用来测试客户端「替换前按内容复核」的路径。
 """
 import hashlib
 import os
@@ -26,6 +28,7 @@ NO_MOVE = os.environ.get("DAV_NO_MOVE") == "1"
 # 0 表示正常处理；非 0 时 COPY / MOVE 直接回这个状态码
 COPY_STATUS = int(os.environ.get("DAV_COPY_STATUS") or 0)
 MOVE_STATUS = int(os.environ.get("DAV_MOVE_STATUS") or 0)
+NO_VALIDATORS = os.environ.get("DAV_NO_VALIDATORS") == "1"
 LOCK = threading.Lock()
 ALLOW = "OPTIONS, GET, HEAD, PUT, DELETE, COPY, MOVE, MKCOL, PROPFIND"
 PROP_NAMES = {"ETag": "getetag", "Last-Modified": "getlastmodified"}
@@ -42,6 +45,8 @@ def fs_path(url_path):
 
 def file_headers(path):
     """ETag 只当「内容有没有变」的标识用，不涉及安全，MD5 足够"""
+    if NO_VALIDATORS:
+        return []
     with open(path, "rb") as f:
         etag = '"%s"' % hashlib.md5(f.read()).hexdigest()
     return [("ETag", etag), ("Last-Modified", formatdate(os.stat(path).st_mtime, usegmt=True))]

@@ -30,6 +30,7 @@ import com.passvault.app.data.VaultItem
 import com.passvault.app.data.VaultStore
 import com.passvault.app.data.WebDavClient
 import com.passvault.app.data.moveNote
+import com.passvault.app.data.sha256Hex
 import com.passvault.app.data.snapshot
 import com.passvault.app.data.vaultJson
 import kotlinx.coroutines.CancellationException
@@ -719,7 +720,7 @@ object App {
                 for ((itemId, cipherId) in result.pushedIds) {
                     v.items.find { it.id == itemId }?.let {
                         it.fields["bwId"] = cipherId
-                        com.passvault.app.data.History.record(it.fields, "同步到 Bitwarden")
+                        com.passvault.app.data.History.record(it.fields, com.passvault.app.bitwarden.BwMerge.PUSH_ACTION)
                     }
                 }
                 result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
@@ -730,7 +731,7 @@ object App {
                 e.result.pushedIds.forEach { (itemId, cipherId) ->
                     v.items.find { it.id == itemId }?.apply {
                         fields["bwId"] = cipherId
-                        com.passvault.app.data.History.record(fields, "同步到 Bitwarden")
+                        com.passvault.app.data.History.record(fields, com.passvault.app.bitwarden.BwMerge.PUSH_ACTION)
                     }
                 }
                 e.result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
@@ -833,6 +834,8 @@ object App {
                                 ifMatch = remoteFile?.etag,
                                 ifUnmodifiedSince = remoteFile?.lastModified,
                                 createOnly = remoteFile == null,
+                                // 123 云盘这类 GET 跳 CDN 的服务器拿不到 ETag：带上下载时的摘要，替换前按内容复核
+                                expectedSha256 = remoteFile?.bytes?.let { sha256Hex(it) },
                             )
                         }
                         AppLog.log("sync", "已上传 KDBX")
@@ -1594,59 +1597,10 @@ object App {
         applyBwResult(mapped, saveSession)
     }
 
-    /** 把拉取结果合并进保险库：按 fields["bwId"] 增量更新，内容没变的跳过 */
+    /** 把拉取结果合并进保险库：规则见 [com.passvault.app.bitwarden.BwMerge]；这里只负责会话、界面和落盘 */
     private fun applyBwResult(result: com.passvault.app.bitwarden.BwImport.BwPullResult, saveSession: Boolean) {
         val v = vault ?: Vault()
-        val existing = v.items
-            .filter { !it.deleted && !it.fields["bwId"].isNullOrBlank() }
-            .associateBy { it.fields["bwId"] }
-        var created = 0
-        var updated = 0
-        var unchanged = 0
-        var skippedLocal = 0
-        for (item in result.mapped) {
-            val cur = existing[item.fields["bwId"]]
-            // 本地已有同标题+账号+密码、但还没 bwId 的条目：视为同一条，直接认领，避免重复
-            val twin = if (cur == null && item.type == "password") v.items.firstOrNull { local ->
-                !local.deleted && local.type == "password" && local.fields["bwId"].isNullOrBlank() &&
-                    local.title.equals(item.title, ignoreCase = true) &&
-                    (local.fields["username"] ?: "") == (item.fields["username"] ?: "") &&
-                    (local.fields["password"] ?: "") == (item.fields["password"] ?: "")
-            } else null
-            if (cur == null && twin != null) {
-                item.fields["bwId"]?.let { id ->
-                    twin.fields["bwId"] = id
-                    twin.touch()
-                    updated++
-                }
-            } else if (cur == null) {
-                v.items.add(0, item)
-                created++
-            } else if (bwContentDiffers(cur, item)) {
-                val bwId = cur.fields["bwId"]
-                val remoteRev = bwId?.let { result.revisions[it] }
-                val localEditedAt = com.passvault.app.data.History.parse(cur.fields["history"])
-                    .filterNot { it.a.startsWith("Bitwarden") || it.a == "同步到 Bitwarden" }
-                    .maxOfOrNull { it.t } ?: 0
-                if (remoteRev != null && localEditedAt > remoteRev) {
-                    // 远端确实有更新，但本地在它之后也改过：保留本地，绝不静默覆盖
-                    com.passvault.app.data.History.record(cur.fields, "Bitwarden 远端有更新，但本地修改更晚，已保留本地版本")
-                    skippedLocal++
-                } else {
-                    // 整体替换实例，不原地 clear/putAll（同步编码线程可能正在读旧实例）
-                    val idx = v.items.indexOfFirst { it.id == cur.id }
-                    val replacement = item.copy(id = cur.id, createdAt = cur.createdAt)
-                    replacement.updatedAt = maxOf(System.currentTimeMillis(), cur.updatedAt + 1)
-                    com.passvault.app.data.History.record(replacement.fields, "被 Bitwarden 更新覆盖", cur.fields["password"])
-                    if (idx >= 0) v.items[idx] = replacement else v.items.add(0, replacement)
-                    updated++
-                }
-            } else {
-                unchanged++
-            }
-        }
-        v.rev += 1
-        v.updatedAt = System.currentTimeMillis()
+        val report = com.passvault.app.bitwarden.BwMerge.apply(v, result)
         vault = v
         if (saveSession) {
             val ctx = appContext
@@ -1659,18 +1613,9 @@ object App {
             result.skippedTrash.takeIf { it > 0 }?.let { "回收站 $it" },
             result.skippedErr.takeIf { it > 0 }?.let { "解密失败 $it" },
         ).joinToString(" · ")
-        bwStatus = "已同步 Bitwarden：新增 $created · 更新 $updated" +
-            (if (unchanged > 0) " · 不变 $unchanged" else "") +
-            (if (skippedLocal > 0) " · 本地较新保留 $skippedLocal" else "") +
+        bwStatus = com.passvault.app.bitwarden.BwMerge.status(report) +
             (if (extras.isNotBlank()) " · $extras" else "")
+        report.replaced.forEach { AppLog.log("bw", "Bitwarden 覆盖本地条目 $it") }
         persist()
     }
-
-    private fun bwContentDiffers(a: VaultItem, b: VaultItem): Boolean =
-        a.type != b.type ||
-            a.title != b.title ||
-            a.favorite != b.favorite ||
-            a.tags != b.tags ||
-            a.fields != b.fields ||
-            a.entries != b.entries
 }

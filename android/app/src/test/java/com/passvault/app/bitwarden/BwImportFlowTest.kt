@@ -139,6 +139,60 @@ class BwImportFlowTest {
     }
 
     @Test
+    fun `a pushed password item comes back complete`() {
+        // ⟳ 会把本地新增密码推到 Bitwarden，下一次 ⟳ 再拉回来。推送时就少个字段的话，
+        // 拉回来的那份副本会把本地的备注、收藏、自定义字段盖掉。
+        val enc = ByteArray(32) { (it + 1).toByte() }
+        val mac = ByteArray(32) { (it + 41).toByte() }
+        val item = com.passvault.app.data.VaultItem(
+            id = "local-1",
+            type = "password",
+            title = "站点 A",
+            favorite = true,
+            fields = mutableMapOf(
+                "username" to "u",
+                "password" to "p",
+                "url" to "https://a.example",
+                "totpSecret" to "JBSWY3DPEHPK3PXP",
+                "notes" to "给未来的自己",
+            ),
+        )
+        item.entries.add(com.passvault.app.data.FieldEntry("PIN", "1234", true))
+        item.entries.add(com.passvault.app.data.FieldEntry("环境", "prod", false))
+
+        val json = BwImport.buildCipherJson(item, enc, mac)
+        val cipher = bwJson.decodeFromString(BwCipher.serializer(), json).copy(id = "c9")
+        val result = BwImport.mapSync(BwSync(ciphers = listOf(cipher)), enc + mac, null)
+        val back = result.mapped.single()
+
+        assertEquals("站点 A", back.title)
+        assertEquals("u", back.fields["username"])
+        assertEquals("p", back.fields["password"])
+        assertEquals("https://a.example", back.fields["url"])
+        assertEquals("JBSWY3DPEHPK3PXP", back.fields["totpSecret"])
+        assertEquals("给未来的自己", back.fields["notes"])
+        assertTrue(back.favorite)
+        assertEquals(
+            listOf(
+                com.passvault.app.data.FieldEntry("PIN", "1234", true),
+                com.passvault.app.data.FieldEntry("环境", "prod", false),
+            ),
+            back.entries,
+        )
+
+        // 回声必须与原条目等价，否则每次 ⟳ 都会把它当成「远端更新」覆盖一次
+        assertEquals(item.type, back.type)
+        assertEquals(item.title, back.title)
+        assertEquals(item.favorite, back.favorite)
+        assertTrue(
+            "回声与原条目应等价，实际差异：" +
+                "fields(local)=" + item.fields.filterKeys { it != "bwId" && it != "history" } +
+                " fields(remote)=" + back.fields.filterKeys { it != "bwId" && it != "history" },
+            !BwMerge.contentDiffers(item, back),
+        )
+    }
+
+    @Test
     fun `wrong password surfaces friendly error`() {
         server.enqueue(
             MockResponse().setBody("""{"kdf":0,"kdfIterations":100000}""").setHeader("Content-Type", "application/json"),

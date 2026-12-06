@@ -505,4 +505,94 @@ class WebDavClientTest {
             assertTrue(e.message.orEmpty().contains("上传"))
         }
     }
+
+    /** 没有 ETag 也没有 Last-Modified 的服务器（123 云盘：GET 跳 CDN），PROPFIND 里什么都不给，MOVE 回 500 */
+    private fun noValidator(get: (RecordedRequest) -> MockResponse): Recording = Recording { request ->
+        when (request.method) {
+            "MKCOL", "COPY", "PUT" -> MockResponse().setResponseCode(201)
+            "PROPFIND" -> MockResponse().setResponseCode(207).setBody(
+                "<?xml version=\"1.0\"?><D:multistatus xmlns:D=\"DAV:\"><D:response>" +
+                    "<D:href>/dav/passvault.kdbx</D:href><D:propstat><D:prop/>" +
+                    "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>",
+            )
+            "MOVE" -> MockResponse().setResponseCode(500)
+            "DELETE" -> MockResponse().setResponseCode(204)
+            "GET" -> get(request)
+            else -> MockResponse().setResponseCode(404)
+        }
+    }
+
+    @Test
+    fun `sha256 of downloaded bytes`() {
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", sha256Hex("abc".toByteArray()))
+    }
+
+    @Test
+    fun `without a validator a write that lands during the upload surfaces 412`() {
+        // 123 云盘的 GET 跳到 CDN，ETag / Last-Modified 都拿不到，条件头无从谈起：
+        // 别的设备在「下载之后、替换之前」写了远端，只能靠按内容复核发现
+        var remote = kdbxStub()
+        val other = kdbxStub().also { it[50] = 7 }
+        val d = noValidator { MockResponse().setResponseCode(200).setBody(Buffer().write(remote)) }
+        server.dispatcher = d
+        val got = client().getKdbx()!!
+        assertNull(got.etag)
+        assertNull(got.lastModified)
+
+        // 临时文件传完的瞬间，另一台设备写入
+        val swap = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "PUT") remote = other
+                return d.dispatch(request)
+            }
+        }
+        server.dispatcher = swap
+        try {
+            client().putKdbx(byteArrayOf(1), expectedSha256 = sha256Hex(got.bytes))
+            fail("expected 412")
+        } catch (e: DavException) {
+            assertEquals(412, e.code)
+        }
+        // 正式文件没被覆盖：没有 MOVE，也没有直接 PUT；临时文件清掉
+        assertTrue(d.seen.none { it.method == "MOVE" })
+        assertTrue(d.seen.none { it.method == "PUT" && it.path == "/dav/passvault.kdbx" })
+        assertTrue(d.seen.single { it.method == "DELETE" }.path.orEmpty().startsWith("/dav/passvault.kdbx.upload-"))
+        val methods = d.seen.map { it.method }
+        assertTrue(methods.indexOf("PUT") < methods.lastIndexOf("GET")) // 复核发生在临时文件传完之后
+    }
+
+    @Test
+    fun `without a validator an unchanged file is replaced`() {
+        val d = noValidator { MockResponse().setResponseCode(200).setBody(Buffer().write(kdbxStub())) }
+        server.dispatcher = d
+        client().putKdbx(byteArrayOf(1), expectedSha256 = sha256Hex(kdbxStub()))
+
+        val direct = d.seen.single { it.method == "PUT" && it.path == "/dav/passvault.kdbx" }
+        assertNull(direct.getHeader("If-Match"))
+        assertNull(direct.getHeader("If-Unmodified-Since"))
+        val methods = d.seen.map { it.method }
+        assertTrue(methods.indexOf("PUT") < methods.indexOf("GET")) // 先复核再替换
+    }
+
+    @Test
+    fun `without a validator a failed re-read does not block the upload`() {
+        // 复核读不到（网络抖动、文件被删）时不比条件写入原子，但也别因此传不上去
+        var gets = 0
+        val d = noValidator {
+            gets++
+            if (gets == 1) MockResponse().setResponseCode(500) else stub(it)
+        }
+        server.dispatcher = d
+        client().putKdbx(byteArrayOf(1), expectedSha256 = sha256Hex(kdbxStub()))
+        assertTrue(d.seen.any { it.method == "PUT" && it.path == "/dav/passvault.kdbx" })
+    }
+
+    @Test
+    fun `validators make the content re-read unnecessary`() {
+        val d = recording(etag = null, lastModified = null)
+        server.dispatcher = d
+        client().putKdbx(byteArrayOf(1), ifUnmodifiedSince = "Sun, 06 Nov 1994 08:49:37 GMT", expectedSha256 = sha256Hex(kdbxStub()))
+        // 只有上传后的回读，没有替换前的复核
+        assertEquals(1, d.seen.count { it.method == "GET" })
+    }
 }

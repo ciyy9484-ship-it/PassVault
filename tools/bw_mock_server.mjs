@@ -347,7 +347,11 @@ function serve(port) {
         };
         const name = dec(body.name);
         if (name === null) return json(res, 400, { error: "bad cipher (decrypt failed)" });
-        console.log(`[bw-mock] pushed cipher: name="${name}" username="${dec(body.username) ?? "-"}" password="${dec(body.password) ?? "-"}"`);
+        console.log(
+          `[bw-mock] pushed cipher: name="${name}" username="${dec(body.username) ?? "-"}" password="${dec(body.password) ?? "-"}"` +
+          ` favorite=${body.favorite ?? false} notes="${dec(body.notes) ?? "-"}" fields=${(body.fields ?? []).length}` +
+          ` tags=${(body.fields ?? []).map((f) => `${dec(f.name)}=${dec(f.value)}`).join(",") || "-"}`,
+        );
         const id = "c-pushed-" + (pushedCiphers.length + 1);
         const cipher = {
           id,

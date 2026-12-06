@@ -86,7 +86,7 @@ gradle assembleRelease          # 或用 Android Studio 打开 android/ 目录
 - **密码页**：顶部「全部 / 2FA」分类，2FA 视图一键平铺所有动态验证码；条目图标可按网址抓取网站 favicon（Bitwarden 图标服务器 → Google S2 → DuckDuckGo 三级回退，磁盘缓存）。默认关闭，在设置里开启「在线网站图标」后才会向第三方图标服务查询域名
 - **笔记页**：双列瀑布流卡片支持长按拖动排序，也可按时间或标题排序。笔记编辑器支持 Markdown 预览和正文内嵌图片，图片随 KDBX 附件同步
 - **TOTP 2FA**：密码与面板条目可绑定两步验证密钥，实时显示验证码
-- **主页 ⟳ 一键双拉**：同时执行 WebDAV 同步与 Bitwarden 增量拉取
+- **主页 ⟳ 一键双拉**：先 WebDAV 合并同步，再（有会话时）拉取 Bitwarden 增量，最后把本地还没有 `bwId` 的密码推到 Bitwarden
 - WebDAV 账号密码用 **Android Keystore** 加密保存，不落明文
 - 自动同步：修改后 1.5 秒自动推送（推送前先拉取合并，并用 ETag 条件写入避免并发覆盖）
 - 自动锁定：无操作或退到后台超过 1/5/10/30 分钟后锁定（不再只是保存设置）
@@ -107,6 +107,14 @@ gradle assembleRelease          # 或用 Android Studio 打开 android/ 目录
 **手机 root / 解锁引导后，开启生物识别提示「无法创建生物识别密钥」？**
 v1.7.19 起会自动降级为兼容模式：密钥仍由 Android Keystore 保管，但不再绑定生物识别，指纹 / 人脸只作为打开保险库的界面门禁，设置页会标注「兼容模式」。设备只是没录入指纹时，会提示先去系统设置录入。完整原因写在设置 → 日志里。
 
+**按 ⟳ 会不会把密码盖掉？**
+
+⟳ 先做 WebDAV 同步，再做 Bitwarden：WebDAV 以上次同步成功时的内容为基线做三方合并（只有一边改过就采用那边，两边都改同一条会保留较新的一份并生成「冲突副本」，编辑优先于删除）；Bitwarden 按条目的最后修改时间与服务器 `revisionDate` 比较，本地更晚就保留本地并记一条历史。已知的边界：
+
+- 同一台设备上，同步进行中又在编辑页改了同一条：最后保存的版本生效（编辑器本身是后写覆盖）。
+- 123 云盘这类拿不到 ETag 的服务器，两台设备几乎同时在几秒内上传时仍可能互相覆盖；现在上传前会按内容复核并把窗口缩到最小，但要彻底避免请换支持 ETag + COPY/MOVE 的 WebDAV。
+- 本地对已同步条目的修改不会回写到 Bitwarden（只推送新条目），所以 Bitwarden 里可能一直是旧值；本地版本不会被它盖掉。
+
 **导入旧备份会把新数据覆盖掉吗？**
 不会。导入文件不是同步对端，合并时不使用同步基线，按条目修改时间取新。
 
@@ -119,6 +127,8 @@ python -I tools/dav_mock_server.py 8322
 DAV_NO_MOVE=1 python -I tools/dav_mock_server.py 8322
 # 模拟 123 云盘这类对 COPY / MOVE 都回 500 的服务器
 DAV_COPY_STATUS=500 DAV_MOVE_STATUS=500 python -I tools/dav_mock_server.py 8322
+# 模拟下载跳 CDN、拿不到 ETag / Last-Modified 的服务器（测试「替换前按内容复核」）
+DAV_NO_VALIDATORS=1 python -I tools/dav_mock_server.py 8322
 
 # 模拟旧版 PVLT 同步库中的数据改动，供迁移测试
 node tools/simulate_other_device.mjs http://127.0.0.1:8322/dav/passvault/vault.bin 主密码 "来自另一台设备的笔记"
