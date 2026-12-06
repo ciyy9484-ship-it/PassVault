@@ -28,6 +28,10 @@ object NoteFiles {
         return File(dir(ctx), "$PREFIX$safe")
     }
 
+    /** 分享文件名里的 id 段：不能带路径分隔符（id 来自 KDBX 引用名，恶意文件可控） */
+    internal fun safeShareId(id: String): String =
+        id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(12).ifBlank { "att" }
+
     /** 新附件的本地 id；先登记进编辑草稿再落盘，见 App.importNoteAttachment */
     fun newId(): String {
         val alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
@@ -58,7 +62,7 @@ object NoteFiles {
         val bytes = read(ctx, id) ?: throw IllegalStateException("附件不存在")
         val shareDir = File(ctx.cacheDir, "notes_share").apply { mkdirs() }
         val safeName = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(80).ifBlank { "file" }
-        val out = File(shareDir, "${id.take(12)}-$safeName")
+        val out = File(shareDir, "${safeShareId(id)}-$safeName")
         out.writeBytes(bytes)
         return androidx.core.content.FileProvider.getUriForFile(
             ctx,

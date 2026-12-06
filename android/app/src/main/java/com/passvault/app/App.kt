@@ -115,9 +115,9 @@ object App {
     private val cacheWriteMutex = Mutex()
     private var initialized = false
 
-    /** 最近一次用户交互（用于无操作自动锁定） */
-    private var lastActivityAt = System.currentTimeMillis()
-    /** 进入后台的时刻；0 表示在前台 */
+    /** 最近一次用户交互（用于无操作自动锁定）。单调时钟：改系统时间不能延长解锁状态 */
+    private var lastActivityAt = android.os.SystemClock.elapsedRealtime()
+    /** 进入后台的时刻（单调时钟）；0 表示在前台 */
     private var backgroundAt = 0L
     /** 缓存代次：只有最新代次允许写盘，避免异步写回旧快照 */
     private var stateGeneration = 0L
@@ -137,10 +137,13 @@ object App {
         scope.launch {
             while (true) {
                 delay(10_000)
-                val min = Prefs.lockMin(appContext)
-                if (unlocked && shouldAutoLock(System.currentTimeMillis(), lastActivityAt, min)) {
-                    lock()
-                    toast("已自动锁定")
+                // 单次异常不能让轮询协程静默退出，否则自动锁定永久失效
+                runCatching {
+                    val min = Prefs.lockMin(appContext)
+                    if (unlocked && shouldAutoLock(android.os.SystemClock.elapsedRealtime(), lastActivityAt, min)) {
+                        lock()
+                        toast("已自动锁定")
+                    }
                 }
             }
         }
@@ -163,13 +166,13 @@ object App {
     internal fun shouldAutoLock(now: Long, last: Long, lockMin: Int): Boolean =
         lockMin > 0 && now - last >= lockMin * 60_000L
 
-    /** 任意触摸/按键都应刷新活动时间 */
+    /** 任意触摸/按键都应刷新活动时间（单调时钟，不受系统时间调整影响） */
     fun markActivity() {
-        lastActivityAt = System.currentTimeMillis()
+        lastActivityAt = android.os.SystemClock.elapsedRealtime()
     }
 
     fun onAppBackground() {
-        backgroundAt = System.currentTimeMillis()
+        backgroundAt = android.os.SystemClock.elapsedRealtime()
     }
 
     /**
@@ -185,7 +188,9 @@ object App {
     fun onAppForeground() {
         clearShareCache()
         val min = Prefs.lockMin(appContext)
-        if (unlocked && backgroundAt > 0 && shouldAutoLock(System.currentTimeMillis(), backgroundAt, min)) {
+        if (unlocked && backgroundAt > 0 &&
+            shouldAutoLock(android.os.SystemClock.elapsedRealtime(), backgroundAt, min)
+        ) {
             lock()
             toast("已自动锁定")
         }
@@ -376,7 +381,7 @@ object App {
                 VaultStore.writeBaseHashes(appContext, baseHashes(remote))
                 unlocked = true
                 screen = Screen.HOME
-                lastActivityAt = System.currentTimeMillis()
+                lastActivityAt = android.os.SystemClock.elapsedRealtime()
                 syncStatus = if (Prefs.autosync(appContext)) "WebDAV 已连接 · 自动同步开启" else "WebDAV 已连接 · 手动同步"
                 onDone(null)
             } catch (e: KdbxVault.KdbxBadPassword) {
@@ -410,7 +415,7 @@ object App {
         stateGeneration++
         unlocked = true
         screen = Screen.HOME
-        lastActivityAt = System.currentTimeMillis()
+        lastActivityAt = android.os.SystemClock.elapsedRealtime()
         if (davConfigured()) {
             syncStatus = if (Prefs.autosync(appContext)) "WebDAV 已连接 · 自动同步开启" else "WebDAV 已连接 · 手动同步"
             syncNow(true)
@@ -900,8 +905,14 @@ object App {
                         needPut = remote == null || comparableItems(snapshot) != comparableItems(remote)
                     }
                 }
-                // 远端现在与本快照一致：记下基线，供下次三方合并识别冲突
-                VaultStore.writeBaseHashes(appContext, baseHashes(snapshot))
+                // 远端现在与本快照一致：记下基线，供下次三方合并识别冲突。
+                // 但会话已失效（锁定/清空数据）时不能写：本地缓存没有同步提交这份快照，
+                // 基线一旦记成远端状态，下次解锁会把「本地未改的旧条目」误判成本地修改并回传。
+                if (session == authGeneration) {
+                    VaultStore.writeBaseHashes(appContext, baseHashes(snapshot))
+                } else {
+                    AppLog.log("sync", "会话已失效，跳过同步基线写入")
+                }
                 if (session == authGeneration) {
                     lastSyncAt = System.currentTimeMillis()
                     syncStatus = "已同步 · ${fmtTime(lastSyncAt)}"

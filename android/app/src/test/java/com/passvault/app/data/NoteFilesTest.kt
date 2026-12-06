@@ -37,4 +37,15 @@ class NoteFilesTest {
         assertEquals(0, NoteFiles.readUpTo(ByteArrayInputStream(ByteArray(0)), 10).size)
         assertEquals(3, NoteFiles.readUpTo(ByteArrayInputStream(byteArrayOf(1, 2, 3)), 10).size)
     }
+
+    @Test
+    fun `share file name id cannot traverse directories`() {
+        // 附件 id 来自 KDBX 引用名，恶意文件可以写 ../../x：分享文件名里必须只剩安全字符
+        assertEquals("______x", NoteFiles.safeShareId("../../x"))
+        assertEquals("att", NoteFiles.safeShareId(""))
+        assertEquals("abc_123", NoteFiles.safeShareId("abc_123"))
+        val backslash = '\\'
+        val evil = "..${backslash}..${backslash}evil"
+        assertTrue(NoteFiles.safeShareId(evil).none { it == '/' || it == backslash || it == '.' })
+    }
 }

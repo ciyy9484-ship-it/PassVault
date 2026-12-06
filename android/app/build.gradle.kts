@@ -20,8 +20,8 @@ android {
         applicationId = "com.passvault.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 44
-        versionName = "1.7.26"
+        versionCode = 45
+        versionName = "1.7.27"
     }
 
     signingConfigs {
@@ -67,6 +67,11 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    testOptions {
+        // App 单例在类初始化时读 SystemClock：JVM 单测里返回 0 而不是抛 not-mocked
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 kotlin {

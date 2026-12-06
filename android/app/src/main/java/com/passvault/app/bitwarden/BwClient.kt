@@ -30,6 +30,10 @@ class BwClient(serverBase: String) {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
+        // 登录请求体里有 masterPasswordHash：307/308 会把 body 原样重放到跳转目标域，
+        // 服务器被劫持/反向代理误配时主密码哈希就泄出去了。WebDavClient 同样禁用重定向。
+        .followRedirects(false)
+        .followSslRedirects(false)
         .addInterceptor { chain ->
             val b = chain.request().newBuilder()
             b.header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.140 Safari/537.36")
