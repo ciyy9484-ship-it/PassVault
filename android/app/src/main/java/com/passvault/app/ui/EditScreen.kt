@@ -110,17 +110,33 @@ fun EditScreen() {
         return
     }
     val isNew = App.editingIsNew
+    // Activity 重建（旋转/深色切换）或从扫码页返回后，用草稿快照恢复未保存的输入
+    val draft = remember { App.editDraft?.takeIf { it.itemId == item.id } }
 
-    var type by remember { mutableStateOf(item.type) }
-    var title by remember { mutableStateOf(item.title) }
-    val fields = remember { mutableStateMapOf<String, String>().apply { putAll(item.fields) } }
-    val entries = remember { mutableStateListOf<FieldEntry>().apply { addAll(item.entries) } }
-    var tags by remember { mutableStateOf(item.tags.joinToString(", ")) }
-    var fav by remember { mutableStateOf(item.favorite) }
+    var type by remember { mutableStateOf(draft?.type ?: item.type) }
+    var title by remember { mutableStateOf(draft?.title ?: item.title) }
+    val fields = remember { mutableStateMapOf<String, String>().apply { putAll(draft?.fields ?: item.fields) } }
+    val entries = remember { mutableStateListOf<FieldEntry>().apply { addAll(draft?.entries ?: item.entries) } }
+    var tags by remember { mutableStateOf(draft?.tags ?: item.tags.joinToString(", ")) }
+    var fav by remember { mutableStateOf(draft?.favorite ?: item.favorite) }
 
     // 笔记正文（编辑/预览）与底部 Markdown 工具栏
     var mode by remember { mutableIntStateOf(0) } // 0=编辑 1=预览
-    var content by remember { mutableStateOf(TextFieldValue(item.fields["content"] ?: "")) }
+    var content by remember { mutableStateOf(TextFieldValue(draft?.content ?: item.fields["content"] ?: "")) }
+
+    // 每次输入都更新草稿快照（不落盘）；Activity 重建后从快照恢复。
+    LaunchedEffect(type, title, fields.toMap(), entries.toList(), tags, fav, content.text) {
+        App.editDraft = App.EditDraft(
+            itemId = item.id,
+            type = type,
+            title = title,
+            fields = LinkedHashMap(fields),
+            entries = entries.toList(),
+            tags = tags,
+            favorite = fav,
+            content = content.text,
+        )
+    }
 
     var showGen by remember { mutableStateOf(false) }
     var genTarget by remember { mutableStateOf<String?>(null) }
@@ -135,6 +151,7 @@ fun EditScreen() {
     }
 
     fun goBack() {
+        App.editDraft = null
         App.discardNoteEdit()
         App.pendingTotpSecret = null
         // 详情是底部弹层：回到主页时若 detailId 还在会自动重新弹出
@@ -167,6 +184,7 @@ fun EditScreen() {
             com.passvault.app.data.History.record(item.fields, "修改密码", oldPassword)
         }
         App.saveItem(item, isNew)
+        App.editDraft = null
         App.screen = Screen.HOME
         App.toast(if (isNew) "已添加" else "已保存")
     }

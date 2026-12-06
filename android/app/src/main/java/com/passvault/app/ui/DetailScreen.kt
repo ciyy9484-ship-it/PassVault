@@ -268,6 +268,7 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
         // 字段行
         rows.forEach { r ->
             DetailFieldRow(
+                itemId = item.id,
                 row = r,
                 onCopy = { copy(r.value, sensitive = r.kind == RowKind.SECRET) },
                 onOpenUrl = {
@@ -443,8 +444,10 @@ private fun DetailLabel(text: String) {
 
 /** 普通字段行：标签在上、值在下；点值复制；网址行可打开浏览器 */
 @Composable
-private fun DetailFieldRow(row: DetailRow, onCopy: () -> Unit, onOpenUrl: () -> Unit) {
-    var revealed by remember(row.label) { mutableStateOf(false) }
+private fun DetailFieldRow(itemId: String, row: DetailRow, onCopy: () -> Unit, onOpenUrl: () -> Unit) {
+    // 以条目 id + 标签为 key：切换详情时「显示密码」状态必须重置，
+    // 否则看完 A 的明文再打开 B，B 的密码行会直接明文显示
+    var revealed by remember(itemId, row.label) { mutableStateOf(false) }
     DetailLabel(row.label)
     Row(
         verticalAlignment = Alignment.CenterVertically,

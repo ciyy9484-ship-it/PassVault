@@ -69,6 +69,23 @@ object App {
     var detailId by mutableStateOf<String?>(null)
     var editingItem by mutableStateOf<VaultItem?>(null)
     var editingIsNew by mutableStateOf(false)
+
+    /**
+     * 编辑页草稿快照：Activity 重建（旋转屏幕/切深色模式）或去扫码页再返回时，
+     * 用它在 EditScreen 重新组合后恢复未保存的输入。保存/放弃/锁库时清空。
+     */
+    data class EditDraft(
+        val itemId: String,
+        val type: String,
+        val title: String,
+        val fields: Map<String, String>,
+        val entries: List<com.passvault.app.data.FieldEntry>,
+        val tags: String,
+        val favorite: Boolean,
+        val content: String,
+    )
+    var editDraft: EditDraft? = null
+
     /** 扫码得到的 2FA 密钥：回到编辑页后并入草稿，未保存前不写真实条目 */
     var pendingTotpSecret: String? = null
     var syncStatus by mutableStateOf("本地模式")
@@ -414,6 +431,7 @@ object App {
         vault = null
         detailId = null
         editingItem = null
+        editDraft = null
         pendingTotpSecret = null
         unlocked = false
         screen = Screen.LOCK
