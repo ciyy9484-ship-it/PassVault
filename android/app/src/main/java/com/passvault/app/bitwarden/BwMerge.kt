@@ -23,6 +23,8 @@ object BwMerge {
         val updated: Int,
         val unchanged: Int,
         val skippedLocal: Int,
+        /** 本地已删除（墓碑）、远端仍存在的条目数：保持删除，不复活 */
+        val keptDeleted: Int = 0,
         /** 被远端覆盖的条目及原因（写日志用） */
         val replaced: List<String> = emptyList(),
     )
@@ -70,18 +72,32 @@ object BwMerge {
         item.updatedAt,
     )
 
+    /**
+     * 设备墙钟与服务器 revisionDate 之间允许的误差。本地时间比服务器快一点是常态，
+     * 没有这个窗口时「本地修改更晚」永远成立，远端更新永远合不进来。
+     */
+    private const val CLOCK_SKEW_TOLERANCE_MS = 60_000L
+
     fun apply(local: Vault, result: BwImport.BwPullResult): Report {
+        // 墓碑也要参与匹配：本地删掉的条目在 Bitwarden 侧仍然存在（PassVault 不推删除），
+        // 如果只按「未删除」建索引，每次拉取都会把它当新条目重新插入——删除永远失效。
         val existing = local.items
-            .filter { !it.deleted && !it.fields["bwId"].isNullOrBlank() }
+            .filter { !it.fields["bwId"].isNullOrBlank() }
             .associateBy { it.fields["bwId"] }
         var created = 0
         var updated = 0
         var unchanged = 0
         var skippedLocal = 0
+        var keptDeleted = 0
         val replaced = mutableListOf<String>()
 
         for (item in result.mapped) {
             val cur = existing[item.fields["bwId"]]
+            if (cur?.deleted == true) {
+                // 本地已删除：保持删除，不复活也不覆盖
+                keptDeleted++
+                continue
+            }
             // 本地已有同标题+账号+密码、但还没 bwId 的条目：视为同一条，直接认领，避免重复
             val twin = if (cur == null && item.type == "password") local.items.firstOrNull { candidate ->
                 !candidate.deleted && candidate.type == "password" && candidate.fields["bwId"].isNullOrBlank() &&
@@ -92,7 +108,11 @@ object BwMerge {
             if (cur == null && twin != null) {
                 item.fields["bwId"]?.let { id ->
                     twin.fields["bwId"] = id
-                    twin.touch()
+                    // 认领时把远端独有的字段补进来（TOTP/备注/URL/收藏/标签/自定义字段），
+                    // 本地已有的值不覆盖。不能 touch()：那会把 updatedAt 刷成现在，
+                    // 此后每次拉取都判「本地较新保留」，远端字段永远进不来。
+                    mergeRemoteFieldsInto(twin, item)
+                    History.record(twin.fields, "从 Bitwarden 认领")
                     updated++
                 }
             } else if (cur == null) {
@@ -100,7 +120,7 @@ object BwMerge {
                 created++
             } else if (contentDiffers(cur, item)) {
                 val remoteRev = item.fields["bwId"]?.let { result.revisions[it] }
-                if (remoteRev != null && localEditedAt(cur) > remoteRev) {
+                if (remoteRev != null && localEditedAt(cur) > remoteRev + CLOCK_SKEW_TOLERANCE_MS) {
                     // 远端确实有更新，但本地在它之后也改过：保留本地，绝不静默覆盖
                     History.record(cur.fields, "Bitwarden 远端有更新，但本地修改更晚，已保留本地版本")
                     skippedLocal++
@@ -124,7 +144,20 @@ object BwMerge {
         }
         local.rev += 1
         local.updatedAt = System.currentTimeMillis()
-        return Report(created, updated, unchanged, skippedLocal, replaced)
+        return Report(created, updated, unchanged, skippedLocal, keptDeleted, replaced)
+    }
+
+    /** 把远端条目独有的字段补进本地条目；本地已有的非空值一律保留 */
+    private fun mergeRemoteFieldsInto(local: VaultItem, remote: VaultItem) {
+        for ((key, value) in remote.fields) {
+            if (key == "bwId" || key == "history" || value.isBlank()) continue
+            if (local.fields[key].isNullOrBlank()) local.fields[key] = value
+        }
+        if (local.tags.isEmpty() && remote.tags.isNotEmpty()) local.tags = remote.tags
+        if (remote.favorite) local.favorite = true
+        for (entry in remote.entries) {
+            if (local.entries.none { it.key == entry.key }) local.entries.add(entry.copy())
+        }
     }
 
     /** 状态栏文案：新增 / 更新 / 不变 / 本地较新保留 */
@@ -132,5 +165,6 @@ object BwMerge {
         append("已同步 Bitwarden：新增 ").append(report.created).append(" · 更新 ").append(report.updated)
         if (report.unchanged > 0) append(" · 不变 ").append(report.unchanged)
         if (report.skippedLocal > 0) append(" · 本地较新保留 ").append(report.skippedLocal)
+        if (report.keptDeleted > 0) append(" · 本地已删除 ").append(report.keptDeleted)
     }
 }

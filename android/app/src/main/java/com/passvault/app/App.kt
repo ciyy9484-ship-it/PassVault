@@ -707,6 +707,7 @@ object App {
             onDone?.invoke(null)
             return
         }
+        val session = authGeneration
         scope.launch {
             var err: String? = null
             try {
@@ -716,6 +717,12 @@ object App {
                 val refresh = Prefs.bwRefresh(appContext) ?: throw Exception("会话数据失效，请重新登录 Bitwarden")
                 val result = withContext(Dispatchers.IO) {
                     com.passvault.app.bitwarden.BwImport.pushNew(server, deviceId, key, refresh, newItems)
+                }
+                // 推送期间锁屏：远端已经写入，但本地不应再修改内存/状态；下次拉取会按内容认领
+                if (session != authGeneration) {
+                    err = "已锁定，推送结果未写回本地"
+                    bwStatus = err
+                    return@launch
                 }
                 for ((itemId, cipherId) in result.pushedIds) {
                     v.items.find { it.id == itemId }?.let {
@@ -1212,6 +1219,7 @@ object App {
     fun cacheBytes(): ByteArray? = VaultStore.readCache(appContext)
 
     fun importBytes(bytes: ByteArray, password: String, onDone: (String?) -> Unit) {
+        val session = authGeneration
         scope.launch {
             try {
                 // 格式自适应：KDBX / Bitwarden JSON / CSV / 旧 .pvault（解密与解析都放 IO）
@@ -1233,6 +1241,11 @@ object App {
                 // 导入的文件不是同步对端，不能拿「上次同步基线」做三方合并：
                 // 旧备份里改过的条目会被当成远端修改，本地只要没再改过就会被整条覆盖成旧版本。
                 // 没有基线时按 updatedAt 取新，旧备份只会补回本地缺的条目。
+                // 导入期间锁屏：不要把解密后的导入数据挂回内存
+                if (session != authGeneration) {
+                    onDone("已锁定，导入结果已丢弃")
+                    return@launch
+                }
                 val merged = mergeVaults(local, remote).first
                 vault = merged
                 gcNoteFiles(merged)
@@ -1484,6 +1497,7 @@ object App {
         }
         bwPulling = true
         bwStatus = "登录 Bitwarden…"
+        val session = authGeneration
         scope.launch {
             var err: String? = null
             try {
@@ -1503,7 +1517,7 @@ object App {
                     // 无 2FA：直接拉取
                     val sync = withContext(Dispatchers.IO) { client.sync(token) }
                     val userKey = com.passvault.app.bitwarden.BwImport.unwrapUserKey(sync.profile.key, masterKey)
-                    applyBwPull(sync, userKey, refresh, saveSession = true)
+                    applyBwPull(sync, userKey, refresh, saveSession = true, session = session)
                 } catch (e: com.passvault.app.bitwarden.BwClient.BwTwoFactorRequired) {
                     // 服务器接受主密码 → 进入两步验证状态（Monica 流程，masterKey 暂存内存）
                     BwLogin.pendingTwoFactor = PendingTwoFactor(server, email, hash, masterKey, pre.kdf, pre.kdfIterations, listOf(1))
@@ -1554,6 +1568,7 @@ object App {
         if (code.isBlank()) { onDone("请输入验证码"); return }
         bwPulling = true
         bwStatus = "正在验证…"
+        val session = authGeneration
         scope.launch {
             var err: String? = null
             try {
@@ -1567,7 +1582,7 @@ object App {
                 // 因此提交验证码时要求调用方保留 masterKey：由 BwLogin 暂存
                 val sync = withContext(Dispatchers.IO) { client.sync(token) }
                 val userKey = com.passvault.app.bitwarden.BwImport.unwrapUserKey(sync.profile.key, pending.masterKey)
-                applyBwPull(sync, userKey, refresh, saveSession = true)
+                applyBwPull(sync, userKey, refresh, saveSession = true, session = session)
                 BwLogin.pendingTwoFactor = null
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
@@ -1592,6 +1607,7 @@ object App {
         }
         bwPulling = true
         bwStatus = "正在从 Bitwarden 拉取…"
+        val session = authGeneration
         scope.launch {
             var err: String? = null
             try {
@@ -1599,7 +1615,7 @@ object App {
                 val result = withContext(Dispatchers.IO) {
                     BwImport.refreshPull(server, deviceId, key, refresh)
                 }
-                applyBwResult(result, saveSession = true)
+                applyBwResult(result, saveSession = true, session = session)
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
                 bwStatus = if (err.contains("invalid_grant") || err.contains("过期") || err.contains("失效")) {
@@ -1621,13 +1637,26 @@ object App {
     }
 
     /** 登录路径：直接拿到 sync 响应，映射后走同一合并入口 */
-    private fun applyBwPull(sync: com.passvault.app.bitwarden.BwSync, userKey: ByteArray, refresh: String?, saveSession: Boolean) {
+    private fun applyBwPull(
+        sync: com.passvault.app.bitwarden.BwSync,
+        userKey: ByteArray,
+        refresh: String?,
+        saveSession: Boolean,
+        session: Long,
+    ) {
         val mapped = com.passvault.app.bitwarden.BwImport.mapSync(sync, userKey, refresh)
-        applyBwResult(mapped, saveSession)
+        applyBwResult(mapped, saveSession, session)
     }
 
     /** 把拉取结果合并进保险库：规则见 [com.passvault.app.bitwarden.BwMerge]；这里只负责会话、界面和落盘 */
-    private fun applyBwResult(result: com.passvault.app.bitwarden.BwImport.BwPullResult, saveSession: Boolean) {
+    private fun applyBwResult(result: com.passvault.app.bitwarden.BwImport.BwPullResult, saveSession: Boolean, session: Long) {
+        // 网络往返期间可能已经锁屏：锁定等于清空内存明文，拉取结果必须丢弃，
+        // 不能把整份解密保险库重新挂回 App.vault（bwLogin / 2FA / 重新拉取三条路径都经过这里）
+        if (session != authGeneration) {
+            AppLog.log("bw", "拉取完成时会话已失效（锁定/切换），丢弃结果")
+            bwStatus = "已锁定，拉取结果已丢弃"
+            return
+        }
         val v = vault ?: Vault()
         val report = com.passvault.app.bitwarden.BwMerge.apply(v, result)
         vault = v

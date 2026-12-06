@@ -1,0 +1,71 @@
+package com.passvault.app.bitwarden
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * mapSync 的字段解密行为：任何字段 MAC 校验失败都必须整条跳过并计数，
+ * 不能静默置空——空密码副本在 revisionDate 较新时会把本地真实密码覆盖掉。
+ */
+class BwImportMappingTest {
+
+    private val enc = ByteArray(32) { (it + 1).toByte() }
+    private val mac = ByteArray(32) { (it + 101).toByte() }
+    private val userKey = enc + mac
+
+    private fun cs(s: String) = BwCrypto.encryptToString(s, enc, mac)
+
+    private fun tamperMac(cipherString: String): String {
+        val dot = cipherString.indexOf('.')
+        val parts = cipherString.substring(dot + 1).split('|')
+        val last = parts[2].last()
+        val bad = parts[2].dropLast(1) + if (last == 'A') 'B' else 'A'
+        return "2.${parts[0]}|${parts[1]}|$bad"
+    }
+
+    @Test
+    fun `a valid cipher maps normally`() {
+        val cipher = BwCipher(
+            id = "c1",
+            type = 1,
+            name = cs("站点"),
+            login = BwLogin(username = cs("u"), password = cs("secret-pw")),
+            revisionDate = "2024-01-02T00:00:00Z",
+        )
+        val result = BwImport.mapSync(BwSync(ciphers = listOf(cipher)), userKey, null)
+        assertEquals(1, result.mapped.size)
+        assertEquals(0, result.skippedErr)
+        assertEquals("secret-pw", result.mapped.single().fields["password"])
+        assertTrue(result.revisions.containsKey("c1"))
+    }
+
+    @Test
+    fun `a field that fails the MAC check skips the whole cipher instead of emptying it`() {
+        val cipher = BwCipher(
+            id = "c2",
+            type = 1,
+            name = cs("站点"),
+            login = BwLogin(username = cs("u"), password = tamperMac(cs("secret-pw"))),
+            revisionDate = "2024-01-02T00:00:00Z",
+        )
+        val result = BwImport.mapSync(BwSync(ciphers = listOf(cipher)), userKey, null)
+        assertEquals(0, result.mapped.size)
+        assertEquals(1, result.skippedErr)
+    }
+
+    @Test
+    fun `a broken custom field also skips the cipher`() {
+        val cipher = BwCipher(
+            id = "c3",
+            type = 1,
+            name = cs("站点"),
+            login = BwLogin(username = cs("u"), password = cs("pw")),
+            fields = listOf(BwField(type = 0, name = cs("API Key"), value = tamperMac(cs("sk-1")))),
+            revisionDate = "2024-01-02T00:00:00Z",
+        )
+        val result = BwImport.mapSync(BwSync(ciphers = listOf(cipher)), userKey, null)
+        assertEquals(0, result.mapped.size)
+        assertEquals(1, result.skippedErr)
+    }
+}

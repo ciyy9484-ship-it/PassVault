@@ -85,8 +85,8 @@ class BwMergeTest {
     @Test
     fun `an edit to anything but the password is not overwritten by an older remote revision`() {
         // 只改了用户名/备注的本地编辑，之前只能靠「修改密码」的历史时间判断，结果 localEditedAt=0，
-        // 远端旧值无条件获胜。现在按 updatedAt 判断：本地更晚就保留。
-        val item = local(updatedAt = 9_000, extraFields = mapOf("notes" to "本地新备注"))
+        // 远端旧值无条件获胜。现在按 updatedAt 判断：本地明显更晚就保留（容忍窗口之外）。
+        val item = local(updatedAt = 70_000, extraFields = mapOf("notes" to "本地新备注"))
         val vault = Vault(items = mutableListOf(item))
         val report = BwMerge.apply(
             vault,
@@ -96,6 +96,76 @@ class BwMergeTest {
         assertEquals(1, report.skippedLocal)
         assertEquals(0, report.updated)
         assertEquals("本地新备注", vault.items.single().fields["notes"])
+    }
+
+    @Test
+    fun `a clock a few seconds ahead does not permanently block remote updates`() {
+        // 设备时钟比服务器快 4 秒：本地时间看起来「更晚」，但不应因此永远保留本地。
+        // 60 秒容忍窗口内按远端更新处理。
+        val item = local(updatedAt = 9_000, password = "old-pw")
+        val vault = Vault(items = mutableListOf(item))
+        val report = BwMerge.apply(
+            vault,
+            pull(remote(password = "remote-pw"), revisions = mapOf(bwId to 5_000)),
+        )
+        assertEquals(1, report.updated)
+        assertEquals("remote-pw", vault.items.single().fields["password"])
+    }
+
+    @Test
+    fun `a genuinely later local edit beyond the skew window is kept`() {
+        val item = local(updatedAt = 5_000 + 61_000, password = "local-new")
+        val vault = Vault(items = mutableListOf(item))
+        val report = BwMerge.apply(
+            vault,
+            pull(remote(password = "remote-new"), revisions = mapOf(bwId to 5_000)),
+        )
+        assertEquals(1, report.skippedLocal)
+        assertEquals("local-new", vault.items.single().fields["password"])
+    }
+
+    @Test
+    fun `a locally deleted bitwarden item is not resurrected by the next pull`() {
+        // 本地删掉的条目在 Bitwarden 侧仍然存在（不推删除），重复拉取不能把它插回来
+        val tombstone = local(updatedAt = 2_000).apply { deleted = true }
+        val vault = Vault(items = mutableListOf(tombstone))
+        val report = BwMerge.apply(vault, pull(remote(), revisions = mapOf(bwId to 5_000)))
+        assertEquals(1, report.keptDeleted)
+        assertEquals(0, report.created)
+        assertEquals(1, vault.items.size)
+        assertTrue(vault.items.single().deleted)
+    }
+
+    @Test
+    fun `claiming a local twin merges the remote fields that local lacks`() {
+        // 本地有同标题+账号+密码的条目（没有 bwId）：认领时要补进远端的 TOTP/备注/URL/收藏，
+        // 且不能 touch()——否则本地永远「较新」，远端字段再也进不来
+        val item = VaultItem(
+            id = "local-3", type = "password", title = "站点",
+            createdAt = 500, updatedAt = 1_000,
+            fields = mutableMapOf("username" to "u", "password" to "old-pw"),
+        )
+        val vault = Vault(items = mutableListOf(item))
+        val remoteItem = remote(notes = "远端备注", favorite = true, tags = listOf("工作"))
+        remoteItem.fields["url"] = "https://example.com"
+        remoteItem.fields["totpSecret"] = "JBSWY3DPEHPK3PXP"
+
+        val report = BwMerge.apply(vault, pull(remoteItem, revisions = mapOf(bwId to 5_000)))
+
+        assertEquals(1, report.updated)
+        val got = vault.items.single()
+        assertEquals(bwId, got.fields["bwId"])
+        assertEquals("远端备注", got.fields["notes"])
+        assertEquals("https://example.com", got.fields["url"])
+        assertEquals("JBSWY3DPEHPK3PXP", got.fields["totpSecret"])
+        assertTrue(got.favorite)
+        assertEquals(listOf("工作"), got.tags)
+        assertEquals(1_000L, got.updatedAt) // 认领不刷新时间，后续远端更新还能进来
+
+        // 再拉一次：内容一致，不再产生更新或历史
+        val second = BwMerge.apply(vault, pull(remoteItem, revisions = mapOf(bwId to 5_000)))
+        assertEquals(1, second.unchanged)
+        assertEquals(0, second.updated)
     }
 
     @Test

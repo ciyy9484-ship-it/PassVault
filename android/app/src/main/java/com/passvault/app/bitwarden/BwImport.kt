@@ -175,19 +175,23 @@ object BwImport {
         val uEnc = userKey.copyOfRange(0, 32)
         val uMac = userKey.copyOfRange(32, 64)
 
+        // 非空密文解密失败必须抛异常：静默置空会把「密码变空」的副本当成远端更新，
+        // 在 revisionDate 较新时覆盖本地真实密码。调用方按条目整体跳过并计数。
         fun ds(csText: String?, enc: ByteArray = uEnc, mac: ByteArray = uMac): String? {
             if (csText.isNullOrBlank()) return null
-            return try {
-                BwCrypto.decryptToString(BwCrypto.parseCipherString(csText), enc, mac)
-            } catch (_: Exception) {
-                null
-            }
+            return BwCrypto.decryptToString(BwCrypto.parseCipherString(csText), enc, mac)
         }
 
         val folderNames = mutableMapOf<String, String>()
+        var err = 0
         for (f in sync.folders) {
             val id = f.id ?: continue
-            val name = ds(f.name)
+            val name = try {
+                ds(f.name)
+            } catch (_: Exception) {
+                err++
+                null
+            }
             if (!name.isNullOrBlank()) folderNames[id] = name
         }
 
@@ -195,7 +199,6 @@ object BwImport {
         val revisions = mutableMapOf<String, Long>()
         var org = 0
         var trash = 0
-        var err = 0
 
         for (c in sync.ciphers) {
             if (c.organizationId != null) { org++; continue }
@@ -216,83 +219,18 @@ object BwImport {
                 }
             }
 
-            val name = ds(c.name, kEnc, kMac) ?: run { err++; continue }
-
-            val item = VaultItem(id = UUID.randomUUID().toString())
-            item.type = when (c.type) {
-                2 -> "note"
-                3, 4 -> "custom"
-                else -> "password"
+            // 整个条目任何字段解密失败都按「跳过该条」计数，不产出半空条目
+            val item = try {
+                val name = ds(c.name, kEnc, kMac)
+                if (name == null) {
+                    err++
+                    continue
+                }
+                buildItem(c, name, id, kEnc, kMac, folderNames)
+            } catch (_: Exception) {
+                err++
+                continue
             }
-            item.title = name
-            item.favorite = c.favorite
-            item.createdAt = System.currentTimeMillis()
-            item.updatedAt = System.currentTimeMillis()
-            item.fields["bwId"] = id
-
-            when (c.type) {
-                1 -> {
-                    val l = c.login
-                    item.fields["username"] = ds(l?.username, kEnc, kMac).orEmpty()
-                    item.fields["password"] = ds(l?.password, kEnc, kMac).orEmpty()
-                    item.fields["url"] = l?.uris?.firstNotNullOfOrNull { ds(it.uri, kEnc, kMac) } ?: ""
-                    val totp = ds(l?.totp, kEnc, kMac)
-                    item.fields["totpSecret"] = totp?.let { BwCrypto.extractTotpSecret(it) } ?: ""
-                    item.fields["notes"] = ds(c.notes, kEnc, kMac).orEmpty()
-                }
-                2 -> {
-                    item.fields["content"] = ds(c.notes, kEnc, kMac).orEmpty()
-                }
-                3 -> {
-                    val card = c.card
-                    addEntry(item, "持卡人", ds(card?.cardholderName, kEnc, kMac), false)
-                    addEntry(item, "卡组织", ds(card?.brand, kEnc, kMac), false)
-                    addEntry(item, "卡号", ds(card?.number, kEnc, kMac), true)
-                    val y = ds(card?.expYear, kEnc, kMac)
-                    val m = ds(card?.expMonth, kEnc, kMac)
-                    if (!y.isNullOrBlank() || !m.isNullOrBlank()) {
-                        item.entries.add(FieldEntry("有效期", "${y.orEmpty()}/${m.orEmpty()}", false))
-                    }
-                    addEntry(item, "安全码", ds(card?.code, kEnc, kMac), true)
-                }
-                4 -> {
-                    val idn = c.identity
-                    val first = ds(idn?.firstName, kEnc, kMac).orEmpty()
-                    val last = ds(idn?.lastName, kEnc, kMac).orEmpty()
-                    addEntry(item, "姓名", (first + " " + last).trim(), false)
-                    addEntry(item, "邮箱", ds(idn?.email, kEnc, kMac), false)
-                    addEntry(item, "电话", ds(idn?.phone, kEnc, kMac), false)
-                    addEntry(item, "公司", ds(idn?.company, kEnc, kMac), false)
-                    val addr = listOfNotNull(
-                        ds(idn?.address1, kEnc, kMac),
-                        ds(idn?.address2, kEnc, kMac),
-                        ds(idn?.address3, kEnc, kMac),
-                        ds(idn?.city, kEnc, kMac),
-                        ds(idn?.state, kEnc, kMac),
-                        ds(idn?.postalCode, kEnc, kMac),
-                        ds(idn?.country, kEnc, kMac),
-                    ).filter { it.isNotBlank() }.joinToString(" ")
-                    addEntry(item, "地址", addr, false)
-                    addEntry(item, "证件号", ds(idn?.ssn, kEnc, kMac), true)
-                    addEntry(item, "护照号", ds(idn?.passportNumber, kEnc, kMac), true)
-                    addEntry(item, "执照号", ds(idn?.licenseNumber, kEnc, kMac), true)
-                }
-            }
-
-            // Bitwarden 自定义字段 → entries（0=文本 1=隐藏 2=布尔）
-            for (f in c.fields) {
-                val k = ds(f.name, kEnc, kMac).orEmpty().trim()
-                if (k.isBlank()) continue
-                val v = ds(f.value, kEnc, kMac).orEmpty()
-                when (f.type) {
-                    1 -> item.entries.add(FieldEntry(k, v, true))
-                    2 -> item.entries.add(FieldEntry(k, v.equals("true", true).toString(), false))
-                    else -> item.entries.add(FieldEntry(k, v, false))
-                }
-            }
-
-            val folder = folderNames[c.folderId]
-            if (!folder.isNullOrBlank()) item.tags = listOf(folder)
 
             mapped.add(item)
             parseRevision(c.revisionDate)?.let { revisions[id] = it }
@@ -306,19 +244,101 @@ object BwImport {
         )
     }
 
-    /** Bitwarden revisionDate（ISO 8601，可能带小数秒）→ 毫秒 */
-    private fun parseRevision(raw: String?): Long? {
-        if (raw.isNullOrBlank()) return null
-        return try {
-            java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
-        } catch (_: Exception) {
-            try {
-                java.time.Instant.parse(raw).toEpochMilli()
-            } catch (_: Exception) {
-                null
+    /** 单个 cipher → VaultItem。字段解密失败会抛异常，由 mapSync 统一跳过并计数 */
+    private fun buildItem(
+        c: BwCipher,
+        name: String,
+        id: String,
+        kEnc: ByteArray,
+        kMac: ByteArray,
+        folderNames: Map<String, String>,
+    ): VaultItem {
+        fun ds(csText: String?): String? {
+            if (csText.isNullOrBlank()) return null
+            return BwCrypto.decryptToString(BwCrypto.parseCipherString(csText), kEnc, kMac)
+        }
+
+        val item = VaultItem(id = UUID.randomUUID().toString())
+        item.type = when (c.type) {
+            2 -> "note"
+            3, 4 -> "custom"
+            else -> "password"
+        }
+        item.title = name
+        item.favorite = c.favorite
+        item.createdAt = System.currentTimeMillis()
+        item.updatedAt = System.currentTimeMillis()
+        item.fields["bwId"] = id
+
+        when (c.type) {
+            1 -> {
+                val l = c.login
+                item.fields["username"] = ds(l?.username).orEmpty()
+                item.fields["password"] = ds(l?.password).orEmpty()
+                item.fields["url"] = l?.uris?.firstNotNullOfOrNull { ds(it.uri) } ?: ""
+                val totp = ds(l?.totp)
+                item.fields["totpSecret"] = totp?.let { BwCrypto.extractTotpSecret(it) } ?: ""
+                item.fields["notes"] = ds(c.notes).orEmpty()
+            }
+            2 -> {
+                item.fields["content"] = ds(c.notes).orEmpty()
+            }
+            3 -> {
+                val card = c.card
+                addEntry(item, "持卡人", ds(card?.cardholderName), false)
+                addEntry(item, "卡组织", ds(card?.brand), false)
+                addEntry(item, "卡号", ds(card?.number), true)
+                val y = ds(card?.expYear)
+                val m = ds(card?.expMonth)
+                if (!y.isNullOrBlank() || !m.isNullOrBlank()) {
+                    item.entries.add(FieldEntry("有效期", "${y.orEmpty()}/${m.orEmpty()}", false))
+                }
+                addEntry(item, "安全码", ds(card?.code), true)
+            }
+            4 -> {
+                val idn = c.identity
+                val first = ds(idn?.firstName).orEmpty()
+                val last = ds(idn?.lastName).orEmpty()
+                addEntry(item, "姓名", (first + " " + last).trim(), false)
+                addEntry(item, "邮箱", ds(idn?.email), false)
+                addEntry(item, "电话", ds(idn?.phone), false)
+                addEntry(item, "公司", ds(idn?.company), false)
+                val addr = listOfNotNull(
+                    ds(idn?.address1),
+                    ds(idn?.address2),
+                    ds(idn?.address3),
+                    ds(idn?.city),
+                    ds(idn?.state),
+                    ds(idn?.postalCode),
+                    ds(idn?.country),
+                ).filter { it.isNotBlank() }.joinToString(" ")
+                addEntry(item, "地址", addr, false)
+                addEntry(item, "证件号", ds(idn?.ssn), true)
+                addEntry(item, "护照号", ds(idn?.passportNumber), true)
+                addEntry(item, "执照号", ds(idn?.licenseNumber), true)
             }
         }
+
+        // Bitwarden 自定义字段 → entries（0=文本 1=隐藏 2=布尔）
+        for (f in c.fields) {
+            val k = ds(f.name).orEmpty().trim()
+            if (k.isBlank()) continue
+            val v = ds(f.value).orEmpty()
+            when (f.type) {
+                1 -> item.entries.add(FieldEntry(k, v, true))
+                2 -> item.entries.add(FieldEntry(k, v.equals("true", true).toString(), false))
+                else -> item.entries.add(FieldEntry(k, v, false))
+            }
+        }
+
+        val folder = folderNames[c.folderId]
+        if (!folder.isNullOrBlank()) item.tags = listOf(folder)
+
+        return item
     }
+
+    /** Bitwarden revisionDate（ISO 8601，可能带小数秒）→ 毫秒 */
+    private fun parseRevision(raw: String?): Long? = com.passvault.app.data.parseIsoMillis(raw)
 
     private fun addEntry(item: VaultItem, key: String, value: String?, secret: Boolean) {
         if (value.isNullOrBlank()) return

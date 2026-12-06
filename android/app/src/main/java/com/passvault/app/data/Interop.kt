@@ -43,6 +43,9 @@ object Interop {
         val secureNote: JsonObject? = null,
         val fields: List<BwFieldEntry>? = null,
         val collectionIds: List<String>? = null,
+        // 官方导出带 ISO 8601 时间：导入时沿用，避免「旧备份 updatedAt 被刷成现在」覆盖较新的本地数据
+        val creationDate: String? = null,
+        val revisionDate: String? = null,
     )
 
     @Serializable
@@ -60,11 +63,14 @@ object Interop {
 
     /** 导出 Bitwarden JSON（明文，encrypted=false 结构） */
     fun exportBitwardenJson(vault: Vault): String {
+        fun iso(ms: Long): String? = if (ms > 0) java.time.Instant.ofEpochMilli(ms).toString() else null
         val folderNames = vault.items.mapNotNull { it.tags.firstOrNull() }.distinct()
         val folders = folderNames.map { BwFolder(it, it) }
         val items = vault.items.filter { !it.deleted }.map { item ->
             val f = item.fields
             val folderId = item.tags.firstOrNull()
+            val creation = iso(item.createdAt)
+            val revision = iso(item.updatedAt)
             when (item.type) {
                 "note" -> BwItem(
                     id = item.id, type = 2, name = item.title, notes = f["content"],
@@ -72,6 +78,7 @@ object Interop {
                     fields = item.entries.takeIf { it.isNotEmpty() }?.map { entry ->
                         BwFieldEntry(key = entry.key, value = entry.value, type = if (entry.secret) 1 else 0)
                     },
+                    creationDate = creation, revisionDate = revision,
                 )
                 else -> BwItem(
                     id = item.id, type = 1, name = item.title,
@@ -84,6 +91,7 @@ object Interop {
                     fields = item.entries.takeIf { it.isNotEmpty() }?.map { fe ->
                         BwFieldEntry(key = fe.key, value = fe.value, type = if (fe.secret) 1 else 0)
                     },
+                    creationDate = creation, revisionDate = revision,
                 )
             }
         }
@@ -143,8 +151,10 @@ object Interop {
                     )
                 }
             }
-            item.createdAt = System.currentTimeMillis()
-            item.touch()
+            // 时间戳沿用文件里的（官方导出带 creationDate/revisionDate）；没有就置 0，
+            // 让合并按「只补回本地缺少的条目」处理——绝不把导入时刻当成最新修改覆盖本地。
+            item.createdAt = parseIsoMillis(obj["creationDate"]?.jsonPrimitive?.content) ?: 0L
+            item.updatedAt = parseIsoMillis(obj["revisionDate"]?.jsonPrimitive?.content) ?: 0L
             out += item
         }
         return out
@@ -213,8 +223,9 @@ object Interop {
                 val notes = col(row, "notes", "note")
                 if (notes.isNotBlank()) item.fields["notes"] = notes
             }
-            item.createdAt = System.currentTimeMillis()
-            item.touch()
+            // CSV 没有时间来源：置 0，重复导入只补缺不覆盖本地较新的内容
+            item.createdAt = 0L
+            item.updatedAt = 0L
             out += item
         }
         return out

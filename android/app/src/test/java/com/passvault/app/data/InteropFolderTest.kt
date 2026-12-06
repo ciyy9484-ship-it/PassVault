@@ -43,4 +43,54 @@ class InteropFolderTest {
         val back = Interop.importCsv(csv)
         assertEquals(listOf("工作"), back.first().tags)
     }
+
+    @Test
+    fun `imported timestamps come from the file, so an old backup cannot overwrite newer local data`() {
+        // 官方 Bitwarden JSON 带 creationDate/revisionDate。导入必须沿用它；
+        // 若像以前那样刷成「现在」，再导入旧备份会把较新的本地修改静默盖掉。
+        val json = """
+            {"encrypted":false,"folders":[],"items":[
+              {"id":"x","type":1,"name":"站点","favorite":false,
+               "login":{"username":"u","password":"old-pw"},
+               "creationDate":"2024-01-01T00:00:00Z",
+               "revisionDate":"2024-01-02T00:00:00Z"}
+            ]}
+        """.trimIndent()
+        val imported = Interop.importBitwardenJson(json).single()
+        assertEquals(1704153600000L, imported.updatedAt) // 2024-01-02T00:00:00Z
+        assertEquals(1704067200000L, imported.createdAt) // 2024-01-01T00:00:00Z
+
+        // 本地同 id 且更新（2024-01-11）→ 导入旧文件不能覆盖
+        val localItem = VaultItem(
+            id = "x", title = "站点", updatedAt = 1704931200000,
+            fields = mutableMapOf("username" to "u", "password" to "new-pw"),
+        )
+        val merged = com.passvault.app.App.mergeVaults(
+            Vault(items = mutableListOf(localItem)),
+            Vault(items = mutableListOf(imported)),
+        ).first
+        assertEquals("new-pw", merged.items.single().fields["password"])
+    }
+
+    @Test
+    fun `bitwarden export carries timestamps for round trip`() {
+        val item = VaultItem(
+            id = "x", title = "站点", createdAt = 1704067200000, updatedAt = 1704153600000,
+            fields = mutableMapOf("username" to "u", "password" to "p"),
+        )
+        val json = Interop.exportBitwardenJson(Vault(items = mutableListOf(item)))
+        assertTrue(json.contains("2024-01-01T00:00:00Z"))
+        assertTrue(json.contains("2024-01-02T00:00:00Z"))
+        val back = Interop.importBitwardenJson(json).single()
+        assertEquals(1704153600000L, back.updatedAt)
+    }
+
+    @Test
+    fun `csv import has no timestamps and only fills missing entries`() {
+        // CSV 没有时间来源：置 0，重复导入不会把导入时刻当成最新修改
+        val csv = Interop.exportCsv(vault())
+        val back = Interop.importCsv(csv)
+        assertTrue(back.isNotEmpty())
+        assertTrue(back.all { it.updatedAt == 0L && it.createdAt == 0L })
+    }
 }
