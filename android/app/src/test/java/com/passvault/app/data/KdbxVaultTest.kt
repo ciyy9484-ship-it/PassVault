@@ -334,6 +334,19 @@ class KdbxVaultTest {
     }
 
     @Test
+    fun `qr secret plausibility rejects ordinary text`() {
+        // 扫到普通二维码文本不能当 2FA 密钥：至少要 16 位合法 Base32 或 steam:// 前缀
+        assertTrue(KdbxVault.isPlausibleTotpSecret("JBSWY3DPEHPK3PXP"))
+        assertTrue(KdbxVault.isPlausibleTotpSecret("jbsw y3dp ehpk 3pxp"))
+        assertTrue(KdbxVault.isPlausibleTotpSecret("steam://mfrggzdf"))
+        assertFalse(KdbxVault.isPlausibleTotpSecret("https://example.com"))
+        assertFalse(KdbxVault.isPlausibleTotpSecret("订单号 12345"))
+        assertFalse(KdbxVault.isPlausibleTotpSecret(""))
+        assertFalse(KdbxVault.isPlausibleTotpSecret("JBSWY3DP")) // 8 位太短
+        assertFalse(KdbxVault.isPlausibleTotpSecret("JBSWY3DPEHPK3PX@")) // 非法字符
+    }
+
+    @Test
     fun `totp conversion round trip`() {
         val uri = KdbxVault.totpToOtpauth("jbswy3dpehpk3pxp", "Example")
         assertTrue(uri.startsWith("otpauth://totp/"))

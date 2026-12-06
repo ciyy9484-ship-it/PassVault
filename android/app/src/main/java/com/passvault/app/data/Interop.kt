@@ -105,7 +105,7 @@ object Interop {
     fun importBitwardenJson(text: String): List<VaultItem> = importBitwardenJsonExt(text).items
 
     fun importBitwardenJsonExt(text: String): BwJsonImport {
-        val root = json.parseToJsonElement(text).jsonObject
+        val root = json.parseToJsonElement(text.removePrefix("﻿")).jsonObject
         // 密码保护的官方导出结构是 {"encrypted":true,"data":...}：当成明文解析会产出整批乱码条目
         if (root["encrypted"]?.jsonPrimitive?.content == "true") {
             throw IllegalArgumentException("这是 Bitwarden 加密导出（encrypted=true），请改为导出明文 JSON 再导入")
@@ -248,7 +248,7 @@ object Interop {
 
     /** 导入 Bitwarden CSV → VaultItem 列表 */
     fun importCsv(text: String): List<VaultItem> {
-        val rows = parseCsv(text)
+        val rows = parseCsv(text.removePrefix("﻿"))
         if (rows.isEmpty()) return emptyList()
         val header = rows.first().map { it.trim().lowercase() }
         fun col(row: List<String>, vararg names: String): String {
@@ -293,7 +293,7 @@ object Interop {
 
     /** Bitwarden JSON 探测（无需密码即可导入） */
     fun looksLikeJson(bytes: ByteArray): Boolean = try {
-        val s = String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8).trimStart()
+        val s = String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8).removePrefix("﻿").trimStart()
         s.startsWith("{") && s.contains("\"items\"") && s.contains("\"name\"")
     } catch (_: Exception) {
         false
@@ -301,7 +301,7 @@ object Interop {
 
     /** Bitwarden/Chrome CSV 探测（无需密码即可导入） */
     fun looksLikeCsv(bytes: ByteArray): Boolean = try {
-        val s = String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8).trimStart()
+        val s = String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8).removePrefix("﻿").trimStart()
         val head = s.lineSequence().firstOrNull()?.lowercase().orEmpty()
         head.startsWith("folder,favorite") ||
             head.contains("login_username") ||

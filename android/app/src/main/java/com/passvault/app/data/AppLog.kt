@@ -74,6 +74,8 @@ object AppLog {
         synchronized(lock) {
             val file = dir?.let { File(it, "app.log") } ?: return
             try {
+                // 清空本机数据会删掉 logs 目录：重新创建，日志功能不能因此静默失效
+                file.parentFile?.mkdirs()
                 file.appendText(line + "\n", Charsets.UTF_8)
                 if (file.length() > MAX_FILE_BYTES) {
                     val keep = file.readLines().takeLast(MAX_ENTRIES / 2)

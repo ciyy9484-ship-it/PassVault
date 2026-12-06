@@ -104,7 +104,8 @@ fun QrScanScreen() {
         // 结果回到主线程时页面可能已经切走，或同一个码连着解出好几帧：只处理第一次
         if (App.screen != Screen.QR_SCAN) return
         val secret = KdbxVault.otpauthToSecret(raw.trim())
-        if (secret.isNotBlank() && secret.length >= 8) {
+        // 任意二维码文本不能当密钥：必须是 otpauth/steam 或合法 Base32，否则扫错码会得到错误验证码
+        if (KdbxVault.isPlausibleTotpSecret(secret)) {
             // 只交给编辑页草稿，未点保存前不写真实条目
             App.pendingTotpSecret = secret.replace(" ", "")
             App.toast("已获取 2FA 密钥")

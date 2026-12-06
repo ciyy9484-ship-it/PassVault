@@ -440,6 +440,8 @@ object App {
         clearMasterPassword()
         // Bitwarden 两步验证的暂存里有主密钥和登录哈希，不能跨锁定留在内存里
         BwLogin.pendingTwoFactor = null
+        // 笔记图片的解密位图缓存也在内存里，锁定时一并清掉
+        com.passvault.app.data.NoteImages.clearMemory()
         vault = null
         detailId = null
         editingItem = null
@@ -1477,6 +1479,7 @@ object App {
         Prefs.wipe(appContext)
         KeystoreBox.wipe()
         // 笔记图片/附件、运行日志、图标缓存也属于本机数据，一并清理
+        AppLog.clear()
         runCatching { File(appContext.filesDir, "notes").deleteRecursively() }
         runCatching { File(appContext.filesDir, "logs").deleteRecursively() }
         runCatching { File(appContext.cacheDir, "favicons").deleteRecursively() }

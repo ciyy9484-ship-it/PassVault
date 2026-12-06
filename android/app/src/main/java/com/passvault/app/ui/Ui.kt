@@ -71,13 +71,15 @@ fun previewLines(it: VaultItem): List<String> {
     return when (it.type) {
         "password" -> listOfNotNull(
             line("用户名", f["username"]),
-            line("密码", f["password"]),
+            // 列表卡片不展示密码明文：面板/密码卡片会出现在笔记页/列表中，明文等于把密码摊在屏幕上
+            f["password"]?.takeIf { it.isNotBlank() }?.let { "密码: ••••••" },
             line("网址", f["url"]),
         )
         "panel" -> listOfNotNull(
             line("网址", f["url"]),
             line("用户名", f["username"]),
-            line("密码", f["password"]),
+            // 面板卡片在笔记页直接可见：密码只显示掩码，防止明文摊在列表上
+            f["password"]?.takeIf { it.isNotBlank() }?.let { "密码: ••••••" },
         )
         "vps" -> listOfNotNull(
             line("主机", f["host"]),

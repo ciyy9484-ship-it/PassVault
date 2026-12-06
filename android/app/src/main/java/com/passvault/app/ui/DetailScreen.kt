@@ -272,7 +272,11 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                 row = r,
                 onCopy = { copy(r.value, sensitive = r.kind == RowKind.SECRET) },
                 onOpenUrl = {
-                    val u = if (!r.value.startsWith("http")) "https://${r.value}" else r.value
+                    // 只允许 http/https：startsWith("http") 会把 httpevil:// 这类自定义 scheme
+                    // 也放过去，命中已安装应用的 scheme 过滤器
+                    val raw = r.value
+                    val isWeb = raw.startsWith("http://", true) || raw.startsWith("https://", true)
+                    val u = if (isWeb) raw else "https://$raw"
                     runCatching {
                         android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))
                             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)

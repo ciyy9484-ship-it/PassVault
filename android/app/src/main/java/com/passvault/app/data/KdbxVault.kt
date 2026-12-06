@@ -416,6 +416,16 @@ object KdbxVault {
         return t.replace(" ", "")
     }
 
+    /** 扫码/粘贴的 2FA 密钥是否像 TOTP 密钥：Steam 令牌或纯 Base32（至少 8 位）。
+     *  任意二维码文本不能直接当密钥——不然扫错码会得到一个「看起来正常」的错误验证码。 */
+    fun isPlausibleTotpSecret(secret: String): Boolean {
+        val s = secret.trim()
+        if (s.startsWith("steam://", true)) return s.length > "steam://".length + 6
+        val clean = s.uppercase().replace(" ", "").replace("=", "")
+        // 16 位 Base32 是常见 TOTP 密钥的最小长度（80bit）；太短的多半是扫到了普通文本
+        return clean.length >= 16 && clean.all { it in "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567" }
+    }
+
     /** 笔记正文里的图片引用 id */
     fun extractImageIds(content: String): List<String> =
         Regex("!\\[[^\\]]*\\]\\($IMAGE_REF_PREFIX([^\\)\\s]+)\\)").findAll(content)
