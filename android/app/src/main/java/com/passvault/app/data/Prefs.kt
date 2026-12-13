@@ -12,6 +12,7 @@ object Prefs {
     private const val K_DAV_PASS = "dav_pass" // Keystore wrap 后的 Base64
     private const val K_DAV_DIR = "dav_dir"
     private const val K_AUTOSYNC = "autosync"
+    private const val K_BLOCK_CAPTURE = "blockCapture"
     private const val K_BIOMETRIC = "biometric"
     private const val K_BIO_BLOB = "bio_blob" // 主密码 Keystore wrap 后的 Base64
     private const val K_LOCK_MIN = "lock_min"
@@ -31,6 +32,7 @@ object Prefs {
     fun davUser(ctx: Context) = sp(ctx).getString(K_DAV_USER, "") ?: ""
     fun davDir(ctx: Context) = sp(ctx).getString(K_DAV_DIR, "passvault") ?: "passvault"
     fun autosync(ctx: Context) = sp(ctx).getBoolean(K_AUTOSYNC, true)
+    fun blockCapture(ctx: Context) = sp(ctx).getBoolean(K_BLOCK_CAPTURE, true)
     fun biometric(ctx: Context) = sp(ctx).getBoolean(K_BIOMETRIC, false)
     fun bioBlob(ctx: Context): String? = sp(ctx).getString(K_BIO_BLOB, null)
     fun lockMin(ctx: Context) = sp(ctx).getInt(K_LOCK_MIN, 5)
@@ -94,6 +96,7 @@ object Prefs {
     }
 
     fun setAutosync(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_AUTOSYNC, v).apply()
+    fun setBlockCapture(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_BLOCK_CAPTURE, v).apply()
     fun setBiometric(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_BIOMETRIC, v).apply()
     fun setBioBlob(ctx: Context, v: String?) {
         val edit = sp(ctx).edit()

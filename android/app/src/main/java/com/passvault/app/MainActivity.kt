@@ -21,13 +21,17 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 
+internal fun FragmentActivity.applyCaptureProtection(enabled: Boolean) {
+    val flag = WindowManager.LayoutParams.FLAG_SECURE
+    if (enabled) window.addFlags(flag) else window.clearFlags(flag)
+}
+
 class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // 禁止截图 / 录屏 / 最近任务缩略图出现保险库内容
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        applyCaptureProtection(com.passvault.app.data.Prefs.blockCapture(this))
         App.init(this)
         setContent { PassVaultApp() }
     }

@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
+import com.passvault.app.applyCaptureProtection
 import com.passvault.app.rememberActivity
 import com.passvault.app.data.Prefs
 import com.passvault.app.data.AppLog
@@ -73,6 +74,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     var davSyncPw by remember { mutableStateOf("") }
     var davDir by remember { mutableStateOf(Prefs.davDir(ctx)) }
     var autosync by remember { mutableStateOf(Prefs.autosync(ctx)) }
+    var blockCapture by remember { mutableStateOf(Prefs.blockCapture(ctx)) }
     var biometric by remember { mutableStateOf(Prefs.biometric(ctx)) }
     var onlineIcons by remember { mutableStateOf(Prefs.onlineIcons(ctx)) }
     val lockOptions = listOf("不自动锁定", "1 分钟", "5 分钟", "10 分钟", "30 分钟")
@@ -236,7 +238,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                 )
                 SuperArrow(
                     title = "🔒 安全",
-                    summary = "生物识别解锁、修改主密码、清空数据",
+                    summary = "截图与录屏、生物识别解锁、修改主密码、清空数据",
                     onClick = { settingsSub = "security" }
                 )
             }
@@ -449,6 +451,19 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     }
 
                     "security" -> {
+                        SmallTitle(text = "屏幕保护")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SuperSwitch(
+                                title = "禁止截图和录屏",
+                                summary = "关闭后，截图、录屏和最近任务预览可能显示密码",
+                                checked = blockCapture,
+                                onCheckedChange = {
+                                    activity.applyCaptureProtection(it)
+                                    Prefs.setBlockCapture(ctx, it)
+                                    blockCapture = it
+                                }
+                            )
+                        }
                         SmallTitle(text = "解锁")
                         Card(modifier = Modifier.fillMaxWidth()) {
                             SuperSwitch(

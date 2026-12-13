@@ -453,8 +453,12 @@ fun EditScreen() {
                             .fillMaxWidth()
                             .padding(top = 4.dp),
                         singleLine = def.kind != Kind.MULTILINE,
-                        visualTransformation = if (isPw) PasswordVisualTransformation() else VisualTransformation.None,
-                        keyboardOptions = if (def.kind == Kind.DATE) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+                        visualTransformation = if (isPw && isNew) PasswordVisualTransformation() else VisualTransformation.None,
+                        keyboardOptions = when {
+                            isPw -> KeyboardOptions(keyboardType = KeyboardType.Password)
+                            def.kind == Kind.DATE -> KeyboardOptions(keyboardType = KeyboardType.Number)
+                            else -> KeyboardOptions.Default
+                        },
                         trailingIcon = when {
                             isPw -> {
                                 {
