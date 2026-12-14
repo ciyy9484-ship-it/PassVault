@@ -186,11 +186,7 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
             if (v.isBlank()) return
             add(DetailRow(label, v, kind))
         }
-        if (item.type == "custom") {
-            item.entries.filter { it.key.isNotBlank() }.forEach {
-                add(DetailRow(it.key, it.value, if (it.secret) RowKind.SECRET else RowKind.TEXT))
-            }
-        } else {
+        if (item.type != "custom") {
             add("账号", "username")
             add("密码", "password", RowKind.SECRET)
             add("网址", "url", RowKind.URL)
@@ -204,6 +200,9 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
             add("SSH 私钥", "key", RowKind.SECRET)
             add("到期", "expiresAt", RowKind.DATE)
             if (item.type != "note") add("备注", "notes")
+        }
+        item.entries.filter { it.key.isNotBlank() }.forEach {
+            add(DetailRow(it.key, it.value, if (it.secret) RowKind.SECRET else RowKind.TEXT))
         }
     }
     val hasTotp = !item.fields["totpSecret"].isNullOrBlank()

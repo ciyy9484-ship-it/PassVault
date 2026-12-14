@@ -61,6 +61,15 @@ object KdbxVault {
     const val IMAGE_BINARY_PREFIX = "img-"
     const val ATT_BINARY_PREFIX = "att-"
 
+    private val reservedKeys = setOf(
+        basicKey(BasicField.Title), basicKey(BasicField.UserName), basicKey(BasicField.Password),
+        basicKey(BasicField.Url), basicKey(BasicField.Notes), FIELD_OTP, FIELD_TOTP,
+        FIELD_ID, FIELD_TYPE, FIELD_FAVORITE, FIELD_CREATED_AT, FIELD_UPDATED_AT, FIELD_DATA,
+        FIELD_DELETED, FIELD_PV_OTP_SOURCE,
+    )
+
+    fun isReservedField(key: String) = key in reservedKeys
+
     /** KDBX 文件头：03 D9 A2 9A + 版本号 */
     fun isKdbx(bytes: ByteArray): Boolean =
         bytes.size > 8 && bytes[0] == 0x03.toByte() && bytes[1] == 0xD9.toByte() &&
@@ -104,8 +113,6 @@ object KdbxVault {
             val extra = f.filterKeys { it !in standard && it != DATA_NOTE_ORDER && it != DATA_ENTRIES }
                 .filterValues { it.isNotBlank() }.toMutableMap()
             item.noteOrder?.let { extra[DATA_NOTE_ORDER] = it.toString() }
-            // 自定义字段（Card/Identity/手加键值对）必须随 KDBX 走，否则跨设备会丢
-            if (item.entries.isNotEmpty()) extra[DATA_ENTRIES] = json.encodeToString(item.entries)
             val totpSecret = f["totpSecret"].orEmpty()
 
             val imageRefs = mutableListOf<BinaryReference>()
@@ -140,6 +147,15 @@ object KdbxVault {
                     fields[FIELD_OTP] = protectedOtp
                     putMeta(FIELD_PV_OTP_SOURCE, FIELD_OTP)
                 }
+            }
+            // 直接写入 KDBX String。旧库可能包含重名或保留名，分配后缀以免覆盖原值。
+            for (field in item.entries) {
+                val base = field.key.ifBlank { "自定义字段" }
+                var key = base
+                var suffix = 2
+                while (isReservedField(key) || key in fields) key = "$base (${suffix++})"
+                fields[key] = if (field.secret) EntryValue.Encrypted(EncryptedValue.fromString(field.value))
+                    else EntryValue.Plain(field.value)
             }
             // PassVault 元数据全部放 entry customData（KDBX 4.1），不占自定义字段——
             // 其他 KeePass 客户端的「自定义字段」界面不会出现这些 PV_* 键。
@@ -310,7 +326,7 @@ object KdbxVault {
         // 对于本应用写出两份字段的条目，外部删除 otp 应同时忽略旧版兼容值。
         val totpField = if (hasPairedOtp) otp else otp.ifBlank { legacyOtp }
         if (totpField.isNotBlank()) fields["totpSecret"] = otpauthToSecret(totpField)
-        val entries: List<FieldEntry> = try {
+        val legacyEntries: List<FieldEntry> = try {
             val raw = dataExtra[DATA_ENTRIES]
             if (!raw.isNullOrBlank()) json.decodeFromString<List<FieldEntry>>(raw) else emptyList()
         } catch (_: Exception) {
@@ -379,7 +395,13 @@ object KdbxVault {
             else -> passVaultUpdatedAt
         }
         item.noteOrder = dataExtra[DATA_NOTE_ORDER]?.toLongOrNull()
-        item.entries.addAll(entries.filter { it.key.isNotBlank() })
+        // 外部客户端的字段和保护状态优先。旧版只在 PV_Data 内存放 _pvEntries。
+        val customKeys = entry.fields.keys.filterNot(::isReservedField)
+        for (key in customKeys) {
+            val value = entry.fields[key] ?: continue
+            item.entries.add(FieldEntry(key, value.content, value is EntryValue.Encrypted))
+        }
+        item.entries.addAll(legacyEntries.filter { it.key.isNotBlank() && it.key !in customKeys })
         item.fields.putAll(fields)
         return item
     }

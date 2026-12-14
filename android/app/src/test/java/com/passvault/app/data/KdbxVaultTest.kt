@@ -129,9 +129,11 @@ class KdbxVaultTest {
         assertTrue(login.fields.keys.none { it.startsWith("PV_") })
         assertEquals("password", login.customData.getValue("PV_Type").value)
         assertEquals("1", login.customData.getValue("PV_Favorite").value)
-        // 无自定义内容的密码条目不写 PV_Data；带自定义键值对的笔记条目必须有
+        // 自定义字段必须可供标准 KDBX 客户端直接读取。
         val note = entries.single { it.uuid.toString() == "22222222-2222-2222-2222-222222222222" }
-        assertTrue(note.customData.getValue("PV_Data").value.contains("参考链接"))
+        assertEquals("https://example.com", note.fields["参考链接"]?.content)
+        assertTrue(note.fields["恢复码"] is EntryValue.Encrypted)
+        assertTrue(note.customData["PV_Data"]?.value?.contains("_pvEntries") != true)
 
         val back = KdbxVault.decode(bytes, fixturePassword)
         val backLogin = back.items.single { it.id == "11111111-1111-1111-1111-111111111111" }
@@ -390,6 +392,38 @@ class KdbxVaultTest {
         assertTrue(login.fields["totpSecret"].orEmpty().isNotBlank())
         val note = items.first { it.title == "服务器笔记" }
         assertEquals("note", note.type)
+    }
+
+    @Test
+    fun `foreign custom strings remain editable and retain protection`() {
+        val root = Group(uuid = UUID.randomUUID(), name = "External", entries = listOf(
+            fixtureEntry("Demo", "Department" to EntryValue.Plain("Sales"),
+                "恢复码" to EntryValue.Encrypted(EncryptedValue.fromString("sample")),
+                "Empty" to EntryValue.Plain("")),
+        ))
+        val vault = KdbxVault.decode(fixtureBytes(root = root), fixturePassword)
+        val item = vault.items.single()
+        assertEquals(3, item.entries.size)
+        assertTrue(FieldEntry("恢复码", "sample", true) in item.entries)
+        item.entries.removeAll { it.key == "Department" }
+        val db = KeePassDatabase.decode(ByteArrayInputStream(KdbxVault.encode(vault, fixturePassword)), fixtureCredentials)
+        val fields = db.content.group.groups.flatMap { it.entries }.single().fields
+        assertTrue(fields["Department"] == null)
+        assertEquals("", fields["Empty"]?.content)
+        assertTrue(fields["恢复码"] is EntryValue.Encrypted)
+    }
+
+    @Test
+    fun `legacy fields migrate without overwriting built in or duplicate keys`() {
+        val raw = """{"_pvEntries":"[{\"key\":\"Password\",\"value\":\"old\",\"secret\":true},{\"key\":\"X\",\"value\":\"a\"},{\"key\":\"X\",\"value\":\"b\"}]"}"""
+        val root = Group(uuid = UUID.randomUUID(), name = "Legacy", entries = listOf(
+            fixtureEntry("Demo", "Password" to EntryValue.Plain("actual"), "PV_Data" to EntryValue.Plain(raw)),
+        ))
+        val old = KdbxVault.decode(fixtureBytes(root = root), fixturePassword)
+        val item = KdbxVault.decode(KdbxVault.encode(old, fixturePassword), fixturePassword).items.single()
+        assertEquals("actual", item.fields["password"])
+        assertTrue(FieldEntry("Password (2)", "old", true) in item.entries)
+        assertEquals(setOf("old", "a", "b"), item.entries.map { it.value }.toSet())
     }
 
     @Test

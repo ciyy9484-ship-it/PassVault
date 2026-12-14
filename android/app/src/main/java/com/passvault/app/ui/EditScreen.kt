@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.passvault.app.App
 import com.passvault.app.Screen
 import com.passvault.app.data.FieldEntry
+import com.passvault.app.data.KdbxVault
 import com.passvault.app.data.VaultItem
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Button
@@ -163,6 +164,21 @@ fun EditScreen() {
             App.toast("请填写名称")
             return
         }
+                // 完全空白的字段行直接丢弃（和旧版一致），只填了一半的报错，避免悄悄丢数据
+        val filledEntries = entries.filterNot { it.key.isBlank() && it.value.isBlank() }
+        val keys = mutableSetOf<String>()
+        for (entry in filledEntries) {
+            val error = when {
+                entry.key.isBlank() -> "请填写自定义字段名称"
+                KdbxVault.isReservedField(entry.key) -> "「${entry.key}」是保留字段，请换个名称"
+                !keys.add(entry.key) -> "自定义字段「${entry.key}」重名，请修改"
+                else -> null
+            }
+            if (error != null) {
+                App.toast(error)
+                return
+            }
+        }
         // 改动历史只记录密码修改（附旧值）
         val pwChanged = fields["password"] != item.fields["password"]
         val oldPassword = item.fields["password"]
@@ -174,10 +190,8 @@ fun EditScreen() {
             fields["content"] = content.text
         }
         item.fields.putAll(fields)
-        if (type == "custom") {
-            item.entries.clear()
-            item.entries.addAll(entries.filter { it.key.isNotBlank() })
-        }
+        item.entries.clear()
+        item.entries.addAll(filledEntries)
         item.tags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
         item.favorite = fav
         if (!isNew && pwChanged) {
@@ -489,50 +503,49 @@ fun EditScreen() {
                 }
             }
 
-            if (type == "custom") {
-                Text(
-                    "自定义字段（勾选「密」的值在详情页默认隐藏）",
-                    fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
-                    modifier = Modifier.padding(top = 14.dp),
-                )
-                entries.forEachIndexed { i, _ ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            TextField(
-                                value = entries[i].key,
-                                onValueChange = { App.markActivity(); entries[i] = entries[i].copy(key = it) },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = "键",
-                                useLabelAsPlaceholder = true,
-                                singleLine = true,
-                            )
-                            TextField(
-                                value = entries[i].value,
-                                onValueChange = { App.markActivity(); entries[i] = entries[i].copy(value = it) },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = "值",
-                                useLabelAsPlaceholder = true,
-                                singleLine = true,
-                                visualTransformation = if (entries[i].secret) PasswordVisualTransformation() else VisualTransformation.None,
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(start = 6.dp)) {
-                            Text("密", fontSize = 11.sp, color = MiuixTheme.colorScheme.onBackgroundVariant)
-                            Checkbox(
-                                state = ToggleableState(entries[i].secret),
-                                onClick = { entries[i] = entries[i].copy(secret = !entries[i].secret) },
-                            )
-                        }
-                        IconButton(onClick = { entries.removeAt(i) }) { Text("✕", fontSize = 15.sp) }
+            Text(
+                "自定义字段（勾选「密」后在详情页隐藏，导出为 KDBX 受保护字段）",
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                modifier = Modifier.padding(top = 14.dp),
+            )
+            entries.forEachIndexed { i, _ ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        TextField(
+                            value = entries[i].key,
+                            onValueChange = { App.markActivity(); entries[i] = entries[i].copy(key = it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = "字段名称",
+                            useLabelAsPlaceholder = true,
+                            singleLine = true,
+                        )
+                        TextField(
+                            value = entries[i].value,
+                            onValueChange = { App.markActivity(); entries[i] = entries[i].copy(value = it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = "字段值",
+                            useLabelAsPlaceholder = true,
+                            singleLine = true,
+                            keyboardOptions = if (entries[i].secret) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default,
+                            visualTransformation = if (entries[i].secret) PasswordVisualTransformation() else VisualTransformation.None,
+                        )
                     }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(start = 6.dp)) {
+                        Text("密", fontSize = 11.sp, color = MiuixTheme.colorScheme.onBackgroundVariant)
+                        Checkbox(
+                            state = ToggleableState(entries[i].secret),
+                            onClick = { entries[i] = entries[i].copy(secret = !entries[i].secret) },
+                        )
+                    }
+                    IconButton(onClick = { entries.removeAt(i) }) { Text("✕", fontSize = 15.sp) }
                 }
-                TextButton(
-                    text = "＋ 添加自定义字段",
-                    onClick = { entries.add(FieldEntry()) },
-                    modifier = Modifier.padding(vertical = 4.dp),
-                )
             }
+            TextButton(
+                text = "＋ 添加自定义字段",
+                onClick = { entries.add(FieldEntry()) },
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
 
             Text("标签（逗号分隔）", fontSize = 13.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, modifier = Modifier.padding(top = 12.dp))
             TextField(
@@ -559,7 +572,6 @@ fun EditScreen() {
                             if (m.type != type) {
                                 type = m.type
                                 fields.clear()
-                                entries.clear()
                                 content = TextFieldValue("")
                                 mode = 0
                             }
