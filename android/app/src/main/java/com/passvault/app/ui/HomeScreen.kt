@@ -255,9 +255,9 @@ private fun PasswordsTab(
     LaunchedEffect(sort) { listState.scrollToItem(0) }
 
     Column(Modifier.padding(padding).fillMaxSize()) {
-        // 顶行：PassVault + 新增/刷新（账号本子样式，横贯全宽）
+        // 顶行：PassVault + 新增/刷新（账号本子样式，横贯全宽）；顶部多留一点，别贴着状态栏
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -812,7 +812,7 @@ private fun NotesTab(padding: androidx.compose.foundation.layout.PaddingValues) 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
