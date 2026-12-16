@@ -316,7 +316,8 @@ object App {
                     val v = withContext(Dispatchers.IO) {
                         vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt(pw, cache))
                     }
-                    if (session != authGeneration) throw CancellationException("解锁会话已取消")
+                    // 会话已变更（如并发恢复了远端库）：必须回调，否则解锁按钮会一直卡在「解锁中…」
+                    if (session != authGeneration) { onDone("解锁会话已变更，请重试"); return@launch }
                     Prefs.setUnlockFails(appContext, 0)
                     Prefs.setUnlockUntil(appContext, 0L)
                     enter(pw, v)
@@ -332,7 +333,7 @@ object App {
                             if (msg.startsWith("密码错误次数过多")) throw Exception(msg)
                             throw Exception("远端保险库由「同步库密码」加密，请用「从 WebDAV 恢复」")
                         }
-                        if (session != authGeneration) throw CancellationException("解锁会话已取消")
+                        if (session != authGeneration) { onDone("解锁会话已变更，请重试"); return@launch }
                         if (Prefs.syncPass(appContext).isNullOrBlank()) Prefs.setSyncPass(appContext, pw)
                         writeUnlockCache(pw, v)
                         // 本机内容就是远端内容：以它为合并基线，之后本地改动才算本地修改
@@ -346,7 +347,7 @@ object App {
                         val v = withContext(Dispatchers.IO) {
                             vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt(pw, bytes))
                         }
-                        if (session != authGeneration) throw CancellationException("解锁会话已取消")
+                        if (session != authGeneration) { onDone("解锁会话已变更，请重试"); return@launch }
                         writeUnlockCache(pw, v)
                         VaultStore.writeBaseHashes(appContext, baseHashes(v))
                         enter(pw, v)
@@ -425,11 +426,22 @@ object App {
         scope.launch {
             try {
                 val v = Vault()
-                enter(pw, v)
-                withContext(Dispatchers.IO) {
-                    VaultStore.writeCache(appContext, VaultCrypto.encrypt(pw, vaultJson.encodeToString(Vault.serializer(), v)))
+                // 先把空库缓存落盘（带代次保护），再 enter：
+                // enter() 会立刻触发同步，若缓存晚一步才写，可能把同步合并回来的数据盖回空库；
+                // 写盘失败时也还没进入主页，不会出现「已解锁但没缓存」的半截状态。
+                val session = authGeneration
+                val generation = ++stateGeneration
+                val committed = withContext(Dispatchers.IO) {
+                    VaultStore.writeCacheIf(
+                        appContext,
+                        VaultCrypto.encrypt(pw, vaultJson.encodeToString(Vault.serializer(), v)),
+                    ) { generation == stateGeneration && session == authGeneration }
                 }
-                if (davConfigured() && Prefs.autosync(appContext)) syncNow(true)
+                if (!committed) {
+                    onDone("创建已取消，请重试")
+                    return@launch
+                }
+                enter(pw, v) // 已配置 WebDAV 时内部会触发一次同步
                 onDone(null)
             } catch (e: Exception) {
                 onDone(e.message ?: "创建失败")

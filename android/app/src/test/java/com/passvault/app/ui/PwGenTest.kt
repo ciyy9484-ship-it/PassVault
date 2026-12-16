@@ -38,4 +38,24 @@ class PwGenTest {
     fun `length is honoured`() {
         assertEquals(10, PwGen.gen(10, PwGen.Opt()).length)
     }
+
+    @Test
+    fun `each enabled class appears at least once`() {
+        val all = PwGen.Opt(upper = true, lower = true, digits = true, symbols = true)
+        repeat(200) {
+            val pw = PwGen.gen(8, all)
+            assertEquals(8, pw.length)
+            assertTrue("缺少大写：" + pw, pw.any { it.isUpperCase() })
+            assertTrue("缺少小写：" + pw, pw.any { it.isLowerCase() })
+            assertTrue("缺少数字：" + pw, pw.any { it.isDigit() })
+            assertTrue("缺少符号：" + pw, pw.any { it in PwGen.SYMBOLS })
+        }
+    }
+
+    @Test
+    fun `length shorter than class count still works`() {
+        // 长度 1 时只能保证取到一个类别，但不能越界/报错
+        val pw = PwGen.gen(1, PwGen.Opt(upper = true, lower = true, digits = true, symbols = true))
+        assertEquals(1, pw.length)
+    }
 }

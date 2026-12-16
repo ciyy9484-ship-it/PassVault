@@ -26,12 +26,26 @@ object PwGen {
             lower += "lo"
             digits += "01"
         }
-        var pool = ""
-        if (opt.upper) pool += upper
-        if (opt.lower) pool += lower
-        if (opt.digits) pool += digits
-        if (opt.symbols) pool += SYMBOLS
-        if (pool.isEmpty()) pool = lower + digits
-        return buildString { repeat(len.coerceIn(1, 256)) { append(pool[rnd.nextInt(pool.length)]) } }
+        // 勾选的字符集各算一份：先保证每个勾选的类别至少出现一个字符，再随机补满
+        val classes = buildList {
+            if (opt.upper) add(upper)
+            if (opt.lower) add(lower)
+            if (opt.digits) add(digits)
+            if (opt.symbols) add(SYMBOLS)
+        }.ifEmpty { listOf(lower + digits) }
+        val pool = classes.joinToString("")
+        val n = len.coerceIn(1, 256)
+        val chars = CharArray(n)
+        var pos = 0
+        classes.take(n).forEach { cls -> chars[pos++] = cls[rnd.nextInt(cls.length)] }
+        while (pos < n) chars[pos++] = pool[rnd.nextInt(pool.length)]
+        // Fisher–Yates 洗牌，用 SecureRandom 而不是默认随机源
+        for (i in n - 1 downTo 1) {
+            val j = rnd.nextInt(i + 1)
+            val t = chars[i]
+            chars[i] = chars[j]
+            chars[j] = t
+        }
+        return String(chars)
     }
 }

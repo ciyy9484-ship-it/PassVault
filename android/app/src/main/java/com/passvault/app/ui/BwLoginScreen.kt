@@ -72,12 +72,16 @@ fun BwLoginScreen() {
 
     fun submitPrimary() {
         if (masterPassword.isBlank() || email.isBlank() || server.isBlank()) return
-        App.bwLogin(server, email, masterPassword) { _ ->
-            // 无论成功还是 TwoFactor，以 App.BwLogin.pendingTwoFactor 为准弹验证码对话框
+        App.bwLogin(server, email, masterPassword) { err ->
+            // 以 App.BwLogin.pendingTwoFactor 为准弹验证码对话框；不需要两步验证则和验证码成功路径一样回到主页
             if (App.BwLogin.pendingTwoFactor != null) {
                 showTwoFactor = true
                 twoFactorCode = ""
                 twoFactorStatus = null
+            } else if (err == null) {
+                masterPassword = ""
+                App.screen = Screen.HOME
+                App.toast("拉取完成")
             }
         }
     }

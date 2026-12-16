@@ -1020,6 +1020,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     onClick = {
                         showWipe = false
                         App.wipeLocal()
+                        // 设置已清空，禁止截图回到默认开启；窗口标志也要同步加回去（不用等下次启动）
+                        activity.applyCaptureProtection(Prefs.blockCapture(ctx))
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(color = Color(0xFFFA5151), contentColor = Color.White),
