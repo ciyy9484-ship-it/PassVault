@@ -3,7 +3,9 @@ package com.passvault.app.data
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -20,7 +22,10 @@ import java.util.UUID
  */
 object Interop {
 
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+    // encodeDefaults=true：导出时把 type / favorite / encrypted / folders 等默认值也写出来。
+    // Bitwarden 官方导入器（CipherExport.toView）直接读 JSON 的 type 再 switch，
+    // 缺了 type 会得到 undefined、login 字段不会映射（所以登录条目的 "type":1 必须在）。
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     // ================= Bitwarden JSON =================
 
@@ -74,7 +79,9 @@ object Interop {
             when (item.type) {
                 "note" -> BwItem(
                     id = item.id, type = 2, name = item.title, notes = f["content"],
-                    favorite = item.favorite, folderId = folderId, secureNote = JsonObject(emptyMap()),
+                    favorite = item.favorite, folderId = folderId,
+                    // Bitwarden 的 SecureNoteExport 需要 type（Generic = 0）
+                    secureNote = JsonObject(mapOf("type" to JsonPrimitive(0))),
                     fields = item.entries.takeIf { it.isNotEmpty() }?.map { entry ->
                         BwFieldEntry(key = entry.key, value = entry.value, type = if (entry.secret) 1 else 0)
                     },
@@ -110,9 +117,9 @@ object Interop {
         if (root["encrypted"]?.jsonPrimitive?.content == "true") {
             throw IllegalArgumentException("这是 Bitwarden 加密导出（encrypted=true），请改为导出明文 JSON 再导入")
         }
-        val itemsEl = root["items"]?.jsonArray ?: return BwJsonImport(emptyList())
-        val folderNames = root["folders"]?.jsonArray?.mapNotNull { f ->
-            val obj = f.jsonObject
+        val itemsEl = root["items"]?.takeIf { it !is JsonNull }?.jsonArray ?: return BwJsonImport(emptyList())
+        val folderNames = root["folders"]?.takeIf { it !is JsonNull }?.jsonArray?.mapNotNull { f ->
+            val obj = f as? JsonObject ?: return@mapNotNull null
             val id = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
             val name = obj["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
             id to name
@@ -130,8 +137,11 @@ object Interop {
         return BwJsonImport(out, skipped)
     }
 
-    private fun JsonObject.opt(key: String): String =
-        get(key)?.jsonPrimitive?.content.orEmpty()
+    private fun JsonObject.opt(key: String): String {
+        val el = get(key) ?: return ""
+        if (el is JsonNull) return "" // "notes": null 这类字段：JsonNull.content 是字符串 "null"，不能当值
+        return el.jsonPrimitive.content
+    }
 
     private fun parseBwJsonItem(obj: JsonObject, folderNames: Map<String, String>): VaultItem? {
         val type = obj.opt("type").ifBlank { "1" }
@@ -154,7 +164,7 @@ object Interop {
             "3" -> {
                 // 银行卡 → 自定义条目（与 API 拉取的类型映射一致，不再静默丢数据）
                 item.type = "custom"
-                val card = obj["card"]?.jsonObject
+                val card = obj["card"]?.takeIf { it !is JsonNull }?.jsonObject
                 fun cardField(key: String) = card?.opt(key).orEmpty()
                 addImportEntry(item, "持卡人", cardField("cardholderName"), false)
                 addImportEntry(item, "卡组织", cardField("brand"), false)
@@ -167,7 +177,7 @@ object Interop {
             "4" -> {
                 // 身份信息 → 自定义条目
                 item.type = "custom"
-                val idn = obj["identity"]?.jsonObject
+                val idn = obj["identity"]?.takeIf { it !is JsonNull }?.jsonObject
                 fun idField(key: String) = idn?.opt(key).orEmpty()
                 addImportEntry(item, "姓名", (idField("firstName") + " " + idField("lastName")).trim(), false)
                 addImportEntry(item, "邮箱", idField("email"), false)
@@ -183,13 +193,13 @@ object Interop {
             }
             else -> {
                 item.type = "password"
-                val login = obj["login"]?.jsonObject
+                val login = obj["login"]?.takeIf { it !is JsonNull }?.jsonObject
                 if (login != null) {
                     item.fields["username"] = login.opt("username")
                     item.fields["password"] = login.opt("password")
                     val totp = login.opt("totp")
                     if (totp.isNotBlank()) item.fields["totpSecret"] = KdbxVault.otpauthToSecret(totp)
-                    val uris = login["uris"]?.jsonArray
+                    val uris = login["uris"]?.takeIf { it !is JsonNull }?.jsonArray
                     if (uris != null && uris.isNotEmpty()) {
                         item.fields["url"] = uris.first().jsonObject.opt("uri")
                     }
@@ -197,8 +207,8 @@ object Interop {
                 if (notes.isNotBlank()) item.fields["notes"] = notes
             }
         }
-        obj["fields"]?.jsonArray?.forEach { f ->
-            val o = f.jsonObject
+        obj["fields"]?.takeIf { it !is JsonNull }?.jsonArray?.forEach { f ->
+            val o = f as? JsonObject ?: return@forEach
             val key = o.opt("key")
             val value = o.opt("value")
             if (key.isNotBlank()) {
@@ -346,7 +356,8 @@ object Interop {
         false
     }
 
-    private fun fav(f: Boolean) = if (f) "true" else "false"
+    // Bitwarden CSV 的 favorite 列是 0/1（官方导入器按 !== "0" 判真，写 "false" 会被当成收藏）
+    private fun fav(f: Boolean) = if (f) "1" else "0"
 
     private fun csvEscape(v: String): String {
         val raw = v.replace("\r\n", "\n")

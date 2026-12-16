@@ -1,6 +1,9 @@
 package com.passvault.app.data
 
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -202,5 +205,52 @@ class InteropFolderTest {
     fun `csv field lines split on the last colon space and skip malformed lines`() {
         val parsed = Interop.parseCsvFields("A: 1\nB: x:y\n没有分隔符\n:C 3")
         assertEquals(listOf("A" to "1", "B" to "x:y"), parsed)
+    }
+
+    @Test
+    fun `bitwarden json export writes fields the official importer requires`() {
+        // Bitwarden 官方导入器按 JSON 的 type 分支映射 login / secureNote 等；缺了 type 就全丢
+        val login = VaultItem(
+            id = "1", title = "站点", favorite = true,
+            fields = mutableMapOf("username" to "u", "password" to "p"),
+        ).apply { entries += FieldEntry("k", "v", secret = true) }
+        val note = VaultItem(id = "2", type = "note", title = "记事").apply {
+            fields["content"] = "body"
+        }
+        val json = Interop.exportBitwardenJson(Vault(items = mutableListOf(login, note)))
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(json).jsonObject
+        assertEquals("false", root["encrypted"].toString())
+        assertTrue(root.containsKey("folders"))
+        val items = root["items"]!!.jsonArray
+        val l = items[0].jsonObject
+        assertEquals("1", l["type"].toString())
+        assertEquals("true", l["favorite"].toString())
+        assertEquals("1", l["fields"]!!.jsonArray[0].jsonObject["type"].toString())
+        val n = items[1].jsonObject
+        assertEquals("2", n["type"].toString())
+        assertEquals("0", n["secureNote"]!!.jsonObject["type"].toString())
+        // 导出再导回来：显式 null 的字段不能被当成字符串 "null"
+        val back = Interop.importBitwardenJson(json)
+        val loginBack = back.first { it.title == "站点" }
+        assertEquals("u", loginBack.fields["username"])
+        assertNull(loginBack.fields["totpSecret"])
+        assertNull(loginBack.fields["notes"])
+        assertEquals("body", back.first { it.title == "记事" }.fields["content"])
+    }
+
+    @Test
+    fun `csv export writes favorite as 1 or 0 like bitwarden`() {
+        // Bitwarden 的 CSV 导入器按 `favorite !== "0"` 判真：写 "false" 会被当成收藏
+        val csv = Interop.exportCsv(Vault(items = mutableListOf(
+            VaultItem(id = "1", title = "A", favorite = true, fields = mutableMapOf("username" to "u", "password" to "p")),
+            VaultItem(id = "2", title = "B", favorite = false, fields = mutableMapOf("username" to "u", "password" to "p")),
+        )))
+        val rows = Interop.parseCsv(csv)
+        assertEquals("1", rows[1][1])
+        assertEquals("0", rows[2][1])
+        // 自己导回来收藏状态不丢
+        val back = Interop.importCsv(csv).associateBy { it.title }
+        assertTrue(back["A"]!!.favorite)
+        assertTrue(!back["B"]!!.favorite)
     }
 }

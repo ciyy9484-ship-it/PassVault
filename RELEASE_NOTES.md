@@ -1,3 +1,22 @@
+# PassVault v1.9.2
+
+本版修正导出兼容性，并把应用图标里的钥匙缩小了一点。
+
+## 导出兼容性
+
+- Bitwarden JSON 导出补齐 type / favorite / folders / encrypted 等字段：之前登录条目的 type 被省略，Bitwarden 官方导入器读到 undefined 会导致 login 字段不映射；笔记条目的 secureNote 也补上 type。
+- 修复导入 Bitwarden JSON 时把显式 null（如 "notes": null）当成字符串 "null" 的问题。
+- CSV 导出的 favorite 列改为 1 / 0（Bitwarden 的 CSV 导入器按「不是 0 就算收藏」判断，原来写 "false" 会被误当成收藏）。
+
+## 图标
+
+- 钥匙图形缩小到原来的 82% 并重新居中，不再贴着圆形遮罩的边缘。
+
+## 验证
+
+- 177 项单元测试通过（新增 Bitwarden JSON 必需字段、CSV favorite 等用例）。
+- Android 17 模拟器上用 KeePassDX 4.6.2 实测：导出的 KDBX 可直接打开，30 个条目分组正确（密码 29 + 笔记 1），密码字段受保护可显示，笔记正文、自定义字段和附件（884 B）均正常；JSON / CSV 里的笔记正文与自定义字段完整。
+
 # PassVault v1.9.1
 
 - 密码页 / 笔记页的顶部标题栏往下挪了一点，和状态栏之间留出空隙，不再紧贴着屏幕顶边。

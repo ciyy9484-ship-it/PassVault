@@ -4,11 +4,16 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- 斜放的钥匙：圆环钥匙头 + 杆 + 两枚齿 -->
+    <!-- 斜放的钥匙：圆环钥匙头 + 杆 + 两枚齿。
+         缩放 0.82 再居中：原尺寸旋转后外缘半径约 35.5，几乎碰到圆形遮罩的边（36），看起来偏大 -->
     <group
         android:rotation="45"
         android:pivotX="54"
-        android:pivotY="54">
+        android:pivotY="54"
+        android:scaleX="0.82"
+        android:scaleY="0.82"
+        android:translateX="2.4"
+        android:translateY="1.8">
         <path
             android:pathData="M35,43.5 A10.5,10.5 0 1 1 35,64.5 A10.5,10.5 0 1 1 35,43.5 Z"
             android:fillColor="#00000000"
