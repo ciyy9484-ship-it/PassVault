@@ -229,7 +229,6 @@ private fun TotpCountdownText() {
 }
 
 private const val CLIP_LABEL = "PassVault"
-private const val CLIP_CLEAR_MS = 45_000L
 private val clipHandler = android.os.Handler(android.os.Looper.getMainLooper())
 private var clipClearTask: Runnable? = null
 
@@ -265,7 +264,8 @@ fun copySensitive(context: android.content.Context, text: String): Boolean = try
             runCatching { clearOwnClipboard(cm) }
         }
         clipClearTask = task
-        clipHandler.postDelayed(task, CLIP_CLEAR_MS)
+        // 清除时间可在「设置 → 安全 → 剪贴板」里调整（默认 45 秒）
+        clipHandler.postDelayed(task, com.passvault.app.data.Prefs.clipClearSec(context) * 1000L)
         true
     }
 } catch (_: Exception) {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -63,8 +64,11 @@ import androidx.compose.ui.unit.sp
 import com.passvault.app.App
 import com.passvault.app.data.NOTES_TYPES
 import com.passvault.app.data.NoteSort
+import com.passvault.app.data.PasswordSort
 import com.passvault.app.data.Prefs
+import com.passvault.app.data.SecurityAudit
 import com.passvault.app.data.VaultItem
+import com.passvault.app.data.passwordSortComparator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -203,6 +207,9 @@ private fun PasswordsTab(
 ) {
     var search by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(CAT_ALL) }
+    var sort by remember { mutableStateOf(Prefs.passwordSort(App.appContext)) }
+    var showSort by remember { mutableStateOf(false) }
+    var showAudit by remember { mutableStateOf(false) }
     // 读取 dataVersion：原地修改（删除/收藏/保存）后立即重算
     val dataVersion = App.dataVersion
     val vaultRef = App.vault
@@ -220,7 +227,7 @@ private fun PasswordsTab(
         tagList.forEach { add("tag:$it" to it) }
     }
 
-    val filtered = remember(allItems, twoFactorItems, vaultRef, category, search, dataVersion) {
+    val filtered = remember(allItems, twoFactorItems, vaultRef, category, search, dataVersion, sort) {
         val base = when (category) {
             CAT_2FA -> twoFactorItems
             CAT_FAV -> allItems.filter { it.favorite }
@@ -229,7 +236,7 @@ private fun PasswordsTab(
         val q = search.trim().lowercase()
         (if (q.isBlank()) base else base.filter {
             listOf(it.title, itemSummary(it), it.tags.joinToString(" ")).joinToString(" ").lowercase().contains(q)
-        }).sortedWith(compareBy(java.text.Collator.getInstance(java.util.Locale.CHINA)) { it.title })
+        }).sortedWith(passwordSortComparator(sort))
     }
     // A-Z 索引：首字母 → 列表下标
     val indexMap = remember(filtered) {
@@ -243,6 +250,9 @@ private fun PasswordsTab(
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = rememberCoroutineScope()
+    // 切换排序后回到顶部：LazyColumn 会按 key 锚定原来可见的条目，
+    // 要等新顺序重组生效之后再滚（直接写在点击回调里会和重排抢跑）
+    LaunchedEffect(sort) { listState.scrollToItem(0) }
 
     Column(Modifier.padding(padding).fillMaxSize()) {
         // 顶行：PassVault + 新增/刷新（账号本子样式，横贯全宽）
@@ -256,6 +266,10 @@ private fun PasswordsTab(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                text = if (sort == PasswordSort.Title) "⇅" else "⇅ " + sort.label,
+                onClick = { showSort = true },
             )
             TextButton(text = "＋ 新增", onClick = { openDefaultForTab() })
             TextButton(
@@ -298,30 +312,60 @@ private fun PasswordsTab(
         // 右侧内容区
         Column(Modifier.weight(1f).fillMaxHeight()) {
             SyncLine()
-            // 生成器入口：打开底部弹层
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onOpenGenerator() }
-                    .padding(horizontal = 4.dp, vertical = 8.dp),
-            ) {
-                Text("🎲", fontSize = 15.sp)
-                Text(
-                    "密码生成器",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurface,
+            // 两个入口并排一行：密码生成器（底部弹层） / 安全体检（离线统计）
+            val audit = remember(allItems, dataVersion) { SecurityAudit.audit(allItems) }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = 8.dp),
-                )
-                Text(
-                    "›",
-                    fontSize = 16.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenGenerator() }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                ) {
+                    Text("🎲", fontSize = 15.sp)
+                    Text(
+                        "密码生成器",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 6.dp),
+                    )
+                    Text("›", fontSize = 16.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { showAudit = true }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                ) {
+                    Text("🛡️", fontSize = 14.sp)
+                    Text(
+                        "安全体检",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 6.dp),
+                    )
+                    if (audit.total > 0) {
+                        Text(
+                            if (audit.todoCount > 0) "待优化 ${audit.todoCount}" else "✓",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (audit.todoCount > 0) Color(0xFFE64A19) else MiuixTheme.colorScheme.primary,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
             TextField(
                 value = search,
@@ -353,11 +397,99 @@ private fun PasswordsTab(
                             AccountRow(item, dataVersion = dataVersion)
                         }
                     }
-                    // A-Z 字母索引条
-                    AlphabetIndex(
-                        indexMap = indexMap,
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                        onSelect = { i -> scope.launch { listState.scrollToItem(i) } },
+                    // A-Z 字母索引条：只在按名称排序时可用（其他排序下首字母不再连续）
+                    if (sort == PasswordSort.Title) {
+                        AlphabetIndex(
+                            indexMap = indexMap,
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                            onSelect = { i -> scope.launch { listState.scrollToItem(i) } },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+    // 排序方式：按名称（带 A-Z 索引）/ 最近更新 / 收藏优先
+    if (showSort) {
+        SuperDialog(show = true, title = "排序方式", onDismissRequest = { showSort = false }) {
+            Column {
+                PasswordSort.entries.forEach { option ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                Prefs.setPasswordSort(App.appContext, option)
+                                sort = option
+                                showSort = false
+                            }
+                            .padding(vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            option.label,
+                            fontSize = 15.sp,
+                            color = if (sort == option) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (sort == option) Text(" ✓", color = MiuixTheme.colorScheme.primary, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+    }
+
+    // 安全体检：离线统计，点条目直接打开详情
+    if (showAudit) {
+        val audit = SecurityAudit.audit(allItems)
+        val openItem: (VaultItem) -> Unit = { item ->
+            showAudit = false
+            App.detailId = item.id
+        }
+        SuperDialog(show = true, title = "安全体检", onDismissRequest = { showAudit = false }) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                if (audit.total == 0) {
+                    Text("还没有密码条目", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                } else {
+                    Text(
+                        "共 ${audit.total} 条密码，全部在本机离线统计，不会联网。",
+                        fontSize = 11.5.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    if (audit.todoCount == 0) {
+                        Text(
+                            "未发现弱密码 / 重复密码 / 长期未修改的密码 ✓",
+                            fontSize = 13.sp,
+                            color = MiuixTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
+                    AuditSection(
+                        "弱密码（${audit.weak.size}）",
+                        audit.weak.map { it to "不足 ${SecurityAudit.MIN_LENGTH} 位或过于简单" },
+                        openItem,
+                    )
+                    AuditSection(
+                        "重复密码（${audit.reused.size} 组）",
+                        audit.reused.flatMap { group ->
+                            group.map { it to "与另 ${group.size - 1} 条共用同一密码" }
+                        },
+                        openItem,
+                    )
+                    AuditSection(
+                        "超过 ${SecurityAudit.STALE_DAYS} 天未修改（${audit.stale.size}）",
+                        audit.stale.map { it to "建议定期更换" },
+                        openItem,
+                    )
+                    AuditSection(
+                        "未开启两步验证（${audit.no2fa.size}）",
+                        audit.no2fa.map { it to "可绑定 2FA 增强安全" },
+                        openItem,
                     )
                 }
             }
@@ -365,6 +497,45 @@ private fun PasswordsTab(
     }
 }
 
+/** 安全体检弹窗里的一组问题条目：小标题 + 条目行（点条目打开详情） */
+@Composable
+private fun AuditSection(
+    title: String,
+    rows: List<Pair<VaultItem, String>>,
+    onItemClick: (VaultItem) -> Unit,
+) {
+    if (rows.isEmpty()) return
+    Text(
+        title,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
+        color = MiuixTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+    )
+    rows.forEach { (item, reason) ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onItemClick(item) }
+                .padding(vertical = 6.dp),
+        ) {
+            Text(
+                item.title,
+                fontSize = 14.sp,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                reason,
+                fontSize = 11.5.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+    }
 }
 
 

@@ -205,32 +205,48 @@ fun PasswordGeneratorSheet(
                         title = "大写字母（A → Z）",
                         checked = upper,
                         onCheckedChange = { v ->
-                            upper = v
-                            regen(u = v)
+                            if (!v && !(lower || digits || symbols)) {
+                                App.toast("至少保留一种字符")
+                            } else {
+                                upper = v
+                                regen(u = v)
+                            }
                         },
                     )
                     SuperSwitch(
                         title = "小写字母（a → z）",
                         checked = lower,
                         onCheckedChange = { v ->
-                            lower = v
-                            regen(l = v)
+                            if (!v && !(upper || digits || symbols)) {
+                                App.toast("至少保留一种字符")
+                            } else {
+                                lower = v
+                                regen(l = v)
+                            }
                         },
                     )
                     SuperSwitch(
                         title = "常用数字（2 → 9）",
                         checked = digits,
                         onCheckedChange = { v ->
-                            digits = v
-                            regen(d = v)
+                            if (!v && !(upper || lower || symbols)) {
+                                App.toast("至少保留一种字符")
+                            } else {
+                                digits = v
+                                regen(d = v)
+                            }
                         },
                     )
                     SuperSwitch(
                         title = "特殊符号（\$%&^*()[]@#_!）",
                         checked = symbols,
                         onCheckedChange = { v ->
-                            symbols = v
-                            regen(s = v)
+                            if (!v && !(upper || lower || digits)) {
+                                App.toast("至少保留一种字符")
+                            } else {
+                                symbols = v
+                                regen(s = v)
+                            }
                         },
                     )
                     SuperSwitch(

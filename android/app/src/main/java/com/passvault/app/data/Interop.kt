@@ -231,12 +231,13 @@ object Interop {
         sb.appendLine(CSV_HEADER.joinToString(","))
         for (item in vault.items.filter { !it.deleted }) {
             val f = item.fields
+            val fieldsCol = encodeCsvFields(item.entries)
             val row = when (item.type) {
                 "note" -> listOf(
-                    item.tags.firstOrNull().orEmpty(), fav(item.favorite), "note", item.title, f["content"].orEmpty(), "", "0", "", "", "", "",
+                    item.tags.firstOrNull().orEmpty(), fav(item.favorite), "note", item.title, f["content"].orEmpty(), fieldsCol, "0", "", "", "", "",
                 )
                 else -> listOf(
-                    item.tags.firstOrNull().orEmpty(), fav(item.favorite), "login", item.title, f["notes"].orEmpty(), "", "0",
+                    item.tags.firstOrNull().orEmpty(), fav(item.favorite), "login", item.title, f["notes"].orEmpty(), fieldsCol, "0",
                     f["url"].orEmpty(), f["username"].orEmpty(), f["password"].orEmpty(),
                     f["totpSecret"]?.let { KdbxVault.totpToOtpauth(it, item.title) }.orEmpty(),
                 )
@@ -244,6 +245,28 @@ object Interop {
             sb.appendLine(row.joinToString(",") { csvEscape(it) })
         }
         return sb.toString()
+    }
+
+    /**
+     * 自定义字段 → CSV 的 fields 列：每行一条「字段名: 值」（与 Bitwarden CSV 导入器的约定一致）。
+     * 字段值里的换行压成空格，避免把一条字段拆成两行。
+     */
+    internal fun encodeCsvFields(entries: List<FieldEntry>): String =
+        entries.filter { it.key.isNotBlank() }.joinToString("\n") { e ->
+            val key = e.key.replace("\r", " ").replace("\n", " ").trim()
+            val value = e.value.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+            "$key: $value"
+        }
+
+    /** CSV 的 fields 列 → 自定义字段列表（按最后一个 ": " 分隔字段名和值） */
+    internal fun parseCsvFields(raw: String): List<Pair<String, String>> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split("\n").mapNotNull { line ->
+            val i = line.lastIndexOf(": ")
+            if (i <= 0) return@mapNotNull null
+            val key = line.substring(0, i).trim()
+            if (key.isBlank()) null else key to line.substring(i + 2)
+        }
     }
 
     /** 导入 Bitwarden CSV → VaultItem 列表 */
@@ -262,24 +285,37 @@ object Interop {
         for (row in rows.drop(1)) {
             val name = col(row, "name")
             if (name.isBlank()) continue
-            val type = col(row, "type").ifBlank { "login" }
+            val type = col(row, "type").ifBlank { "login" }.lowercase()
             val item = VaultItem(id = UUID.randomUUID().toString())
             item.title = name
             item.favorite = col(row, "favorite") == "true" || col(row, "favorite") == "1"
             col(row, "folder").takeIf { it.isNotBlank() }?.let { item.tags = listOf(it) }
-            if (type == "note") {
-                item.type = "note"
-                item.fields["content"] = col(row, "notes")
-                item.fields["isMarkdown"] = "1"
-            } else {
-                item.type = "password"
-                item.fields["url"] = col(row, "login_uri", "url")
-                item.fields["username"] = col(row, "login_username", "username")
-                item.fields["password"] = col(row, "login_password", "password")
-                val totp = col(row, "login_totp")
-                if (totp.isNotBlank()) item.fields["totpSecret"] = KdbxVault.otpauthToSecret(totp)
-                val notes = col(row, "notes", "note")
-                if (notes.isNotBlank()) item.fields["notes"] = notes
+            when (type) {
+                "note" -> {
+                    item.type = "note"
+                    item.fields["content"] = col(row, "notes")
+                    item.fields["isMarkdown"] = "1"
+                }
+                "card", "identity" -> {
+                    // 银行卡 / 身份信息：Bitwarden 的 CSV 只把明细放在 fields 列，映射成自定义条目而不是空密码
+                    item.type = "custom"
+                    val notes = col(row, "notes")
+                    if (notes.isNotBlank()) item.fields["notes"] = notes
+                }
+                else -> {
+                    item.type = "password"
+                    item.fields["url"] = col(row, "login_uri", "url")
+                    item.fields["username"] = col(row, "login_username", "username")
+                    item.fields["password"] = col(row, "login_password", "password")
+                    val totp = col(row, "login_totp")
+                    if (totp.isNotBlank()) item.fields["totpSecret"] = KdbxVault.otpauthToSecret(totp)
+                    val notes = col(row, "notes", "note")
+                    if (notes.isNotBlank()) item.fields["notes"] = notes
+                }
+            }
+            // 自定义字段列（导出时由 encodeCsvFields 写入；Bitwarden 官方 CSV 也用这一列）
+            parseCsvFields(col(row, "fields")).forEach { (k, v) ->
+                item.entries.add(FieldEntry(k, v, false))
             }
             // CSV 没有时间来源：置 0，重复导入只补缺不覆盖本地较新的内容
             item.createdAt = 0L

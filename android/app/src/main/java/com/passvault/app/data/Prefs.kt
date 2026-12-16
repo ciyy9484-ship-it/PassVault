@@ -21,6 +21,8 @@ object Prefs {
     private const val K_ONLINE_ICONS = "online_icons"
     private const val K_THEME_COLOR = "theme_color"
     private const val K_THEME_MODE = "theme_mode"
+    private const val K_PASSWORD_SORT = "password_sort"
+    private const val K_CLIP_CLEAR_SEC = "clip_clear_sec"
     private const val K_SYNC_PASS = "sync_pass" // 同步库密码（加密 WebDAV 上的 KDBX），Keystore wrap 后 Base64
     private const val K_BW_SERVER = "bw_server"
     private const val K_BW_EMAIL = "bw_email"
@@ -44,6 +46,21 @@ object Prefs {
 
     internal fun setNoteSort(ctx: Context, sort: NoteSort) =
         sp(ctx).edit().putString("note_sort", sort.name).apply()
+
+    internal fun passwordSort(ctx: Context): PasswordSort =
+        PasswordSort.entries.firstOrNull { it.name == sp(ctx).getString(K_PASSWORD_SORT, null) } ?: PasswordSort.Title
+
+    internal fun setPasswordSort(ctx: Context, sort: PasswordSort) =
+        sp(ctx).edit().putString(K_PASSWORD_SORT, sort.name).apply()
+
+    /** 剪贴板里敏感内容的自动清除秒数（可选 15 / 30 / 45 / 90，默认 45） */
+    fun clipClearSec(ctx: Context): Int =
+        sp(ctx).getInt(K_CLIP_CLEAR_SEC, 45).takeIf { it in CLIP_CLEAR_OPTIONS } ?: 45
+
+    fun setClipClearSec(ctx: Context, sec: Int) =
+        sp(ctx).edit().putInt(K_CLIP_CLEAR_SEC, if (sec in CLIP_CLEAR_OPTIONS) sec else 45).apply()
+
+    val CLIP_CLEAR_OPTIONS = listOf(15, 30, 45, 90)
 
     fun setDav(ctx: Context, url: String, user: String, pass: String, dir: String) {
         sp(ctx).edit()

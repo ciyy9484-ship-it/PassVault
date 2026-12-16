@@ -347,7 +347,7 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                     .fillMaxWidth()
                     .clickable {
                         copySensitive(context, item.fields["content"]!!)
-                        App.toast("全文已复制（45 秒后自动清除）")
+                        App.toast("全文已复制（${com.passvault.app.data.Prefs.clipClearSec(context)} 秒后自动清除）")
                     }
                     .padding(vertical = 6.dp),
             ) {

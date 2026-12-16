@@ -152,4 +152,55 @@ class InteropFolderTest {
         assertEquals("=cmd|' /C calc'!A0", back.title)
         assertEquals("=1+2", back.fields["password"])
     }
+
+    @Test
+    fun `csv export carries custom fields and import restores them`() {
+        val item = VaultItem(
+            id = "1", title = "站点", tags = listOf("工作"),
+            fields = mutableMapOf("username" to "u", "password" to "p"),
+        ).apply {
+            entries += FieldEntry("恢复码", "abc-123", secret = false)
+            entries += FieldEntry("API 地址", "https://example.com", secret = false)
+        }
+        val note = VaultItem(id = "2", type = "note", title = "记事").apply {
+            fields["content"] = "正文"
+            entries += FieldEntry("类型", "文档", secret = false)
+        }
+        val csv = Interop.exportCsv(Vault(items = mutableListOf(item, note)))
+        assertTrue(csv.contains("恢复码: abc-123"))
+        val back = Interop.importCsv(csv).associateBy { it.title }
+        assertEquals(
+            listOf("恢复码" to "abc-123", "API 地址" to "https://example.com"),
+            back["站点"]!!.entries.map { it.key to it.value },
+        )
+        assertEquals(listOf("类型" to "文档"), back["记事"]!!.entries.map { it.key to it.value })
+        assertEquals("正文", back["记事"]!!.fields["content"])
+    }
+
+    @Test
+    fun `csv import maps card and identity rows to custom entries`() {
+        val csv = listOf(
+            "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp",
+            "金融,false,card,招商信用卡,,\"卡号: 4111 1111\n有效期: 12/2027\n安全码: 123\",0,,,,",
+            "个人,true,identity,身份证,,\"姓名: 张三\n证件号: 110101\",0,,,,",
+        ).joinToString("\n")
+        val items = Interop.importCsv(csv)
+        assertEquals(2, items.size)
+        val card = items[0]
+        assertEquals("custom", card.type)
+        assertEquals(listOf("金融"), card.tags)
+        assertEquals(
+            listOf("卡号" to "4111 1111", "有效期" to "12/2027", "安全码" to "123"),
+            card.entries.map { it.key to it.value },
+        )
+        val idn = items[1]
+        assertEquals("custom", idn.type)
+        assertEquals(listOf("姓名" to "张三", "证件号" to "110101"), idn.entries.map { it.key to it.value })
+    }
+
+    @Test
+    fun `csv field lines split on the last colon space and skip malformed lines`() {
+        val parsed = Interop.parseCsvFields("A: 1\nB: x:y\n没有分隔符\n:C 3")
+        assertEquals(listOf("A" to "1", "B" to "x:y"), parsed)
+    }
 }

@@ -27,6 +27,7 @@ import com.passvault.app.data.Prefs
 import com.passvault.app.data.AppLog
 import com.passvault.app.data.Vault
 import com.passvault.app.data.VaultItem
+import com.passvault.app.data.UrlPolicy
 import com.passvault.app.data.VaultStore
 import com.passvault.app.data.WebDavClient
 import com.passvault.app.data.moveNote
@@ -388,6 +389,8 @@ object App {
         onDone: (String?) -> Unit,
     ) {
         if (localPw.length < 6) { onDone("本机主密码至少 6 位"); return }
+        // 地址规则和设置页一致：只允许 https（本机回环可用 http）
+        davConfig?.let { cfg -> UrlPolicy.error(cfg.url)?.let { onDone(it); return } }
         // 恢复会开启新会话：在途的解锁结果作废，避免两边同时写缓存/抢着进入主页
         authGeneration++
         val session = authGeneration
@@ -621,6 +624,19 @@ object App {
         persist()
     }
 
+    /** 从回收站恢复条目：清掉墓碑标记并刷新修改时间，下次同步会传播到其他设备 */
+    fun restoreItem(id: String) {
+        val v = vault ?: return
+        val it = v.items.find { it.id == id && it.deleted } ?: return
+        it.deleted = false
+        it.touch()
+        v.rev += 1
+        v.updatedAt = System.currentTimeMillis()
+        dataVersion++
+        persist()
+        toast("已恢复「${it.title}」")
+    }
+
     /** 清空回收站：永久移除墓碑条目（删除已同步到各设备后才会收敛） */
     fun purgeDeleted() {
         val v = vault ?: return
@@ -720,11 +736,14 @@ object App {
         val v = vault ?: return
         val generation = ++stateGeneration
         val session = authGeneration
-        val snapshot = vaultJson.encodeToString(Vault.serializer(), v)
-        // 在 IO 线程回收媒体时只读这份冻结快照，避免主线程继续编辑
+        // 在主线程冻结一份深拷贝：编码和媒体回收都在 IO 线程读它，避免和主线程继续编辑冲突。
+        // JSON 编码也放 IO（大库每次保存都在主线程编码会卡界面）。
         val mediaSnapshot = v.snapshot()
         scope.launch {
             try {
+                val snapshot = withContext(Dispatchers.IO) {
+                    vaultJson.encodeToString(Vault.serializer(), mediaSnapshot)
+                }
                 writeCache(pw, snapshot, generation, session)
                 if (generation == stateGeneration && session == authGeneration) {
                     // 新缓存已不含这些媒体，此时删文件不会留下悬空引用

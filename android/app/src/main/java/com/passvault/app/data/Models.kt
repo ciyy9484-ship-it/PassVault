@@ -70,6 +70,22 @@ internal enum class NoteSort(val label: String) {
     }
 }
 
+/** 密码页排序方式（标题用中文 Collator 排序，其他方式同分时按标题） */
+internal enum class PasswordSort(val label: String) {
+    Title("按名称"),
+    Updated("最近更新"),
+    Favorite("收藏优先");
+}
+
+internal fun passwordSortComparator(sort: PasswordSort): Comparator<VaultItem> {
+    val byTitle: Comparator<VaultItem> = compareBy(java.text.Collator.getInstance(java.util.Locale.CHINA)) { it.title }
+    return when (sort) {
+        PasswordSort.Title -> byTitle
+        PasswordSort.Updated -> compareByDescending<VaultItem> { it.updatedAt }.then(byTitle)
+        PasswordSort.Favorite -> compareByDescending<VaultItem> { it.favorite }.then(byTitle)
+    }
+}
+
 internal fun moveNote(
     notes: List<VaultItem>,
     sourceId: String,

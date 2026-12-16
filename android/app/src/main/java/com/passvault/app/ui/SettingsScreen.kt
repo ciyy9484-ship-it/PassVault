@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
@@ -67,6 +68,7 @@ private val SETTINGS_SUBS = mapOf(
     "appearance" to "外观与主题",
     "bitwarden" to "Bitwarden",
     "backup" to "备份与导入导出",
+    "trash" to "回收站",
     "about" to "关于",
     "logs" to "日志",
 )
@@ -269,6 +271,11 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     title = "💾 备份与导入导出",
                     summary = "KDBX / Bitwarden JSON / CSV / .pvault",
                     onClick = { settingsSub = "backup" }
+                )
+                SuperArrow(
+                    title = "🗑️ 回收站",
+                    summary = "已删除的条目，可恢复或清空",
+                    onClick = { settingsSub = "trash" }
                 )
             }
             SmallTitle(text = "其他")
@@ -480,6 +487,21 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 }
                             )
                         }
+                        SmallTitle(text = "剪贴板")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            val clipOptions = Prefs.CLIP_CLEAR_OPTIONS
+                            var clipSec by remember { mutableIntStateOf(Prefs.clipClearSec(ctx)) }
+                            SuperDropdown(
+                                title = "敏感内容自动清除",
+                                summary = "复制密码 / 验证码后，到时自动清空剪贴板",
+                                items = clipOptions.map { "$it 秒" },
+                                selectedIndex = clipOptions.indexOf(clipSec).coerceAtLeast(0),
+                                onSelectedIndexChange = {
+                                    clipSec = clipOptions[it]
+                                    Prefs.setClipClearSec(ctx, clipSec)
+                                },
+                            )
+                        }
                         SmallTitle(text = "解锁")
                         Card(modifier = Modifier.fillMaxWidth()) {
                             SuperSwitch(
@@ -593,6 +615,64 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     modifier = Modifier.padding(start = 6.dp, top = 8.dp),
                                 )
                             }
+                        }
+                    }
+
+                    "trash" -> {
+                        // 读 dataVersion：恢复 / 清空后列表立即刷新
+                        App.dataVersion
+                        val deleted = App.vault?.items
+                            ?.filter { it.deleted }
+                            ?.sortedByDescending { it.updatedAt }
+                            ?: emptyList()
+                        SmallTitle(text = "已删除条目（${deleted.size}）")
+                        if (deleted.isEmpty()) {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    "回收站是空的。删除的条目会先放到这里，可随时恢复。",
+                                    fontSize = 13.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.padding(14.dp),
+                                )
+                            }
+                        } else {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column {
+                                    deleted.forEach { item ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                        ) {
+                                            TypeBadge(TypeDefs.of(item.type), size = 30.dp, fontSize = 13)
+                                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                                Text(
+                                                    item.title.ifBlank { "未命名" },
+                                                    fontSize = 14.sp,
+                                                    color = MiuixTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    "${TypeDefs.of(item.type).label} · 删除于 ${App.fmtTime(item.updatedAt)}",
+                                                    fontSize = 11.5.sp,
+                                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                )
+                                            }
+                                            TextButton(text = "恢复", onClick = { App.restoreItem(item.id) })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        SmallTitle(text = "管理")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SuperArrow(
+                                title = "清空回收站",
+                                summary = "永久删除回收站里的全部条目；删除会同步到其他设备",
+                                onClick = { showPurge = true }
+                            )
                         }
                     }
 
@@ -942,7 +1022,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         text = "📋 复制",
                         onClick = {
                             com.passvault.app.ui.copySensitive(ctx, trace)
-                            App.toast("已复制（45 秒后自动清除）")
+                            App.toast("已复制（${Prefs.clipClearSec(ctx)} 秒后自动清除）")
                         },
                         modifier = Modifier.weight(1f),
                     )
