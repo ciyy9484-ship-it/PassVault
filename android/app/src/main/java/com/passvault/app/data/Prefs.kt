@@ -19,6 +19,8 @@ object Prefs {
     private const val K_UNLOCK_FAILS = "unlock_fails"
     private const val K_UNLOCK_UNTIL = "unlock_until"
     private const val K_ONLINE_ICONS = "online_icons"
+    private const val K_THEME_COLOR = "theme_color"
+    private const val K_THEME_MODE = "theme_mode"
     private const val K_SYNC_PASS = "sync_pass" // 同步库密码（加密 WebDAV 上的 KDBX），Keystore wrap 后 Base64
     private const val K_BW_SERVER = "bw_server"
     private const val K_BW_EMAIL = "bw_email"
@@ -115,6 +117,18 @@ object Prefs {
     /** 是否允许向第三方图标服务查询条目域名（默认关闭，避免泄露资产清单） */
     fun onlineIcons(ctx: Context) = sp(ctx).getBoolean(K_ONLINE_ICONS, false)
     fun setOnlineIcons(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_ONLINE_ICONS, v).apply()
+
+    // ---------- 外观 ----------
+
+    /** 颜色主题 id（取值见 ui.AppThemes）；空/未知时由 AppThemes.of 回退到默认主题 */
+    fun themeColor(ctx: Context) = sp(ctx).getString(K_THEME_COLOR, "") ?: ""
+
+    fun setThemeColor(ctx: Context, id: String) = sp(ctx).edit().putString(K_THEME_COLOR, id).apply()
+
+    /** 深浅模式：system / light / dark（取值见 ui.ThemeMode） */
+    fun themeMode(ctx: Context) = sp(ctx).getString(K_THEME_MODE, "") ?: ""
+
+    fun setThemeMode(ctx: Context, mode: String) = sp(ctx).edit().putString(K_THEME_MODE, mode).apply()
 
     // ---------- Bitwarden 会话 ----------
     // 只保存服务器/邮箱/设备号与经 Keystore 包裹的会话材料；主密码永不落盘。

@@ -3,8 +3,9 @@ package com.passvault.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -25,25 +28,31 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -56,6 +65,8 @@ import com.passvault.app.data.NOTES_TYPES
 import com.passvault.app.data.NoteSort
 import com.passvault.app.data.Prefs
 import com.passvault.app.data.VaultItem
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.DragGestureDetector
 import sh.calvin.reorderable.ReorderableItem
@@ -231,7 +242,7 @@ private fun PasswordsTab(
         }
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
 
     Column(Modifier.padding(padding).fillMaxSize()) {
         // 顶行：PassVault + 新增/刷新（账号本子样式，横贯全宽）
@@ -336,7 +347,7 @@ private fun PasswordsTab(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize().overScrollVertical(),
-                        contentPadding = PaddingValues(start = 0.dp, end = 24.dp, top = 2.dp, bottom = 12.dp),
+                        contentPadding = PaddingValues(start = 0.dp, end = 34.dp, top = 2.dp, bottom = 12.dp),
                     ) {
                         items(filtered, key = { it.id }) { item ->
                             AccountRow(item, dataVersion = dataVersion)
@@ -385,74 +396,133 @@ private fun TotpWindowBar() {
     }
 }
 
-/** A-Z 字母索引条（账号本子右侧那种）：点击跳转，长按后上下滑动连续定位 */
+/** 字母索引条上的全部字母（# 收尾，归集非 A-Z 开头的条目） */
+internal const val INDEX_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#"
+
+/** 按字母条内的 y 坐标算命中下标：整条高度均分给每个字母，超出边界取最近一项；高度未就绪返回 -1 */
+internal fun indexLetterAt(y: Float, height: Float, count: Int): Int {
+    if (height <= 0f || count <= 0) return -1
+    return ((y / height) * count).toInt().coerceIn(0, count - 1)
+}
+
+/** 右下角悬浮按钮占用的高度（FAB 60dp + 与底栏间距 12dp + 余量），索引条底部要让出这段 */
+private val INDEX_FAB_CLEARANCE = 78.dp
+
+/**
+ * A-Z 字母索引条（账号本子右侧那种）：
+ * - 整条高度均分给 27 个字母，每个字母都是独立的触控行；按下立即定位，按住上下滑动连续定位（不用先长按）
+ * - 字母变化时轻震反馈；选中的字母左侧弹出气泡提示，抬手后气泡短暂停留再收起
+ * - 底部给悬浮按钮让位，最后几个字母不会被 FAB 挡住点不到
+ */
 @Composable
 private fun AlphabetIndex(
     indexMap: Map<Char, Int>,
     modifier: Modifier = Modifier,
     onSelect: (Int) -> Unit,
 ) {
-    val letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#"
-    var dragIdx by remember { mutableStateOf(-1) }
-    var boxHeightPx by remember { mutableStateOf(0f) }
+    var activeIdx by remember { mutableIntStateOf(-1) }
+    var barHeightPx by remember { mutableFloatStateOf(0f) }
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var hideJob by remember { mutableStateOf<Job?>(null) }
 
-    fun letterAt(y: Float): Int {
-        if (boxHeightPx <= 0f) return -1
-        return ((y / boxHeightPx) * letters.length).toInt().coerceIn(0, letters.length - 1)
-    }
-    fun jump(i: Int) {
-        if (i < 0) return
-        indexMap[letters[i]]?.let(onSelect)
+    fun select(i: Int) {
+        if (i < 0 || i == activeIdx) return
+        activeIdx = i
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        indexMap[INDEX_LETTERS[i]]?.let(onSelect)
     }
 
-    Column(
+    Box(
         modifier = modifier
-            .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.75f))
-            .padding(horizontal = 5.dp, vertical = 8.dp)
-            .onSizeChanged { boxHeightPx = it.height.toFloat() }
+            .width(32.dp)
+            .fillMaxHeight()
+            .padding(bottom = INDEX_FAB_CLEARANCE)
+            .onSizeChanged { barHeightPx = it.height.toFloat() }
             .pointerInput(Unit) {
-                // 点击跳转
-                detectTapGestures { offset ->
-                    jump(letterAt(offset.y))
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    hideJob?.cancel()
+                    down.consume()
+                    select(indexLetterAt(down.position.y, barHeightPx, INDEX_LETTERS.length))
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        if (change.positionChanged()) {
+                            select(indexLetterAt(change.position.y, barHeightPx, INDEX_LETTERS.length))
+                            change.consume()
+                        }
+                    }
+                    // 抬手后气泡多停一会儿：轻点一下也能看清选中的是哪个字母
+                    hideJob = scope.launch {
+                        delay(420)
+                        activeIdx = -1
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        // 半透明圆角底板，列表滚动到字母条下方时也看得清
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.88f), RoundedCornerShape(16.dp))
+        )
+        // 字号随可用高度自适应：小屏上每个字母行变矮时字也跟着缩，不挤在一起
+        val cellDp = with(LocalDensity.current) { (barHeightPx / INDEX_LETTERS.length).toDp().value }
+        val letterSize = (cellDp * 0.8f).coerceIn(8f, 12f).sp
+        Column(Modifier.fillMaxHeight()) {
+            INDEX_LETTERS.forEachIndexed { i, ch ->
+                val active = indexMap.containsKey(ch)
+                val dragging = i == activeIdx
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        ch.toString(),
+                        fontSize = letterSize,
+                        lineHeight = letterSize,
+                        fontWeight = if (dragging || active) FontWeight.Bold else FontWeight.Normal,
+                        color = when {
+                            dragging -> MiuixTheme.colorScheme.primary
+                            active -> MiuixTheme.colorScheme.primary
+                            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                        },
+                    )
                 }
             }
-            .pointerInput(Unit) {
-                // 长按后上下滑动：连续定位
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { offset ->
-                        val i = letterAt(offset.y)
-                        dragIdx = i
-                        jump(i)
-                    },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        val i = letterAt(change.position.y)
-                        if (i != dragIdx) {
-                            dragIdx = i
-                            jump(i)
-                        }
-                    },
-                    onDragEnd = { dragIdx = -1 },
-                    onDragCancel = { dragIdx = -1 },
+        }
+        // 选中字母的气泡：贴在字母条左侧，垂直方向跟着当前字母走
+        val idx = activeIdx
+        if (idx >= 0) {
+            val barHeightDp = with(LocalDensity.current) { barHeightPx.toDp() }
+            val cell = barHeightDp / INDEX_LETTERS.length
+            val bubbleSize = 46.dp
+            val maxY = (barHeightDp - bubbleSize).coerceAtLeast(0.dp)
+            val bubbleY = (cell * idx + (cell - bubbleSize) / 2).coerceIn(0.dp, maxY)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = -(bubbleSize + 6.dp), y = bubbleY)
+                    .size(bubbleSize)
+                    .shadow(6.dp, CircleShape)
+                    .background(MiuixTheme.colorScheme.primary, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    INDEX_LETTERS[idx].toString(),
+                    color = MiuixTheme.colorScheme.onPrimary,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
                 )
-            },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        letters.forEachIndexed { i, ch ->
-            val active = indexMap.containsKey(ch)
-            val dragging = dragIdx == i
-            Text(
-                ch.toString(),
-                fontSize = if (dragging) 15.sp else 11.sp,
-                lineHeight = if (dragging) 15.sp else 11.sp,
-                fontWeight = if (active || dragging) FontWeight.Bold else FontWeight.Normal,
-                color = when {
-                    dragging -> MiuixTheme.colorScheme.primary
-                    active -> MiuixTheme.colorScheme.primary
-                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.4f)
-                },
-                modifier = Modifier.padding(vertical = 1.dp),
-            )
+            }
         }
     }
 }

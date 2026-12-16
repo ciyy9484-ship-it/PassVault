@@ -33,6 +33,8 @@ import com.passvault.app.data.moveNote
 import com.passvault.app.data.sha256Hex
 import com.passvault.app.data.snapshot
 import com.passvault.app.data.vaultJson
+import com.passvault.app.ui.AppThemes
+import com.passvault.app.ui.ThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +94,23 @@ object App {
     var syncing by mutableStateOf(false)
     var lastSyncAt by mutableStateOf(0L)
 
+    /** 外观：颜色主题 id（见 ui.AppThemes）与深浅模式；变化时 PassVaultApp 立即换配色 */
+    var themeColor by mutableStateOf(AppThemes.default.id)
+    var themeMode by mutableStateOf(ThemeMode.System)
+
+    /** 切换颜色主题：未知 id 回退默认，并持久化到 Prefs */
+    fun applyThemeColor(id: String) {
+        val valid = AppThemes.of(id).id
+        themeColor = valid
+        Prefs.setThemeColor(appContext, valid)
+    }
+
+    /** 切换深浅模式并持久化到 Prefs */
+    fun applyThemeMode(mode: ThemeMode) {
+        themeMode = mode
+        Prefs.setThemeMode(appContext, mode.id)
+    }
+
     /** 原地修改 items（删除/收藏/保存）后自增，驱动依赖它的列表立即刷新 */
     var dataVersion by mutableIntStateOf(0)
 
@@ -128,6 +147,9 @@ object App {
         if (initialized) return
         initialized = true
         appContext = ctx.applicationContext
+        // 恢复外观设置：未知/未设置的主题 id 回退到默认主题
+        themeColor = AppThemes.of(Prefs.themeColor(appContext)).id
+        themeMode = ThemeMode.of(Prefs.themeMode(appContext))
         clearShareCache()
         // 全应用唯一的 TOTP 秒级心跳（列表 chip 共享，避免每秒 N 个协程）
         com.passvault.app.ui.TotpTicker.start(scope)
@@ -1477,6 +1499,9 @@ object App {
         stateGeneration++
         VaultStore.clearCache(appContext)
         Prefs.wipe(appContext)
+        // 设置已清空：内存里的外观状态也回到默认，界面和 Prefs 保持一致
+        themeColor = AppThemes.default.id
+        themeMode = ThemeMode.System
         KeystoreBox.wipe()
         // 笔记图片/附件、运行日志、图标缓存也属于本机数据，一并清理
         AppLog.clear()

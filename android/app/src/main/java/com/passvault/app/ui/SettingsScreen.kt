@@ -3,14 +3,21 @@ package com.passvault.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,9 +25,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +64,7 @@ import java.util.Locale
 private val SETTINGS_SUBS = mapOf(
     "sync" to "同步与自动锁定",
     "security" to "安全",
+    "appearance" to "外观与主题",
     "bitwarden" to "Bitwarden",
     "backup" to "备份与导入导出",
     "about" to "关于",
@@ -240,6 +251,11 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     title = "🔒 安全",
                     summary = "截图与录屏、生物识别解锁、修改主密码、清空数据",
                     onClick = { settingsSub = "security" }
+                )
+                SuperArrow(
+                    title = "🎨 外观与主题",
+                    summary = "颜色主题、深浅模式",
+                    onClick = { settingsSub = "appearance" }
                 )
             }
             SmallTitle(text = "数据")
@@ -536,6 +552,47 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 summary = "删除本机缓存与设置，不影响 WebDAV 上的数据",
                                 onClick = { showWipe = true }
                             )
+                        }
+                    }
+
+                    "appearance" -> {
+                        val modes = ThemeMode.entries
+                        SmallTitle(text = "深浅模式")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SuperDropdown(
+                                title = "深浅模式",
+                                summary = "「跟随系统」随手机的深色模式自动切换",
+                                items = modes.map { it.label },
+                                selectedIndex = modes.indexOf(App.themeMode).coerceAtLeast(0),
+                                onSelectedIndexChange = { App.applyThemeMode(modes[it]) },
+                            )
+                        }
+                        SmallTitle(text = "颜色主题")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            ) {
+                                // 每行 4 个色块，最后一行不足 4 个时补空位保持列对齐
+                                AppThemes.all.chunked(4).forEach { row ->
+                                    Row(Modifier.fillMaxWidth()) {
+                                        row.forEach { theme ->
+                                            ThemeOption(
+                                                theme = theme,
+                                                selected = App.themeColor == theme.id,
+                                                modifier = Modifier.weight(1f),
+                                                onClick = { App.applyThemeColor(theme.id) },
+                                            )
+                                        }
+                                        repeat(4 - row.size) { Box(Modifier.weight(1f)) }
+                                    }
+                                }
+                                Text(
+                                    "当前：${AppThemes.of(App.themeColor).name} · 点击色块立即生效",
+                                    fontSize = 11.5.sp,
+                                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                                    modifier = Modifier.padding(start = 6.dp, top = 8.dp),
+                                )
+                            }
                         }
                     }
 
@@ -969,5 +1026,49 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                 ) { Text("清空") }
             }
         }
+    }
+}
+
+/** 设置页里的单个颜色主题色块：圆形色样 + 名称，选中时外圈描边并显示对勾 */
+@Composable
+private fun ThemeOption(
+    theme: ColorTheme,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .then(
+                    if (selected) {
+                        Modifier
+                            .border(2.dp, MiuixTheme.colorScheme.primary, CircleShape)
+                            .padding(4.dp)
+                    } else {
+                        Modifier
+                    }
+                )
+                .background(theme.swatch, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Text("✓", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Text(
+            theme.name,
+            fontSize = 12.sp,
+            color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            modifier = Modifier.padding(top = 6.dp),
+        )
     }
 }
