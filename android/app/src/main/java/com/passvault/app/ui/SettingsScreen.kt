@@ -298,11 +298,14 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
         ) {
-            // 手动二级页头部（嵌套 Scaffold 的 TopAppBar 在 miuix 里不渲染）
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            // 二级页头部固定不动（不随内容滚动）；嵌套 Scaffold 的 TopAppBar 在 miuix 里不渲染，所以手写
+            Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
                 IconButton(onClick = { settingsSub = null }) { Text("←", fontSize = 20.sp) }
                 Text(
                     SETTINGS_SUBS[settingsSub] ?: "设置",
@@ -312,6 +315,13 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     modifier = Modifier.padding(start = 4.dp),
                 )
             }
+            // 只有下面的内容区滚动
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+            ) {
                 when (settingsSub) {
                     "sync" -> {
                         SmallTitle(text = "WebDAV")
@@ -880,6 +890,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         }
                     }
                 }
+            }
         }
     }
 
