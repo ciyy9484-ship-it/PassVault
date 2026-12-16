@@ -70,7 +70,7 @@ UI 使用 Compose Multiplatform 和 miuix（小米 HyperOS 风格组件库）。
 
 ### 方式二：本机构建
 
-需要 JDK 17+ 和 Android SDK（platform 36 / build-tools 36），并把路径写进 `android/local.properties`：
+需要 JDK 21（miuix 0.8.8 的类文件是 Java 21 字节码，单测在宿主 JVM 上会加载主题类）和 Android SDK（platform 36 / build-tools 36），并把路径写进 `android/local.properties`：
 
 ```bash
 cd android

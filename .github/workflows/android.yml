@@ -18,11 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      # 用 JDK 21：miuix 0.8.8 的类文件是 Java 21 字节码，单测在宿主 JVM 上加载主题类，JDK 17 会报 UnsupportedClassVersionError
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -46,11 +47,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      # 用 JDK 21：miuix 0.8.8 的类文件是 Java 21 字节码，单测在宿主 JVM 上加载主题类，JDK 17 会报 UnsupportedClassVersionError
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
