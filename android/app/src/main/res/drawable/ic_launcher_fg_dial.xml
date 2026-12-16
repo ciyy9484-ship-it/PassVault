@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 保险箱转盘：圆环 + 十字辐条 + 中心轴 + 金色刻度弧 -->
+    <path
+        android:pathData="M54,35 A19,19 0 1 1 54,73 A19,19 0 1 1 54,35 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5.5" />
+    <path
+        android:pathData="M54,35 A19,19 0 0 1 71.9,47.5"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFC24B"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M54,33 A2.75,2.75 0 0 1 56.75,35.75 V72.25 A2.75,2.75 0 0 1 51.25,72.25 V35.75 A2.75,2.75 0 0 1 54,33 Z"
+        android:fillColor="#FFFFFF" />
+    <path
+        android:pathData="M35.75,51.25 H72.25 A2.75,2.75 0 0 1 72.25,56.75 H35.75 A2.75,2.75 0 0 1 35.75,51.25 Z"
+        android:fillColor="#FFFFFF" />
+    <path
+        android:pathData="M54,46.5 A7.5,7.5 0 1 1 54,61.5 A7.5,7.5 0 1 1 54,46.5 Z"
+        android:fillColor="#FFFFFF" />
+</vector>

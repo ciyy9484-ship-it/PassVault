@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>PassVault 应用图标方案</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 32px 36px;
+    background: #eef1f6;
+    font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+    color: #1c2333;
+  }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .sub { color: #667085; font-size: 13px; margin-bottom: 22px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .card {
+    background: #fff; border-radius: 18px; padding: 18px 18px 16px;
+    box-shadow: 0 2px 10px rgba(20, 30, 60, .08);
+  }
+  .head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+  .tag {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 8px; background: #1c2333; color: #fff;
+    font-weight: 700; font-size: 14px;
+  }
+  .name { font-size: 17px; font-weight: 700; }
+  .desc { font-size: 12px; color: #667085; margin-left: auto; }
+  .stage { display: flex; align-items: center; gap: 18px; }
+  .big { width: 168px; height: 168px; border-radius: 26%; overflow: hidden; flex: none; }
+  .big svg, .sm svg { width: 100%; height: 100%; display: block; }
+  .col { display: flex; flex-direction: column; gap: 12px; }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .sm { width: 54px; height: 54px; overflow: hidden; flex: none; }
+  .sm.circle { border-radius: 50%; }
+  .sm.rounded { border-radius: 14px; }
+  .lbl { font-size: 11px; color: #98a2b3; margin-top: 3px; text-align: center; }
+  .masklabel { font-size: 11px; color: #98a2b3; }
+  .wide { grid-column: 1 / -1; }
+  .wide .stage { gap: 26px; }
+  .wide .big { width: 190px; height: 190px; }
+  .cap { font-size: 12px; color: #667085; margin-top: 12px; }
+</style>
+</head>
+<body>
+<h1>PassVault 应用图标 · 6 套候选</h1>
+<div class="sub">自适应图标：108dp 画布，内容都在 66dp 安全区内；圆角遮罩 / 圆形遮罩都是系统可能的裁切形状。</div>
+<div class="grid" id="grid"></div>
+<script>
+const designs = [
+  {
+    id: 'a', name: '盾牌锁', desc: '安全 / 守护',
+    svg: `
+      <svg viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="aBg" gradientUnits="userSpaceOnUse" x1="12" y1="6" x2="98" y2="104">
+            <stop offset="0" stop-color="#5B9BFF"/><stop offset="1" stop-color="#2B62E8"/>
+          </linearGradient>
+        </defs>
+        <rect width="108" height="108" fill="url(#aBg)"/>
+        <path fill="#FFFFFF" fill-rule="evenodd" d="M54 20 C46.5 26.5 37.5 29.5 27 30.5 C27 52 35.5 71 54 86 C72.5 71 81 52 81 30.5 C70.5 29.5 61.5 26.5 54 20 Z M54 38 A6.5 6.5 0 1 1 54 51 A6.5 6.5 0 1 1 54 38 Z M51.4 51 H56.6 L59.5 64.5 H48.5 Z"/>
+      </svg>`
+  },
+  {
+    id: 'b', name: '保险箱转盘', desc: '金库 / 经典',
+    svg: `
+      <svg viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="bBg" gradientUnits="userSpaceOnUse" x1="10" y1="4" x2="100" y2="106">
+            <stop offset="0" stop-color="#2C3C6B"/><stop offset="1" stop-color="#101728"/>
+          </linearGradient>
+          <radialGradient id="bGlow" gradientUnits="userSpaceOnUse" cx="26" cy="18" r="70">
+            <stop offset="0" stop-color="#FFFFFF" stop-opacity=".22"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="108" height="108" fill="url(#bBg)"/>
+        <rect width="108" height="108" fill="url(#bGlow)"/>
+        <circle cx="54" cy="54" r="19" fill="none" stroke="#FFFFFF" stroke-width="5.5"/>
+        <path d="M54 35 A19 19 0 0 1 71.9 47.5" fill="none" stroke="#FFC24B" stroke-width="5.5" stroke-linecap="round"/>
+        <rect x="51.25" y="33" width="5.5" height="42" rx="2.75" fill="#FFFFFF"/>
+        <rect x="33" y="51.25" width="42" height="5.5" rx="2.75" fill="#FFFFFF"/>
+        <circle cx="54" cy="54" r="7.5" fill="#FFFFFF"/>
+      </svg>`
+  },
+  {
+    id: 'c', name: '钥匙', desc: '密码 / 通行',
+    svg: `
+      <svg viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="cBg" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="100" y2="104">
+            <stop offset="0" stop-color="#38D0E8"/><stop offset="1" stop-color="#2361E0"/>
+          </linearGradient>
+        </defs>
+        <rect width="108" height="108" fill="url(#cBg)"/>
+        <g transform="rotate(45 54 54)">
+          <circle cx="35" cy="54" r="10.5" fill="none" stroke="#FFFFFF" stroke-width="6"/>
+          <rect x="45" y="51" width="36" height="6" rx="3" fill="#FFFFFF"/>
+          <rect x="61" y="57" width="5.5" height="10" rx="2.75" fill="#FFFFFF"/>
+          <rect x="70" y="57" width="5.5" height="7.5" rx="2.75" fill="#FFFFFF"/>
+        </g>
+      </svg>`
+  },
+  {
+    id: 'd', name: '钥匙孔徽章', desc: '极简 / 聚焦',
+    svg: `
+      <svg viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="dBg" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="100" y2="104">
+            <stop offset="0" stop-color="#7B6CFF"/><stop offset="1" stop-color="#4436DD"/>
+          </linearGradient>
+        </defs>
+        <rect width="108" height="108" fill="url(#dBg)"/>
+        <circle cx="54" cy="54" r="24.5" fill="none" stroke="#FFFFFF" stroke-width="4.5"/>
+        <circle cx="54" cy="44" r="8.5" fill="#FFFFFF"/>
+        <path d="M49 50 L59 50 L62.5 70.5 A3 3 0 0 1 59.5 73.5 L48.5 73.5 A3 3 0 0 1 45.5 70.5 Z" fill="#FFFFFF"/>
+      </svg>`
+  },
+  {
+    id: 'e', name: '挂锁 2.0', desc: '直白 / 升级版',
+    svg: `
+      <svg viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="eBg" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="100" y2="104">
+            <stop offset="0" stop-color="#4C8BFF"/><stop offset="1" stop-color="#2158E0"/>
+          </linearGradient>
+        </defs>
+        <rect width="108" height="108" fill="url(#eBg)"/>
+        <path d="M0 0 H58 L26 108 H0 Z" fill="#FFFFFF" opacity=".07"/>
+        <path d="M41 49 V41 A13 13 0 0 1 67 41 V49" fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round"/>
+        <path fill="#FFFFFF" fill-rule="evenodd" d="M42 47 H66 A11 11 0 0 1 77 58 V73 A11 11 0 0 1 66 84 H42 A11 11 0 0 1 31 73 V58 A11 11 0 0 1 42 47 Z M54 56.3 A5.2 5.2 0 1 1 54 66.7 A5.2 5.2 0 1 1 54 56.3 Z M51.6 66.7 H56.4 L58.4 75.5 H49.6 Z"/>
+      </svg>`
+  },
+  {
+    id: 'f', name: '字母 P', desc: '品牌 / 字母标',
+    svg: `
+      <svg viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="fBg" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="100" y2="104">
+            <stop offset="0" stop-color="#2AD1A0"/><stop offset="1" stop-color="#0B9C6E"/>
+          </linearGradient>
+        </defs>
+        <rect width="108" height="108" fill="url(#fBg)"/>
+        <rect x="36" y="30" width="11" height="50" rx="5.5" fill="#FFFFFF"/>
+        <path d="M41.5 35.5 H58 A14 14 0 0 1 58 63.5 H41.5" fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="57.5" cy="48" r="3.2" fill="#FFFFFF"/>
+        <path d="M56 50.5 L59 50.5 L60 55.5 L55 55.5 Z" fill="#FFFFFF"/>
+      </svg>`
+  }
+];
+
+const grid = document.getElementById('grid');
+for (const d of designs) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    <div class="head">
+      <span class="tag">${d.id.toUpperCase()}</span>
+      <span class="name">${d.name}</span>
+      <span class="desc">${d.desc}</span>
+    </div>
+    <div class="stage">
+      <div>
+        <div class="big">${d.svg}</div>
+        <div class="lbl">圆角方形（系统默认遮罩之一）</div>
+      </div>
+      <div class="col">
+        <div class="row">
+          <div><div class="sm circle">${d.svg}</div><div class="lbl">圆形</div></div>
+          <div><div class="sm rounded">${d.svg}</div><div class="lbl">圆角</div></div>
+        </div>
+        <div class="row">
+          <div><div class="sm circle">${d.svg}</div><div class="lbl">48dp</div></div>
+          <div><div class="sm rounded">${d.svg}</div><div class="lbl">48dp</div></div>
+        </div>
+      </div>
+    </div>`;
+  grid.appendChild(card);
+}
+</script>
+</body>
+</html>

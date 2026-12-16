@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 挂锁：圆弧锁梁 + 圆角锁体（钥匙孔 evenOdd 挖空） -->
+    <path
+        android:pathData="M41,49 V41 A13,13 0 0 1 67,41 V49"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="7.5"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M42,47 H66 A11,11 0 0 1 77,58 V73 A11,11 0 0 1 66,84 H42 A11,11 0 0 1 31,73 V58 A11,11 0 0 1 42,47 Z M54,56.3 A5.2,5.2 0 1 1 54,66.7 A5.2,5.2 0 1 1 54,56.3 Z M51.6,66.7 H56.4 L58.4,75.5 H49.6 Z" />
+</vector>

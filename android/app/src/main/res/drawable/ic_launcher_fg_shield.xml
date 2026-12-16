@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 盾牌 + 钥匙孔（evenOdd 挖空，透出背景渐变） -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M54,20 C46.5,26.5 37.5,29.5 27,30.5 C27,52 35.5,71 54,86 C72.5,71 81,52 81,30.5 C70.5,29.5 61.5,26.5 54,20 Z M54,38 A6.5,6.5 0 1 1 54,51 A6.5,6.5 0 1 1 54,38 Z M51.4,51 H56.6 L59.5,64.5 H48.5 Z" />
+</vector>

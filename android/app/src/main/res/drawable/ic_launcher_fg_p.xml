@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 字母 P：竖笔 + 圆碗，碗里嵌一个小钥匙孔 -->
+    <path
+        android:pathData="M41.5,30 A5.5,5.5 0 0 1 47,35.5 V74.5 A5.5,5.5 0 0 1 36,74.5 V35.5 A5.5,5.5 0 0 1 41.5,30 Z"
+        android:fillColor="#FFFFFF" />
+    <path
+        android:pathData="M41.5,35.5 H58 A14,14 0 0 1 58,63.5 H41.5"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="11"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M57.5,44.8 A3.2,3.2 0 1 1 57.5,51.2 A3.2,3.2 0 1 1 57.5,44.8 Z"
+        android:fillColor="#FFFFFF" />
+    <path
+        android:pathData="M56,50.5 L59,50.5 L60,55.5 L55,55.5 Z"
+        android:fillColor="#FFFFFF" />
+</vector>
