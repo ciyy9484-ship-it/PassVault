@@ -1,3 +1,18 @@
+# PassVault v1.9.5
+
+本版把本地删除 / 恢复也同步到 Bitwarden。
+
+## Bitwarden 删除与恢复
+
+- 之前只有新增会推到 Bitwarden，本地删除不会影响 Bitwarden。现在：删除带 bwId 的本地条目时，会同步调 DELETE /api/ciphers/{id} 把 Bitwarden 上的同一条目移入它的回收站（和官方客户端删除行为一致）。
+- 删除失败（网络错误等）会保留待删状态，下次保存或点主页 ⟳ 时自动重试。
+- 从回收站恢复这类条目时，会调 PUT /api/ciphers/{id}/restore 把 Bitwarden 侧也恢复出来。
+- 新增、删除、恢复共用同一把 token 刷新锁，不会并发互相顶掉。
+- 没有 bwId 的条目（面板 / VPS / 域名 / 证书 / 自定义类型，以及从未推到 Bitwarden 的条目）本地删除不会动 Bitwarden。
+- 说明：Bitwarden 侧是移入它的回收站（软删除），要彻底清除请到 Bitwarden 里清空回收站。
+
+验证：184 项单元测试通过（新增删除 / 恢复的 MockWebServer 用例）。
+
 # PassVault v1.9.4
 
 本版修复 Bitwarden 笔记同步的问题，并让新增的密码 / 笔记自动推送。

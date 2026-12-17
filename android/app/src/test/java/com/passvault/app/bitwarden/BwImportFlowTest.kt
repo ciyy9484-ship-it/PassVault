@@ -222,6 +222,55 @@ class BwImportFlowTest {
     }
 
     @Test
+    fun `deleting a cipher moves it to the bitwarden trash`() {
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"access_token":"mock-token-del","refresh_token":"mock-refresh-del","expires_in":3600}""")
+                .setHeader("Content-Type", "application/json"),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody(""))
+        server.enqueue(MockResponse().setResponseCode(404)) // 已经不在 Bitwarden 里：也算删掉了
+
+        val result = BwImport.deleteCiphers(server.url("/").toString(), "device-1", "mock-refresh-xyz", listOf("c1", "c2"))
+
+        assertEquals(setOf("c1", "c2"), result.deletedIds)
+        assertTrue(result.failed.isEmpty())
+        assertEquals("mock-refresh-del", result.newRefresh)
+
+        val token = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("/identity/connect/token", token.path)
+        assertTrue(token.body.readUtf8().contains("grant_type=refresh_token"))
+        val del = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("DELETE", del.method)
+        assertEquals("/api/ciphers/c1", del.path)
+        assertEquals("Bearer mock-token-del", del.getHeader("Authorization"))
+        val del2 = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("/api/ciphers/c2", del2.path)
+    }
+
+    @Test
+    fun `restoring a cipher uses the restore endpoint and reports failures`() {
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"access_token":"mock-token-res","refresh_token":"mock-refresh-res","expires_in":3600}""")
+                .setHeader("Content-Type", "application/json"),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        server.enqueue(MockResponse().setResponseCode(500).setBody(""))
+
+        val result = BwImport.restoreCiphers(server.url("/").toString(), "device-1", "mock-refresh-xyz", listOf("c1", "c2"))
+
+        assertEquals(setOf("c1"), result.restoredIds)
+        assertEquals(setOf("c2"), result.failed.keys)
+        val token = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("/identity/connect/token", token.path)
+        val restore = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("PUT", restore.method)
+        assertEquals("/api/ciphers/c1/restore", restore.path)
+        assertEquals("Bearer mock-token-res", restore.getHeader("Authorization"))
+    }
+
+    @Test
     fun `wrong password surfaces friendly error`() {
         server.enqueue(
             MockResponse().setBody("""{"kdf":0,"kdfIterations":100000}""").setHeader("Content-Type", "application/json"),

@@ -612,8 +612,8 @@ object App {
         v.updatedAt = System.currentTimeMillis()
         dataVersion++
         persist(cleanup)
-        // 已登录 Bitwarden 时，新增的密码 / 笔记顺手推到云端；bwPushNew 只挑还没有 bwId 的条目
-        if (isNew && (item.type == "password" || item.type == "note") && bwHasSession()) bwPushNew()
+        // 已登录 Bitwarden 时，新增的密码 / 笔记顺手推到云端；bwPushChanges 只挑还没有 bwId 的条目
+        if (isNew && (item.type == "password" || item.type == "note") && bwHasSession()) bwPushChanges()
     }
 
     fun deleteItem(id: String) {
@@ -625,6 +625,8 @@ object App {
         v.rev += 1
         dataVersion++
         persist()
+        // 已登录 Bitwarden：带 bwId 的条目也删到 Bitwarden（移入它的回收站）
+        if (bwHasSession() && !it.fields["bwId"].isNullOrBlank()) bwPushChanges()
     }
 
     /** 从回收站恢复条目：清掉墓碑标记并刷新修改时间，下次同步会传播到其他设备 */
@@ -638,6 +640,8 @@ object App {
         dataVersion++
         persist()
         toast("已恢复「${it.title}」")
+        // 之前删到过 Bitwarden（还在它的回收站里）：也恢复回来
+        if (bwHasSession() && it.fields[BW_DELETED] == "1") bwPushChanges()
     }
 
     /** 清空回收站：永久移除墓碑条目（删除已同步到各设备后才会收敛） */
@@ -771,19 +775,27 @@ object App {
         }
     }
 
-    /** 主页 ⟳：先 WebDAV 同步，再拉取 Bitwarden（有会话时），然后把新增密码推送到 Bitwarden */
+    /** 主页 ⟳：先 WebDAV 同步，再拉取 Bitwarden（有会话时），然后把本地的新增 / 删除 / 恢复推到 Bitwarden */
     fun syncAll() {
         syncNow(silent = true) { _ ->
             if (bwHasSession()) {
-                bwPullAgain { _ -> bwPushNew { _ -> } }
+                bwPullAgain { _ -> bwPushChanges { _ -> } }
             } else {
-                bwPushNew { _ -> }
+                bwPushChanges { _ -> }
             }
         }
     }
 
-    /** 把本地没有 bwId 的密码 / 笔记条目推送到 Bitwarden（POST /api/ciphers） */
-    fun bwPushNew(onDone: ((String?) -> Unit)? = null) {
+    /** 本地已删、Bitwarden 侧也已经删掉（移入回收站）的标记；没有这个标记的墓碑条目 = 还欠 Bitwarden 一次删除 */
+    private const val BW_DELETED = "bwDeleted"
+
+    /**
+     * 把本地待同步的 Bitwarden 变更推上去：
+     * - 本地新增、还没有 bwId 的密码 / 笔记 → POST /api/ciphers，成功写回 bwId
+     * - 本地已删除、Bitwarden 还没删过的（有 bwId、没有 bwDeleted 标记）→ DELETE /api/ciphers/{id}（进 Bitwarden 回收站）
+     * - 本地从回收站恢复、Bitwarden 还在回收站里的（bwDeleted 标记，且本地未删除）→ PUT /api/ciphers/{id}/restore
+     */
+    fun bwPushChanges(onDone: ((String?) -> Unit)? = null) {
         if (!bwHasSession()) {
             onDone?.invoke(null)
             return
@@ -800,7 +812,13 @@ object App {
         val newItems = v.items.filter {
             !it.deleted && (it.type == "password" || it.type == "note") && it.fields["bwId"].isNullOrBlank()
         }
-        if (newItems.isEmpty()) {
+        val deleteItems = v.items.filter {
+            it.deleted && !it.fields["bwId"].isNullOrBlank() && it.fields[BW_DELETED].isNullOrBlank()
+        }
+        val restoreItems = v.items.filter {
+            !it.deleted && !it.fields["bwId"].isNullOrBlank() && it.fields[BW_DELETED] == "1"
+        }
+        if (newItems.isEmpty() && deleteItems.isEmpty() && restoreItems.isEmpty()) {
             bwPushPending = false
             onDone?.invoke(null)
             return
@@ -813,48 +831,105 @@ object App {
                 val server = Prefs.bwServer(appContext)
                 val deviceId = Prefs.bwDevice(appContext)
                 val key = Prefs.bwUserKey(appContext) ?: throw Exception("会话数据失效，请重新登录 Bitwarden")
-                val refresh = Prefs.bwRefresh(appContext) ?: throw Exception("会话数据失效，请重新登录 Bitwarden")
-                val result = withContext(Dispatchers.IO) {
-                    com.passvault.app.bitwarden.BwImport.pushNew(server, deviceId, key, refresh, newItems)
-                }
-                // 推送期间锁屏：远端已经写入，但本地不应再修改内存/状态；下次拉取会按内容认领
-                if (session != authGeneration) {
-                    err = "已锁定，推送结果未写回本地"
-                    bwStatus = err
-                    return@launch
-                }
-                for ((itemId, cipherId) in result.pushedIds) {
-                    v.items.find { it.id == itemId }?.let {
-                        it.fields["bwId"] = cipherId
-                        com.passvault.app.data.History.record(it.fields, com.passvault.app.bitwarden.BwMerge.PUSH_ACTION)
+                var refresh = Prefs.bwRefresh(appContext) ?: throw Exception("会话数据失效，请重新登录 Bitwarden")
+                val doneParts = mutableListOf<String>()
+                var failMsg: String? = null
+
+                // 1) 删除：本地已删除的带 bwId 条目 → Bitwarden 回收站
+                val deleteIds = deleteItems.mapNotNull { it.fields["bwId"] }
+                if (deleteIds.isNotEmpty()) {
+                    val res = withContext(Dispatchers.IO) {
+                        com.passvault.app.bitwarden.BwImport.deleteCiphers(server, deviceId, refresh, deleteIds)
+                    }
+                    res.newRefresh?.let { refresh = it; Prefs.setBwRefresh(appContext, it) }
+                    if (session != authGeneration) {
+                        err = "已锁定，推送结果未写回本地"
+                        bwStatus = err
+                        return@launch
+                    }
+                    res.deletedIds.forEach { id ->
+                        v.items.firstOrNull { it.fields["bwId"] == id }?.fields?.put(BW_DELETED, "1")
+                    }
+                    if (res.deletedIds.isNotEmpty()) doneParts += "已删除 ${res.deletedIds.size} 条"
+                    if (res.failed.isNotEmpty()) {
+                        failMsg = "Bitwarden 删除失败：" + res.failed.values.first()
+                        res.failed.forEach { (id, m) -> AppLog.log("bw", "删除 Bitwarden 条目 $id 失败：$m") }
                     }
                 }
-                result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
-                dataVersion++
-                bwStatus = "已推送 ${result.pushedIds.size} 条到 Bitwarden"
-                persist()
-            } catch (e: com.passvault.app.bitwarden.BwImport.PartialPushException) {
-                e.result.pushedIds.forEach { (itemId, cipherId) ->
-                    v.items.find { it.id == itemId }?.apply {
-                        fields["bwId"] = cipherId
-                        com.passvault.app.data.History.record(fields, com.passvault.app.bitwarden.BwMerge.PUSH_ACTION)
+
+                // 2) 恢复：本地从回收站恢复、Bitwarden 还在回收站里的条目
+                val restoreIds = restoreItems.mapNotNull { it.fields["bwId"] }
+                if (restoreIds.isNotEmpty()) {
+                    val res = withContext(Dispatchers.IO) {
+                        com.passvault.app.bitwarden.BwImport.restoreCiphers(server, deviceId, refresh, restoreIds)
+                    }
+                    res.newRefresh?.let { refresh = it; Prefs.setBwRefresh(appContext, it) }
+                    if (session != authGeneration) {
+                        err = "已锁定，推送结果未写回本地"
+                        bwStatus = err
+                        return@launch
+                    }
+                    res.restoredIds.forEach { id ->
+                        v.items.firstOrNull { it.fields["bwId"] == id }?.fields?.remove(BW_DELETED)
+                    }
+                    if (res.restoredIds.isNotEmpty()) doneParts += "已恢复 ${res.restoredIds.size} 条"
+                    if (res.failed.isNotEmpty()) {
+                        failMsg = failMsg ?: ("Bitwarden 恢复失败：" + res.failed.values.first())
+                        res.failed.forEach { (id, m) -> AppLog.log("bw", "恢复 Bitwarden 条目 $id 失败：$m") }
                     }
                 }
-                e.result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
+
+                // 3) 新增：没有 bwId 的密码 / 笔记 → POST /api/ciphers
+                if (newItems.isNotEmpty()) {
+                    try {
+                        val result = withContext(Dispatchers.IO) {
+                            com.passvault.app.bitwarden.BwImport.pushNew(server, deviceId, key, refresh, newItems)
+                        }
+                        // 推送期间锁屏：远端已经写入，但本地不应再修改内存/状态；下次拉取会按内容认领
+                        if (session != authGeneration) {
+                            err = "已锁定，推送结果未写回本地"
+                            bwStatus = err
+                            return@launch
+                        }
+                        for ((itemId, cipherId) in result.pushedIds) {
+                            v.items.find { it.id == itemId }?.let {
+                                it.fields["bwId"] = cipherId
+                                com.passvault.app.data.History.record(it.fields, com.passvault.app.bitwarden.BwMerge.PUSH_ACTION)
+                            }
+                        }
+                        result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
+                        if (result.pushedIds.isNotEmpty()) doneParts += "已推送 ${result.pushedIds.size} 条"
+                    } catch (e: com.passvault.app.bitwarden.BwImport.PartialPushException) {
+                        e.result.pushedIds.forEach { (itemId, cipherId) ->
+                            v.items.find { it.id == itemId }?.apply {
+                                fields["bwId"] = cipherId
+                                com.passvault.app.data.History.record(fields, com.passvault.app.bitwarden.BwMerge.PUSH_ACTION)
+                            }
+                        }
+                        e.result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
+                        failMsg = failMsg ?: (e.message ?: e.toString())
+                        err = e.message ?: e.toString()
+                    }
+                }
+
                 dataVersion++
+                bwStatus = when {
+                    failMsg != null && doneParts.isEmpty() -> "推送到 Bitwarden 失败：$failMsg"
+                    failMsg != null -> doneParts.joinToString(" · ") + " · $failMsg"
+                    doneParts.isNotEmpty() -> doneParts.joinToString(" · ") + "（Bitwarden）"
+                    else -> bwStatus
+                }
                 persist()
-                err = e.message ?: e.toString()
-                bwStatus = "部分推送成功：$err"
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
                 bwStatus = "推送到 Bitwarden 失败：$err"
             } finally {
                 bwPushing = false
                 onDone?.invoke(err)
-                // 推送期间又新增了条目（或拉取刚结束）：把剩下的补推一次
+                // 推送期间又新增 / 删除 / 恢复了条目（或拉取刚结束）：把剩下的补推一次
                 if (bwPushPending) {
                     bwPushPending = false
-                    bwPushNew()
+                    bwPushChanges()
                 }
             }
         }
@@ -1748,10 +1823,10 @@ object App {
             } finally {
                 bwPulling = false
                 onDone(err)
-                // 拉取期间本来就攒着待推送的条目（例如刚新增的密码 / 笔记）：拉取结束立刻补推
+                // 拉取期间本来就攒着待推送的变更（例如刚新增的密码 / 笔记）：拉取结束立刻补推
                 if (bwPushPending && !bwPushing) {
                     bwPushPending = false
-                    bwPushNew()
+                    bwPushChanges()
                 }
             }
         }

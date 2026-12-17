@@ -116,6 +116,57 @@ object BwImport {
         return PushResult(ids, newRefresh)
     }
 
+    /** 批量删除的结果：成功的 cipherId、失败的 cipherId → 原因、新的 refreshToken */
+    data class DeleteResult(
+        val deletedIds: Set<String>,
+        val failed: Map<String, String> = emptyMap(),
+        val newRefresh: String? = null,
+    )
+
+    /**
+     * 把本地已删除的条目移入 Bitwarden 回收站（DELETE /api/ciphers/{id}）。
+     * 单条失败不影响其它条目；失败原因返回给调用方（下次同步可重试）。
+     */
+    fun deleteCiphers(server: String, deviceId: String, refreshToken: String, cipherIds: List<String>): DeleteResult {
+        val client = BwClient(server)
+        val (token, newRefresh) = client.tokenRefresh(refreshToken, deviceId)
+        val done = mutableSetOf<String>()
+        val failed = mutableMapOf<String, String>()
+        for (id in cipherIds) {
+            try {
+                client.deleteCipher(token, id)
+                done += id
+            } catch (e: Exception) {
+                failed[id] = e.message ?: e.javaClass.simpleName
+            }
+        }
+        return DeleteResult(done, failed, newRefresh)
+    }
+
+    /** 批量恢复的结果：成功恢复的 cipherId、失败的 cipherId → 原因 */
+    data class RestoreResult(
+        val restoredIds: Set<String>,
+        val failed: Map<String, String> = emptyMap(),
+        val newRefresh: String? = null,
+    )
+
+    /** 把本地从回收站恢复的条目在 Bitwarden 侧也恢复出来（PUT /api/ciphers/{id}/restore） */
+    fun restoreCiphers(server: String, deviceId: String, refreshToken: String, cipherIds: List<String>): RestoreResult {
+        val client = BwClient(server)
+        val (token, newRefresh) = client.tokenRefresh(refreshToken, deviceId)
+        val done = mutableSetOf<String>()
+        val failed = mutableMapOf<String, String>()
+        for (id in cipherIds) {
+            try {
+                client.restoreCipher(token, id)
+                done += id
+            } catch (e: Exception) {
+                failed[id] = e.message ?: e.javaClass.simpleName
+            }
+        }
+        return RestoreResult(done, failed, newRefresh)
+    }
+
     /**
      * 本地条目 → Bitwarden cipher 请求 JSON（POST /api/ciphers 的 body）：
      * - password → Login（type 1，顶层 + login 双写，兼容各服务端版本）

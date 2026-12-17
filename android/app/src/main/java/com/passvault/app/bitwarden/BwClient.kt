@@ -149,6 +149,34 @@ class BwClient(serverBase: String) {
         }
     }
 
+    /** 把条目移入 Bitwarden 回收站（DELETE /api/ciphers/{id}，官方客户端删除条目用的同一个接口）。已经不存在（404）视为成功 */
+    fun deleteCipher(accessToken: String, cipherId: String) {
+        val req = Request.Builder()
+            .url(api("/ciphers/$cipherId"))
+            .header("Authorization", "Bearer $accessToken")
+            .delete()
+            .build()
+        exec(req).use { resp ->
+            if (resp.code == 404) return
+            if (resp.code == 401) throw BwApiException("登录已过期，请重新登录")
+            if (!resp.isSuccessful) throw BwApiException("删除失败 HTTP ${resp.code}")
+        }
+    }
+
+    /** 从 Bitwarden 回收站恢复条目（PUT /api/ciphers/{id}/restore）；已经不存在（404）视为无需恢复 */
+    fun restoreCipher(accessToken: String, cipherId: String) {
+        val req = Request.Builder()
+            .url(api("/ciphers/$cipherId/restore"))
+            .header("Authorization", "Bearer $accessToken")
+            .put(ByteArray(0).toRequestBody(null))
+            .build()
+        exec(req).use { resp ->
+            if (resp.code == 404) return
+            if (resp.code == 401) throw BwApiException("登录已过期，请重新登录")
+            if (!resp.isSuccessful) throw BwApiException("恢复失败 HTTP ${resp.code}")
+        }
+    }
+
     fun sync(accessToken: String): BwSync {
         val req = Request.Builder()
             .url(api("/sync"))
