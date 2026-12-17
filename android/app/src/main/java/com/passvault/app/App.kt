@@ -1875,6 +1875,8 @@ object App {
         Prefs.clearBw(appContext)
         BwLogin.pendingTwoFactor = null
         bwStatus = "未登录"
+        // 列表 / 详情里的「🔗已关联 Bitwarden」标记跟着登录状态显示，退出后要立刻刷新掉
+        dataVersion++
     }
 
     /** 登录路径：直接拿到 sync 响应，映射后走同一合并入口 */

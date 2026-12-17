@@ -380,15 +380,18 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
         // Bitwarden 关联状态：带 bwId 的才是和 Bitwarden 关联的那一条（重复时认这条）
         DetailLabel("Bitwarden")
         val bwId = item.fields["bwId"]
+        val bwSession = App.bwHasSession()
         Text(
             when {
                 bwId.isNullOrBlank() -> "未关联（只在 PassVault 本机）"
+                !bwSession -> "Bitwarden 未登录（此条曾关联，重新登录后恢复同步）"
                 item.fields["bwDeleted"] == "1" -> "已关联 · Bitwarden 侧还在回收站"
                 !item.fields["bwDirty"].isNullOrBlank() -> "已关联 · 有修改待推送到 Bitwarden"
                 else -> "🔗 已关联 Bitwarden"
             },
             fontSize = 13.5.sp,
-            color = if (bwId.isNullOrBlank()) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.primary,
+            color = if (bwId.isNullOrBlank() || !bwSession) MiuixTheme.colorScheme.onSurfaceVariantSummary
+            else MiuixTheme.colorScheme.primary,
             modifier = Modifier.padding(top = 3.dp),
         )
         if (dl != null && dl <= 30) {

@@ -1,3 +1,10 @@
+# PassVault v1.10.1
+
+- 退出 Bitwarden 登录后，列表里的 🔗 标记不再显示；详情页改为「Bitwarden 未登录（此条曾关联，重新登录后恢复同步）」。bwId 仍保留在条目里，重新登录后继续认这条。
+- 确认 bwId / bwDirty / bwDeleted 这些 Bitwarden 记账字段只写进 KDBX 的 PV_Data（条目 customData），不占标准字段或自定义字段：在 KeePassXC / KeePassDX 等客户端里，条目显示的信息完全不受影响（补了单元测试覆盖）。
+
+验证：187 项单元测试通过。
+
 # PassVault v1.10.0
 
 ## Bitwarden 修改同步

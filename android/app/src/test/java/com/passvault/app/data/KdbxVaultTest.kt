@@ -443,4 +443,28 @@ class KdbxVaultTest {
         assertTrue(got.entries.first { it.key == "卡号" }.secret)
     }
 
+    @Test
+    fun `bitwarden bookkeeping fields stay invisible to other kdbx clients`() {
+        // bwId / bwDirty / bwDeleted 只属于本地记账：写进 PV_Data（KDBX customData），
+        // 不占标准字段和自定义字段，KeePassXC / KeePassDX 里看到的完全信息不变
+        val item = VaultItem(id = "66666666-6666-4666-8666-666666666666", type = "password", title = "带 bwId 的条目").apply {
+            fields["username"] = "u"
+            fields["password"] = "p"
+            fields["bwId"] = "cipher-123"
+            fields["bwDirty"] = "1700000000000"
+        }
+        val bytes = KdbxVault.encode(Vault(items = mutableListOf(item)), fixturePassword)
+        val db = KeePassDatabase.decode(ByteArrayInputStream(bytes), fixtureCredentials)
+        val entry = db.content.group.groups.flatMap { it.entries }.single { it.fields["Title"]?.content == "带 bwId 的条目" }
+        assertTrue(entry.fields.keys.none { it == "bwId" || it == "bwDirty" || it == "bwDeleted" })
+        assertEquals("u", entry.fields["UserName"]?.content)
+        assertEquals("p", entry.fields["Password"]?.content)
+        assertTrue(entry.customData.getValue("PV_Data").value.contains("bwId"))
+
+        // 解码回来 bwId 还在（重新登录 Bitwarden 后继续认这条）
+        val back = KdbxVault.decode(bytes, fixturePassword).items.single { it.id == item.id }
+        assertEquals("cipher-123", back.fields["bwId"])
+        assertEquals("1700000000000", back.fields["bwDirty"])
+    }
+
 }

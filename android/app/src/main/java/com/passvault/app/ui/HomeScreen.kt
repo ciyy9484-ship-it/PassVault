@@ -726,8 +726,8 @@ private fun AccountRow(item: VaultItem, dataVersion: Int) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                // 已关联 Bitwarden（带 bwId）的条目：标题旁标一个小链子
-                if (!item.fields["bwId"].isNullOrBlank()) {
+                // 已关联 Bitwarden（带 bwId）的条目：标题旁标一个小链子（退出 Bitwarden 登录后不再显示）
+                if (!item.fields["bwId"].isNullOrBlank() && App.bwHasSession()) {
                     Text("🔗", fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
                 }
             }
@@ -1068,8 +1068,8 @@ private fun NoteCard(item: VaultItem, modifier: Modifier) {
                         .weight(1f)
                         .padding(start = 9.dp),
                 )
-                // 已关联 Bitwarden（带 bwId）的笔记：标题旁标一个小链子
-                if (!item.fields["bwId"].isNullOrBlank()) {
+                // 已关联 Bitwarden（带 bwId）的笔记：标题旁标一个小链子（退出 Bitwarden 登录后不再显示）
+                if (!item.fields["bwId"].isNullOrBlank() && App.bwHasSession()) {
                     Text("🔗", fontSize = 11.sp, modifier = Modifier.padding(start = 2.dp))
                 }
             }
