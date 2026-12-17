@@ -1664,6 +1664,7 @@ object App {
         stateGeneration++
         VaultStore.clearCache(appContext)
         Prefs.wipe(appContext)
+        bwSessionCache = null
         // 设置已清空：内存里的外观状态也回到默认，界面和 Prefs 保持一致
         themeColor = AppThemes.default.id
         themeMode = ThemeMode.System
@@ -1703,13 +1704,24 @@ object App {
         val providers: List<Int>,
     )
 
+    /**
+     * bwHasSession 的结果缓存。
+     * 它要经 Keystore 解密两份凭据，一次要几毫秒；而列表每一行组合时都会问一次
+     * （「🔗 已关联 Bitwarden」标记），登录过 Bitwarden 之后不能每次都解密。
+     * 登录成功 / 退出 / 清空数据时置空失效。
+     */
+    @Volatile private var bwSessionCache: Boolean? = null
+
     /** 是否有可用的已保存会话（可免主密码重新拉取） */
     fun bwHasSession(): Boolean {
+        bwSessionCache?.let { return it }
         val ctx = appContext
-        return Prefs.bwServer(ctx).isNotBlank() &&
+        val v = Prefs.bwServer(ctx).isNotBlank() &&
             Prefs.bwEmail(ctx).isNotBlank() &&
             Prefs.bwUserKey(ctx) != null &&
             Prefs.bwRefresh(ctx) != null
+        bwSessionCache = v
+        return v
     }
 
     fun bwConfigured(): Boolean {
@@ -1873,6 +1885,7 @@ object App {
 
     fun bwLogout() {
         Prefs.clearBw(appContext)
+        bwSessionCache = false
         BwLogin.pendingTwoFactor = null
         bwStatus = "未登录"
         // 列表 / 详情里的「🔗已关联 Bitwarden」标记跟着登录状态显示，退出后要立刻刷新掉
@@ -1907,6 +1920,7 @@ object App {
             val ctx = appContext
             result.userKey?.let { Prefs.setBwUserKey(ctx, it) }
             result.refreshToken?.let { Prefs.setBwRefresh(ctx, it) }
+            bwSessionCache = null // 会话刚写入：让 bwHasSession 重新计算
         }
         dataVersion++ // items 原地合并，驱动列表即时刷新
         val extras = listOfNotNull(

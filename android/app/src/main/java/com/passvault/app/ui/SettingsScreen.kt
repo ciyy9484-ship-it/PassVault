@@ -406,7 +406,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     modifier = Modifier.heightIn(min = 48.dp),
                                     value = davSyncPw,
                                     onValueChange = { davSyncPw = it },
-                                    label = if (Prefs.syncPass(ctx) != null)
+                                    label = if (Prefs.hasSyncPass(ctx))
                                         "同步库密码（已保存，留空不修改）"
                                     else
                                         "同步库密码（所有设备共用一个）",
@@ -726,6 +726,10 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     }
 
                     "bitwarden" -> {
+                        // 读 dataVersion：登录 / 退出后本页的会话相关行立即刷新。
+                        // 会话状态要在这里取成局部变量再传进 lambda：写在 Card 的 lambda 里会被跳过重组，退出后界面不刷新
+                        App.dataVersion
+                        val bwSession = App.bwHasSession()
                         SmallTitle(text = "Bitwarden 导入")
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column {
@@ -734,7 +738,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     summary = "登录官方云端或 Vaultwarden，拉取条目并入保险库",
                                     onClick = { App.screen = com.passvault.app.Screen.BW_LOGIN },
                                 )
-                                if (App.bwHasSession()) {
+                                if (bwSession) {
                                     SuperArrow(
                                         title = "⟳ 重新拉取",
                                         summary = "用已保存会话免主密码增量更新",

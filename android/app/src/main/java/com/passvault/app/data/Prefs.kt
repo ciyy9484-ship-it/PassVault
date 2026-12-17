@@ -104,6 +104,9 @@ object Prefs {
         }
     }
 
+    /** 是否保存过同步库密码：只看键在不在，不做 Keystore 解密（设置页组合时会判断） */
+    fun hasSyncPass(ctx: Context): Boolean = sp(ctx).contains(K_SYNC_PASS)
+
     fun setSyncPass(ctx: Context, pass: String) {
         val edit = sp(ctx).edit()
         if (pass.isBlank()) edit.remove(K_SYNC_PASS)
