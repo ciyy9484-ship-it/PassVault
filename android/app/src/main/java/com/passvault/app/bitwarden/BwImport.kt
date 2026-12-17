@@ -167,6 +167,37 @@ object BwImport {
         return RestoreResult(done, failed, newRefresh)
     }
 
+    /** 批量更新的结果：成功更新的 cipherId、失败的 cipherId → 原因 */
+    data class UpdateResult(
+        val updatedIds: Set<String>,
+        val failed: Map<String, String> = emptyMap(),
+        val newRefresh: String? = null,
+    )
+
+    /**
+     * 把本地修改过的条目推回 Bitwarden（PUT /api/ciphers/{id}）。
+     * 请求体与新建相同（[buildCipherJson]，登录 → Login，笔记 → SecureNote），逐条更新，单条失败不影响其它。
+     */
+    fun updateCiphers(server: String, deviceId: String, userKey: ByteArray, refreshToken: String, items: List<VaultItem>): UpdateResult {
+        if (userKey.size != 64) throw BwImportException("本地会话数据失效，请重新登录")
+        val client = BwClient(server)
+        val (token, newRefresh) = client.tokenRefresh(refreshToken, deviceId)
+        val enc = userKey.copyOfRange(0, 32)
+        val mac = userKey.copyOfRange(32, 64)
+        val done = mutableSetOf<String>()
+        val failed = mutableMapOf<String, String>()
+        for (item in items) {
+            val id = item.fields["bwId"] ?: continue
+            try {
+                client.updateCipher(token, id, buildCipherJson(item, enc, mac))
+                done += id
+            } catch (e: Exception) {
+                failed[id] = e.message ?: e.javaClass.simpleName
+            }
+        }
+        return UpdateResult(done, failed, newRefresh)
+    }
+
     /**
      * 本地条目 → Bitwarden cipher 请求 JSON（POST /api/ciphers 的 body）：
      * - password → Login（type 1，顶层 + login 双写，兼容各服务端版本）

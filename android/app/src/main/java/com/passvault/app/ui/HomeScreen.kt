@@ -716,14 +716,21 @@ private fun AccountRow(item: VaultItem, dataVersion: Int) {
                 .weight(1f)
                 .padding(start = 12.dp)
         ) {
-            Text(
-                item.title,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    item.title,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                // 已关联 Bitwarden（带 bwId）的条目：标题旁标一个小链子
+                if (!item.fields["bwId"].isNullOrBlank()) {
+                    Text("🔗", fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
+                }
+            }
             val sub = item.fields["username"]?.takeIf { it.isNotBlank() } ?: itemSummary(item)
             if (sub.isNotBlank()) {
                 Text(
@@ -1061,6 +1068,10 @@ private fun NoteCard(item: VaultItem, modifier: Modifier) {
                         .weight(1f)
                         .padding(start = 9.dp),
                 )
+                // 已关联 Bitwarden（带 bwId）的笔记：标题旁标一个小链子
+                if (!item.fields["bwId"].isNullOrBlank()) {
+                    Text("🔗", fontSize = 11.sp, modifier = Modifier.padding(start = 2.dp))
+                }
             }
             val lines = previewLines(item)
             if (lines.isNotEmpty()) {

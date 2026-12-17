@@ -271,6 +271,45 @@ class BwImportFlowTest {
     }
 
     @Test
+    fun `updating a cipher calls PUT and reports failures`() {
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"access_token":"mock-token-upd","refresh_token":"mock-refresh-upd","expires_in":3600}""")
+                .setHeader("Content-Type", "application/json"),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        server.enqueue(MockResponse().setResponseCode(500).setBody(""))
+
+        val enc = ByteArray(32) { (it + 1).toByte() }
+        val mac = ByteArray(32) { (it + 41).toByte() }
+        val item1 = com.passvault.app.data.VaultItem(
+            id = "i1", type = "password", title = "站点 A",
+            fields = mutableMapOf("bwId" to "c1", "username" to "u", "password" to "new-pw"),
+        )
+        val item2 = com.passvault.app.data.VaultItem(
+            id = "i2", type = "note", title = "笔记 B",
+            fields = mutableMapOf("bwId" to "c2", "content" to "新正文"),
+        )
+        val result = BwImport.updateCiphers(
+            server.url("/").toString(), "device-1", enc + mac, "mock-refresh-xyz", listOf(item1, item2),
+        )
+
+        assertEquals(setOf("c1"), result.updatedIds)
+        assertEquals(setOf("c2"), result.failed.keys)
+        val token = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("/identity/connect/token", token.path)
+        val put = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("PUT", put.method)
+        assertEquals("/api/ciphers/c1", put.path)
+        assertEquals("Bearer mock-token-upd", put.getHeader("Authorization"))
+        assertTrue(put.body.readUtf8().contains("\"type\":1"))
+        val put2 = server.takeRequest(1, TimeUnit.SECONDS)!!
+        assertEquals("PUT", put2.method)
+        assertEquals("/api/ciphers/c2", put2.path)
+        assertTrue(put2.body.readUtf8().contains("\"type\":2"))
+    }
+
+    @Test
     fun `wrong password surfaces friendly error`() {
         server.enqueue(
             MockResponse().setBody("""{"kdf":0,"kdfIterations":100000}""").setHeader("Content-Type", "application/json"),

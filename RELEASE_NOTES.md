@@ -1,3 +1,19 @@
+# PassVault v1.10.0
+
+## Bitwarden 修改同步
+
+- 本地修改带 bwId 的密码 / 笔记（编辑内容、切换收藏）后，会自动 PUT /api/ciphers/{id} 把改动推回 Bitwarden；之前只有新增 / 删除 / 恢复会推。
+- 改动会在条目的 bwDirty 字段记一个时间戳：推送成功才清掉；推送过程中又改了同一条，标记会变，下一轮会再推一次，不会漏。
+- 修改只针对 password（Login）和 note（SecureNote）——这两种在 Bitwarden 那边类型明确；其它类型（自定义等）的改动仍只保存在本机。
+- 新增 / 删除 / 恢复 / 修改共用同一把 token 刷新锁；失败会保留标记，下次保存或点主页 ⟳ 重试。
+
+## 怎么看出哪条和 Bitwarden 关联（带 bwId）
+
+- 密码列表、笔记卡片的标题旁会出现 🔗：有它 = 这条带 bwId（Bitwarden 上有关联条目）；没有 = 只在 PassVault 本机。
+- 详情页新增「Bitwarden」一栏：显示 未关联（只在 PassVault 本机）/ 🔗 已关联 Bitwarden / 已关联 · 有修改待推送到 Bitwarden / 已关联 · Bitwarden 侧还在回收站。
+
+验证：186 项单元测试通过（新增 PUT 更新、bwDirty 记账字段等用例）。
+
 # PassVault v1.9.5
 
 本版把本地删除 / 恢复也同步到 Bitwarden。

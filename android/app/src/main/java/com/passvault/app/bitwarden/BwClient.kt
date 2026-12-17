@@ -177,6 +177,23 @@ class BwClient(serverBase: String) {
         }
     }
 
+    /** PUT /api/ciphers/{id}：更新已有条目（body 和新建用的 cipher JSON 一样），返回服务端响应 JSON */
+    fun updateCipher(accessToken: String, cipherId: String, bodyJson: String): String {
+        val req = Request.Builder()
+            .url(api("/ciphers/$cipherId"))
+            .header("Authorization", "Bearer $accessToken")
+            .header("Content-Type", "application/json")
+            .put(bodyJson.toRequestBody("application/json".toMediaType()))
+            .build()
+        exec(req).use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (resp.code == 401) throw BwApiException("登录已过期，请重新登录")
+            if (resp.code == 404) throw BwApiException("Bitwarden 上找不到该条目（可能已被彻底删除）")
+            if (!resp.isSuccessful) throw BwApiException("更新失败 HTTP ${resp.code}")
+            return text
+        }
+    }
+
     fun sync(accessToken: String): BwSync {
         val req = Request.Builder()
             .url(api("/sync"))

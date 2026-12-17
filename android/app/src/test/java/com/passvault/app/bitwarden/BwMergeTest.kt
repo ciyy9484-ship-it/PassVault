@@ -297,6 +297,17 @@ class BwMergeTest {
         )
 
     @Test
+    fun `bw bookkeeping flags do not look like a change`() {
+        // bwDirty / bwDeleted 只是本地记账字段，Bitwarden 里没有，不能被当成内容改动
+        val item = local(updatedAt = 1_000).apply { fields["bwDirty"] = "1" }
+        val vault = Vault(items = mutableListOf(item))
+        val report = BwMerge.apply(vault, pull(remote(), revisions = mapOf(bwId to 5_000)))
+        assertEquals(1, report.unchanged)
+        assertEquals(0, report.updated)
+        assertEquals("1", vault.items.single().fields["bwDirty"])
+    }
+
+    @Test
     fun `an identical local note is claimed instead of duplicated`() {
         // 笔记不再每次拉取都新增一份：本地已有同标题+同正文的笔记时直接认领
         val vault = Vault(items = mutableListOf(note("local-note", content = "第一行\n第二行")))

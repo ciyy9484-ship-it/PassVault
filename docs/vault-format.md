@@ -79,6 +79,7 @@ Android 端「Bitwarden 登录拉取」把 Bitwarden / Vaultwarden 条目解密�
 - 本地已有同标题+账号+密码的登录（或同标题+同正文的笔记）且还没有 `bwId` 时，拉取会认领本地那一条而不是新建；和带 `bwId` 的条目内容相同的本地无主条目会在拉取时合并收起（进回收站）
 - 推送：本地新增且无 `bwId` 的 `password` → Login、`note` → SecureNote（正文、收藏、自定义字段），在保存时（已登录 Bitwarden）或点主页 ⟳ 时经 POST /api/ciphers 推送，成功后写回 `bwId`
 - 删除 / 恢复：本地删除带 `bwId` 的条目时会调 DELETE /api/ciphers/{id} 把 Bitwarden 上的同一条目移入其回收站（成功后在该条目上写 `bwDeleted=1`）；从回收站恢复这类条目时调 PUT /api/ciphers/{id}/restore 并清掉 `bwDeleted`。失败会保留待同步状态，下次同步重试
+- 修改：本地编辑带 `bwId` 的 `password` / `note`（含切换收藏）会在条目上写 `bwDirty=<时间戳>`，随后 PUT /api/ciphers/{id}（请求体同新建）推回 Bitwarden，成功后清掉 `bwDirty`；推送期间又改过则保留标记下一轮再推。`bwDirty` / `bwDeleted` 属于本地记账字段，不参与内容比较
 - 类型映射：Login → `password`；SecureNote → `note`（`content` = 解密后的备注）；Card / Identity → `custom`（用 `entries`）
 - Bitwarden 自定义字段 → `entries`（Hidden 字段 `secret=true`；Boolean 字段存 `"true"`/`"false"`）。其他条目类型也可以在 `entries` 中保留从 Bitwarden 导入的自定义字段
 - Bitwarden 文件夹名 → 条目 `tags`（单标签）

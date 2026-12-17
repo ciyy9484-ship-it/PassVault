@@ -608,12 +608,15 @@ object App {
         }
         // 笔记的附件/插图在保存后才真正提交，待新缓存落盘再删旧文件
         val cleanup = if (item.type == "note") finishNoteEdit(item, commit = true) else null
+        // 编辑已关联 Bitwarden 的登录 / 笔记：标成待更新（bwDirty 记的是这次修改的时间戳），随后 PUT 回 Bitwarden
+        val bwLinked = !item.fields["bwId"].isNullOrBlank() && (item.type == "password" || item.type == "note")
+        if (!isNew && bwLinked) item.fields[BW_DIRTY] = System.currentTimeMillis().toString()
         v.rev += 1
         v.updatedAt = System.currentTimeMillis()
         dataVersion++
         persist(cleanup)
-        // 已登录 Bitwarden 时，新增的密码 / 笔记顺手推到云端；bwPushChanges 只挑还没有 bwId 的条目
-        if (isNew && (item.type == "password" || item.type == "note") && bwHasSession()) bwPushChanges()
+        // 已登录 Bitwarden 时，新增 / 修改的密码、笔记推到云端
+        if (bwHasSession() && (isNew || bwLinked)) bwPushChanges()
     }
 
     fun deleteItem(id: String) {
@@ -665,9 +668,13 @@ object App {
         val it = v.items.find { it.id == id } ?: return
         it.favorite = !it.favorite
         it.touch()
+        // 收藏状态也是 Bitwarden cipher 的一部分：关联条目改了就标待更新
+        val bwLinked = !it.fields["bwId"].isNullOrBlank() && (it.type == "password" || it.type == "note")
+        if (bwLinked) it.fields[BW_DIRTY] = System.currentTimeMillis().toString()
         v.rev += 1
         dataVersion++
         persist()
+        if (bwLinked && bwHasSession()) bwPushChanges()
     }
 
     internal fun reorderNote(sourceId: String, targetId: String, afterTarget: Boolean, sort: NoteSort): Boolean {
@@ -788,12 +795,15 @@ object App {
 
     /** 本地已删、Bitwarden 侧也已经删掉（移入回收站）的标记；没有这个标记的墓碑条目 = 还欠 Bitwarden 一次删除 */
     private const val BW_DELETED = "bwDeleted"
+    /** 本地改过、还没推回 Bitwarden 的标记（保存 / 收藏变化时打上，PUT 成功后清掉） */
+    private const val BW_DIRTY = "bwDirty"
 
     /**
      * 把本地待同步的 Bitwarden 变更推上去：
      * - 本地新增、还没有 bwId 的密码 / 笔记 → POST /api/ciphers，成功写回 bwId
      * - 本地已删除、Bitwarden 还没删过的（有 bwId、没有 bwDeleted 标记）→ DELETE /api/ciphers/{id}（进 Bitwarden 回收站）
      * - 本地从回收站恢复、Bitwarden 还在回收站里的（bwDeleted 标记，且本地未删除）→ PUT /api/ciphers/{id}/restore
+     * - 本地改过的（bwDirty 标记；仅 password / note，Bitwarden 那边类型明确）→ PUT /api/ciphers/{id}
      */
     fun bwPushChanges(onDone: ((String?) -> Unit)? = null) {
         if (!bwHasSession()) {
@@ -818,7 +828,11 @@ object App {
         val restoreItems = v.items.filter {
             !it.deleted && !it.fields["bwId"].isNullOrBlank() && it.fields[BW_DELETED] == "1"
         }
-        if (newItems.isEmpty() && deleteItems.isEmpty() && restoreItems.isEmpty()) {
+        val updateItems = v.items.filter {
+            !it.deleted && (it.type == "password" || it.type == "note") &&
+                !it.fields["bwId"].isNullOrBlank() && !it.fields[BW_DIRTY].isNullOrBlank() && it.fields[BW_DELETED] != "1"
+        }
+        if (newItems.isEmpty() && deleteItems.isEmpty() && restoreItems.isEmpty() && updateItems.isEmpty()) {
             bwPushPending = false
             onDone?.invoke(null)
             return
@@ -879,7 +893,32 @@ object App {
                     }
                 }
 
-                // 3) 新增：没有 bwId 的密码 / 笔记 → POST /api/ciphers
+                // 3) 修改：本地改过的登录 / 笔记 → PUT /api/ciphers/{id}
+                if (updateItems.isNotEmpty()) {
+                    // 记下推送前的 bwDirty 标记值：推送期间用户又改了这一条，标记会变，成功后不能清掉它
+                    // （否则第二次修改就漏推了）。标记没变才清，变了留给下一轮补推。
+                    val dirtyMarkers = updateItems.associate { it.fields["bwId"] to it.fields[BW_DIRTY] }
+                    val res = withContext(Dispatchers.IO) {
+                        com.passvault.app.bitwarden.BwImport.updateCiphers(server, deviceId, key, refresh, updateItems)
+                    }
+                    res.newRefresh?.let { refresh = it; Prefs.setBwRefresh(appContext, it) }
+                    if (session != authGeneration) {
+                        err = "已锁定，推送结果未写回本地"
+                        bwStatus = err
+                        return@launch
+                    }
+                    res.updatedIds.forEach { id ->
+                        val it = v.items.firstOrNull { it.fields["bwId"] == id } ?: return@forEach
+                        if (it.fields[BW_DIRTY] == dirtyMarkers[id]) it.fields.remove(BW_DIRTY)
+                    }
+                    if (res.updatedIds.isNotEmpty()) doneParts += "已更新 ${res.updatedIds.size} 条"
+                    if (res.failed.isNotEmpty()) {
+                        failMsg = failMsg ?: ("Bitwarden 更新失败：" + res.failed.values.first())
+                        res.failed.forEach { (id, m) -> AppLog.log("bw", "更新 Bitwarden 条目 $id 失败：$m") }
+                    }
+                }
+
+                // 4) 新增：没有 bwId 的密码 / 笔记 → POST /api/ciphers
                 if (newItems.isNotEmpty()) {
                     try {
                         val result = withContext(Dispatchers.IO) {
