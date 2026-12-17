@@ -40,6 +40,8 @@ import com.passvault.app.applyCaptureProtection
 import com.passvault.app.rememberActivity
 import com.passvault.app.data.Prefs
 import com.passvault.app.data.AppLog
+import com.passvault.app.data.UpdateChecker
+import com.passvault.app.data.UpdateInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -112,6 +114,43 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     }
 
     var showCrashLog by remember { mutableStateOf(false) }
+
+    // 检查更新（设置 → 关于）：正在检查 / 查询结果 / 失败原因，三者只会有一个非空
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    var showUpdate by remember { mutableStateOf(false) }
+
+    val appVersion = remember {
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+    }
+
+    fun openVerifiedUrl(url: String, failMsg: String) {
+        if (!url.startsWith("https://", ignoreCase = true)) {
+            App.toast(failMsg)
+            return
+        }
+        runCatching {
+            ctx.startActivity(
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure { App.toast(failMsg) }
+    }
+
+    fun runUpdateCheck() {
+        if (updateChecking) return
+        showUpdate = true
+        updateChecking = true
+        updateInfo = null
+        updateError = null
+        App.scope.launch {
+            val res = withContext(Dispatchers.IO) { runCatching { UpdateChecker.fetchLatest() } }
+            updateChecking = false
+            res.onSuccess { updateInfo = it }
+                .onFailure { updateError = it.message ?: it.javaClass.simpleName }
+        }
+    }
 
     // 修改主密码弹窗
     var oldPw by remember { mutableStateOf("") }
@@ -850,7 +889,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         SmallTitle(text = "关于")
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp)) {
-                                Text("PassVault v" + (runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"), fontSize = 14.sp)
+                                Text("PassVault v$appVersion", fontSize = 14.sp)
                                 Text(
                                     "本地优先的密码保险库 · Android 端 WebDAV 同步为标准 KDBX4（KeePass 兼容）\n本机缓存：AES-256-GCM + PBKDF2(310000) · 支持 TOTP 两步验证\n规范详见 docs/vault-format.md",
                                     fontSize = 12.sp,
@@ -858,6 +897,22 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     modifier = Modifier.padding(top = 6.dp),
                                 )
                             }
+                        }
+                        val aboutInfo = updateInfo
+                        val updateHint = when {
+                            updateChecking -> "正在检查…"
+                            updateError != null -> "上次检查失败，点此重试"
+                            aboutInfo != null && UpdateChecker.isNewer(aboutInfo.version, appVersion) ->
+                                "发现新版本 v${aboutInfo.version}，点此查看"
+                            aboutInfo != null -> "已是最新版本（v$appVersion）"
+                            else -> "从 GitHub 获取最新版本"
+                        }
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SuperArrow(
+                                title = "检查更新",
+                                summary = updateHint,
+                                onClick = { runUpdateCheck() },
+                            )
                         }
                         SmallTitle(text = "修改主密码")
                         Card(modifier = Modifier.fillMaxWidth()) {
@@ -1041,6 +1096,78 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         onClick = { App.clearCrashLog(); showCrashLog = false },
                         modifier = Modifier.weight(1f),
                     ) { Text("清除") }
+                }
+            }
+        }
+    }
+
+    // 检查更新
+    if (showUpdate) {
+        val info = updateInfo
+        val hasNew = info != null && UpdateChecker.isNewer(info.version, appVersion)
+        SuperDialog(
+            show = true,
+            title = if (hasNew) "发现新版本" else "检查更新",
+            onDismissRequest = { if (!updateChecking) showUpdate = false },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when {
+                    updateChecking -> {
+                        Text("正在向 GitHub 查询最新版本…", fontSize = 13.sp)
+                    }
+                    updateError != null -> {
+                        Text("检查失败：$updateError", fontSize = 13.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = { showUpdate = false }, modifier = Modifier.weight(1f)) { Text("关闭") }
+                            Button(
+                                onClick = { runUpdateCheck() },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                            ) { Text("重试") }
+                        }
+                    }
+                    info != null && hasNew -> {
+                        Text("v${info.version}", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "当前 v$appVersion" + (if (info.publishedAt.length >= 10) " · 发布于 ${info.publishedAt.take(10)}" else ""),
+                            fontSize = 11.5.sp,
+                            color = MiuixTheme.colorScheme.onBackgroundVariant,
+                        )
+                        if (info.notes.isNotBlank()) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 300.dp)
+                                    .verticalScroll(rememberScrollState())
+                            ) { MdText(info.notes, modifier = Modifier.fillMaxWidth()) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = { showUpdate = false }, modifier = Modifier.weight(1f)) { Text("稍后") }
+                            Button(
+                                onClick = {
+                                    val url = info.apkUrl ?: info.htmlUrl
+                                    openVerifiedUrl(url, "无法打开下载链接")
+                                },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                            ) { Text(if (info.apkUrl != null) "下载安装包" else "打开 Release") }
+                        }
+                    }
+                    info != null -> {
+                        Text("已是最新版本 ✓", fontSize = 14.sp)
+                        Text(
+                            "当前 v$appVersion，GitHub 上最新正式版 v${info.version}",
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onBackgroundVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = { showUpdate = false }, modifier = Modifier.weight(1f)) { Text("关闭") }
+                            Button(
+                                onClick = { openVerifiedUrl(info.htmlUrl, "无法打开 Release 页面") },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("查看发布页") }
+                        }
+                    }
                 }
             }
         }
