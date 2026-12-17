@@ -27,6 +27,8 @@ object BwMerge {
         val keptDeleted: Int = 0,
         /** 被远端覆盖的条目及原因（写日志用） */
         val replaced: List<String> = emptyList(),
+        /** 和带 bwId 的条目重复而被收起（进回收站）的本地无主条目数 */
+        val mergedDuplicates: Int = 0,
     )
 
     /** PassVault 自己的记账字段：Bitwarden 里没有，不能拿它们判断内容有没有变 */
@@ -98,12 +100,10 @@ object BwMerge {
                 keptDeleted++
                 continue
             }
-            // 本地已有同标题+账号+密码、但还没 bwId 的条目：视为同一条，直接认领，避免重复
-            val twin = if (cur == null && item.type == "password") local.items.firstOrNull { candidate ->
-                !candidate.deleted && candidate.type == "password" && candidate.fields["bwId"].isNullOrBlank() &&
-                    candidate.title.equals(item.title, ignoreCase = true) &&
-                    (candidate.fields["username"] ?: "") == (item.fields["username"] ?: "") &&
-                    (candidate.fields["password"] ?: "") == (item.fields["password"] ?: "")
+            // 本地已有同一条目（同标题+账号+密码的登录，或同标题+正文的笔记）但还没 bwId：
+            // 视为同一条，直接认领，避免重复出条目
+            val twin = if (cur == null) local.items.firstOrNull { candidate ->
+                !candidate.deleted && candidate.fields["bwId"].isNullOrBlank() && isTwin(candidate, item)
             } else null
             if (cur == null && twin != null) {
                 item.fields["bwId"]?.let { id ->
@@ -142,9 +142,39 @@ object BwMerge {
                 unchanged++
             }
         }
+        // 旧版本拉取时笔记不会认领，本机可能已经留着「本地原件 + 带 bwId 的拉取副本」两份。
+        // 和带 bwId 的条目内容一模一样的本地无主条目，把独有字段并过去后收起（墓碑进回收站），只留一份。
+        var mergedDuplicates = 0
+        val linked = local.items.filter { !it.deleted && !it.fields["bwId"].isNullOrBlank() }
+        for (keep in linked) {
+            val dups = local.items.filter { cand ->
+                cand.id != keep.id && !cand.deleted && cand.fields["bwId"].isNullOrBlank() && isTwin(cand, keep)
+            }
+            for (dup in dups) {
+                mergeRemoteFieldsInto(keep, dup)
+                dup.deleted = true
+                dup.touch()
+                mergedDuplicates++
+            }
+        }
         local.rev += 1
         local.updatedAt = System.currentTimeMillis()
-        return Report(created, updated, unchanged, skippedLocal, keptDeleted, replaced)
+        return Report(created, updated, unchanged, skippedLocal, keptDeleted, replaced, mergedDuplicates)
+    }
+
+    /** 笔记正文归一：换行风格和末尾空白不算差异 */
+    private fun noteBody(s: String?): String = s.orEmpty().replace("\r\n", "\n").trimEnd()
+
+    /** 两个条目内容是否「一模一样」：登录比 标题+账号+密码，笔记比 标题+正文 */
+    private fun isTwin(a: VaultItem, b: VaultItem): Boolean {
+        if (a.type != b.type) return false
+        if (!a.title.equals(b.title, ignoreCase = true)) return false
+        return when (a.type) {
+            "password" -> (a.fields["username"] ?: "") == (b.fields["username"] ?: "") &&
+                (a.fields["password"] ?: "") == (b.fields["password"] ?: "")
+            "note" -> noteBody(a.fields["content"]) == noteBody(b.fields["content"])
+            else -> false
+        }
     }
 
     /** 把远端条目独有的字段补进本地条目；本地已有的非空值一律保留 */
@@ -166,5 +196,6 @@ object BwMerge {
         if (report.unchanged > 0) append(" · 不变 ").append(report.unchanged)
         if (report.skippedLocal > 0) append(" · 本地较新保留 ").append(report.skippedLocal)
         if (report.keptDeleted > 0) append(" · 本地已删除 ").append(report.keptDeleted)
+        if (report.mergedDuplicates > 0) append(" · 合并重复 ").append(report.mergedDuplicates)
     }
 }

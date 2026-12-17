@@ -193,6 +193,35 @@ class BwImportFlowTest {
     }
 
     @Test
+    fun `a pushed note item comes back complete`() {
+        // 本机新增的笔记也要能推到 Bitwarden（SecureNote，type 2），拉回来内容与自定义字段一致
+        val enc = ByteArray(32) { (it + 1).toByte() }
+        val mac = ByteArray(32) { (it + 41).toByte() }
+        val item = com.passvault.app.data.VaultItem(
+            id = "local-note",
+            type = "note",
+            title = "服务器笔记",
+            favorite = true,
+            fields = mutableMapOf("content" to "# 标题\n- [x] 已装宝塔"),
+        )
+        item.entries.add(com.passvault.app.data.FieldEntry("环境", "prod", false))
+
+        val json = BwImport.buildCipherJson(item, enc, mac)
+        assertTrue(json.contains("\"type\":2"))
+        assertTrue(json.contains("\"secureNote\":{\"type\":0}"))
+
+        val cipher = bwJson.decodeFromString(BwCipher.serializer(), json).copy(id = "c-note")
+        val result = BwImport.mapSync(BwSync(ciphers = listOf(cipher)), enc + mac, null)
+        val back = result.mapped.single()
+        assertEquals("note", back.type)
+        assertEquals("服务器笔记", back.title)
+        assertEquals("# 标题\n- [x] 已装宝塔", back.fields["content"])
+        assertTrue(back.favorite)
+        assertEquals(listOf("环境" to "prod"), back.entries.map { it.key to it.value })
+        assertTrue(!BwMerge.contentDiffers(item, back))
+    }
+
+    @Test
     fun `wrong password surfaces friendly error`() {
         server.enqueue(
             MockResponse().setBody("""{"kdf":0,"kdfIterations":100000}""").setHeader("Content-Type", "application/json"),

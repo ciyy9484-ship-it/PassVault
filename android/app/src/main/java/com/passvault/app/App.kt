@@ -477,6 +477,7 @@ object App {
         clearMasterPassword()
         // Bitwarden 两步验证的暂存里有主密钥和登录哈希，不能跨锁定留在内存里
         BwLogin.pendingTwoFactor = null
+        bwPushPending = false
         // 笔记图片的解密位图缓存也在内存里，锁定时一并清掉
         com.passvault.app.data.NoteImages.clearMemory()
         vault = null
@@ -611,6 +612,8 @@ object App {
         v.updatedAt = System.currentTimeMillis()
         dataVersion++
         persist(cleanup)
+        // 已登录 Bitwarden 时，新增的密码 / 笔记顺手推到云端；bwPushNew 只挑还没有 bwId 的条目
+        if (isNew && (item.type == "password" || item.type == "note") && bwHasSession()) bwPushNew()
     }
 
     fun deleteItem(id: String) {
@@ -779,7 +782,7 @@ object App {
         }
     }
 
-    /** 把本地没有 bwId 的密码条目推送到 Bitwarden（POST /api/ciphers） */
+    /** 把本地没有 bwId 的密码 / 笔记条目推送到 Bitwarden（POST /api/ciphers） */
     fun bwPushNew(onDone: ((String?) -> Unit)? = null) {
         if (!bwHasSession()) {
             onDone?.invoke(null)
@@ -787,12 +790,23 @@ object App {
         }
         // 回调必须成对：调用方靠它收尾，中途 return 会留下关不掉的进度提示
         val v = vault ?: run { onDone?.invoke("未解锁"); return }
-        val newItems = v.items.filter { !it.deleted && it.type == "password" && it.fields["bwId"].isNullOrBlank() }
+        // 同一时间只允许一个 Bitwarden 请求刷新 token（refresh token 用过即换，并发会互相顶掉）：
+        // 拉取/登录/推送正在跑时先记一个待推送标记，等当前请求结束再补推
+        if (bwPulling || bwPushing) {
+            bwPushPending = true
+            onDone?.invoke(null)
+            return
+        }
+        val newItems = v.items.filter {
+            !it.deleted && (it.type == "password" || it.type == "note") && it.fields["bwId"].isNullOrBlank()
+        }
         if (newItems.isEmpty()) {
+            bwPushPending = false
             onDone?.invoke(null)
             return
         }
         val session = authGeneration
+        bwPushing = true
         scope.launch {
             var err: String? = null
             try {
@@ -835,7 +849,13 @@ object App {
                 err = e.message ?: e.toString()
                 bwStatus = "推送到 Bitwarden 失败：$err"
             } finally {
+                bwPushing = false
                 onDone?.invoke(err)
+                // 推送期间又新增了条目（或拉取刚结束）：把剩下的补推一次
+                if (bwPushPending) {
+                    bwPushPending = false
+                    bwPushNew()
+                }
             }
         }
     }
@@ -1548,6 +1568,9 @@ object App {
 
     var bwStatus by mutableStateOf("未登录")
     var bwPulling by mutableStateOf(false)
+    /** 推送进行中 / 推送期间又有新条目需要补推（Bitwarden 同一时间只能有一个请求在刷新 token） */
+    private var bwPushing = false
+    private var bwPushPending = false
 
     /** Bitwarden 登录状态机（仿 Monica LoginResult） */
     object BwLogin {
@@ -1725,6 +1748,11 @@ object App {
             } finally {
                 bwPulling = false
                 onDone(err)
+                // 拉取期间本来就攒着待推送的条目（例如刚新增的密码 / 笔记）：拉取结束立刻补推
+                if (bwPushPending && !bwPushing) {
+                    bwPushPending = false
+                    bwPushNew()
+                }
             }
         }
     }

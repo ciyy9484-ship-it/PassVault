@@ -84,7 +84,7 @@ object BwImport {
     }
 
     /**
-     * 把本地无 bwId 的密码条目推送到 Bitwarden（POST /api/ciphers）。
+     * 把本地无 bwId 的密码 / 笔记条目推送到 Bitwarden（POST /api/ciphers）。
      * 返回 itemId -> 服务端 cipherId 映射与新的 refreshToken。
      */
     fun pushNew(
@@ -117,25 +117,31 @@ object BwImport {
     }
 
     /**
-     * 登录类型条目 → Bitwarden cipher 请求 JSON（顶层 + login 双写，兼容各服务端版本）。
-     * 备注、收藏、自定义字段一并推送：只推用户名密码的话，下一次拉取会拿这份「缺字段的副本」把本地覆盖掉。
+     * 本地条目 → Bitwarden cipher 请求 JSON（POST /api/ciphers 的 body）：
+     * - password → Login（type 1，顶层 + login 双写，兼容各服务端版本）
+     * - note → SecureNote（type 2，正文放顶层 notes，类型细节 secureNote:{"type":0}）
+     * 备注、收藏、自定义字段一并推送：只推一半的话，下一次拉取会拿这份「缺字段的副本」把本地覆盖掉。
      */
     fun buildCipherJson(item: VaultItem, enc: ByteArray, mac: ByteArray): String {
         fun enc2(v: String?) = v?.takeIf { it.isNotBlank() }?.let {
             "\"" + BwCrypto.encryptToString(it, enc, mac) + "\""
         }
         val name = enc2(item.title.ifBlank { "未命名" })
-        val username = enc2(item.fields["username"])
-        val password = enc2(item.fields["password"])
-        val totp = enc2(item.fields["totpSecret"]?.let { com.passvault.app.data.KdbxVault.totpToOtpauth(it, item.title) })
-        val uri = enc2(item.fields["url"])
-        val notes = enc2(item.fields["notes"])
         // 0=文本 1=隐藏（密）；拉取时按同样的规则还原 secret 标记
         val fieldsJson = item.entries.filter { it.key.isNotBlank() }.joinToString(",", "[", "]") { entry ->
             val n = enc2(entry.key) ?: "\"\""
             val v = enc2(entry.value) ?: "\"\""
             "{\"type\":${if (entry.secret) 1 else 0},\"name\":$n,\"value\":$v}"
         }
+        if (item.type == "note") {
+            val content = enc2(item.fields["content"])
+            return """{"type":2,"name":$name,"folderId":null,"organizationId":null,"favorite":${item.favorite},"reprompt":0,"notes":${content ?: "null"},"fields":$fieldsJson,"secureNote":{"type":0}}"""
+        }
+        val username = enc2(item.fields["username"])
+        val password = enc2(item.fields["password"])
+        val totp = enc2(item.fields["totpSecret"]?.let { com.passvault.app.data.KdbxVault.totpToOtpauth(it, item.title) })
+        val uri = enc2(item.fields["url"])
+        val notes = enc2(item.fields["notes"])
         val loginObj = buildString {
             append("{")
             username?.let { append("\"username\":$it,") }

@@ -289,4 +289,77 @@ class BwMergeTest {
         assertEquals(1, report.updated)
         assertEquals("remote-pw", vault.items.single().fields["password"])
     }
+
+    private fun note(id: String, title: String = "服务器笔记", content: String = "正文", bwId: String? = null) =
+        VaultItem(
+            id = id, type = "note", title = title, updatedAt = 1_000,
+            fields = (mutableMapOf("content" to content) + (bwId?.let { mapOf("bwId" to it) } ?: emptyMap())).toMutableMap(),
+        )
+
+    @Test
+    fun `an identical local note is claimed instead of duplicated`() {
+        // 笔记不再每次拉取都新增一份：本地已有同标题+同正文的笔记时直接认领
+        val vault = Vault(items = mutableListOf(note("local-note", content = "第一行\n第二行")))
+        val report = BwMerge.apply(
+            vault,
+            pull(note("mapped-1", content = "第一行\n第二行", bwId = "c2"), revisions = mapOf("c2" to 5_000)),
+        )
+        assertEquals(0, report.created)
+        assertEquals(1, report.updated)
+        assertEquals(1, vault.items.size)
+        assertEquals("c2", vault.items.single().fields["bwId"])
+
+        // 再拉一次：不变、不重复
+        val again = BwMerge.apply(
+            vault,
+            pull(note("mapped-2", content = "第一行\n第二行", bwId = "c2"), revisions = mapOf("c2" to 5_000)),
+        )
+        assertEquals(1, again.unchanged)
+        assertEquals(0, again.created)
+        assertEquals(1, vault.items.size)
+    }
+
+    @Test
+    fun `note twins tolerate trailing whitespace and line endings`() {
+        val vault = Vault(items = mutableListOf(note("local-note", content = "第一行\r\n第二行\n")))
+        val report = BwMerge.apply(vault, pull(note("mapped-1", content = "第一行\n第二行", bwId = "c2")))
+        assertEquals(0, report.created)
+        assertEquals(1, vault.items.size)
+        assertEquals("c2", vault.items.single().fields["bwId"])
+    }
+
+    @Test
+    fun `a note with same title but different content is not claimed`() {
+        val vault = Vault(items = mutableListOf(note("local-note", content = "本地内容")))
+        val report = BwMerge.apply(vault, pull(note("mapped-1", content = "Bitwarden 的内容", bwId = "c2")))
+        assertEquals(1, report.created)
+        assertEquals(2, vault.items.size)
+    }
+
+    @Test
+    fun `an already pulled duplicate note is collapsed and keeps local extras`() {
+        // 旧版本拉取时笔记不会认领，本机留着「本地原件 + 带 bwId 的拉取副本」两份。
+        // 再次拉取时要把它们合并成一份：保留带 bwId 的那份，本地副本独有的字段/标签并过去，副本进回收站
+        val linked = note("pulled", content = "地址: https://x", bwId = "c3")
+        val localDup = note("original", content = "地址: https://x").apply {
+            updatedAt = 900
+            entries.add(FieldEntry("本机备注", "keep me", false))
+            tags = listOf("基础设施")
+        }
+        val vault = Vault(items = mutableListOf(linked, localDup))
+        val report = BwMerge.apply(vault, pull(note("mapped-1", content = "地址: https://x", bwId = "c3")))
+
+        assertEquals(1, report.mergedDuplicates)
+        val alive = vault.items.filter { !it.deleted }
+        assertEquals(1, alive.size)
+        assertEquals("pulled", alive.single().id)
+        assertEquals("keep me", alive.single().entries.first { it.key == "本机备注" }.value)
+        assertEquals(listOf("基础设施"), alive.single().tags)
+        assertEquals(true, vault.items.first { it.id == "original" }.deleted)
+
+        // 再拉一次不会再数重复，也不会复活
+        val again = BwMerge.apply(vault, pull(note("mapped-2", content = "地址: https://x", bwId = "c3")))
+        assertEquals(0, again.mergedDuplicates)
+        assertEquals(1, vault.items.count { !it.deleted })
+    }
 }
