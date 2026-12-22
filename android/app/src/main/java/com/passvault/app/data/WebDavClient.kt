@@ -57,9 +57,43 @@ private fun readLimitedBody(resp: Response, action: String): ByteArray? {
 /** 远端文件的当前元数据：etag 是强 ETag，lastModified 是 HTTP-date 原文 */
 internal data class RemoteMeta(val etag: String?, val lastModified: String?)
 
-/** 只有强 ETag 能拿去 If-Match / 比较；弱 ETag（W/）和格式不对的都当没有 */
-internal fun strongEtag(raw: String?): String? = raw?.takeIf { value ->
-    !value.startsWith("W/", ignoreCase = true) && Regex("^\"[^\"]+\"$").matches(value)
+/**
+ * 可用的强 ETag：标准的带引号 ETag，或部分 WebDAV 服务器（坚果云等）返回的裸 ETag（不带引号）。
+ * 弱 ETag（W/）和格式不对的都当没有。
+ * 返回值必须原样保留并在 If-Match 里原样发出：坚果云按原文比较，给裸值加上引号会被 412 拒绝。
+ */
+internal fun strongEtag(raw: String?): String? {
+    val value = raw?.trim() ?: return null
+    if (value.startsWith("W/", ignoreCase = true)) return null
+    val quoted = value.length > 2 && value.startsWith("\"") && value.endsWith("\"") &&
+        value.substring(1, value.length - 1).indexOf('"') < 0
+    if (quoted) return value
+    // 裸 ETag：不含空白、引号、逗号、反斜杠的可见 ASCII（例如坚果云的 22 位版本号）
+    val bare = value.length in 1..128 &&
+        value.all { it.code in 0x21..0x7E && it != '"' && it != ',' && it != '\\' }
+    return if (bare) value else null
+}
+
+/** 两个 ETag 是否同一个版本：只忽略「带引号 / 裸写」的写法差异（GET 头与 PROPFIND 可能不一致） */
+internal fun sameEtag(a: String, b: String): Boolean {
+    if (a.trim() == b.trim()) return true
+    fun bare(v: String) = v.trim().removeSurrounding("\"")
+    return bare(a) == bare(b)
+}
+
+/** 两个 HTTP 日期是否同一时刻；格式不同但时间相同不算变化，解析失败时退回字符串比较 */
+internal fun sameHttpDate(a: String, b: String): Boolean {
+    if (a.trim() == b.trim()) return true
+    fun parse(v: String): java.time.Instant? {
+        val s = v.trim()
+        return runCatching { java.time.ZonedDateTime.parse(s, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant() }
+            .getOrNull()
+            ?: runCatching { java.time.OffsetDateTime.parse(s).toInstant() }.getOrNull()
+            ?: runCatching { java.time.Instant.parse(s) }.getOrNull()
+    }
+    val ta = parse(a) ?: return false
+    val tb = parse(b) ?: return false
+    return ta.epochSecond == tb.epochSecond
 }
 
 /**
@@ -367,8 +401,13 @@ class WebDavClient(private val cfg: DavConfig) {
     ) {
         ensureDir()
         val type = "application/x-kdbx"
-        // 新建：直接条件 PUT，If-None-Match 由服务器原子判定，避免并发覆盖别人刚建的文件
+        // 新建：先探测一次再写。坚果云这类服务器会忽略 If-None-Match: * 并静默覆盖已有文件，
+        // 光靠条件头不能防住「下载后、上传前」别的设备刚建好的文件。
+        // 新建真的失败时删除这份可能不完整的新文件，下次同步会重建。
         if (createOnly) {
+            if (metaOf(kdbxUrl()) != null) {
+                throw DavException(412, "文件已被其他设备创建（412），本次未覆盖；请重新同步合并")
+            }
             execute(
                 req(kdbxUrl(), "PUT", oneShot(bytes, type), listOf("If-None-Match" to "*")),
                 "上传",
@@ -377,7 +416,6 @@ class WebDavClient(private val cfg: DavConfig) {
                 if (resp.code == 412) throw DavException(412, "文件已被其他设备创建（412），本次未覆盖；请重新同步合并")
                 if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
             }
-            // 新建没有「上一版」可恢复：回滚就是删掉这份可能不完整的新文件，下次同步会重建
             verifyUploaded {
                 execute(req(kdbxUrl(), "DELETE"), "回滚新建文件", retry = false).use { it.isSuccessful }
             }
@@ -402,60 +440,57 @@ class WebDavClient(private val cfg: DavConfig) {
 
             // MOVE 前校验正式文件没被别人改过（缩小竞态窗口；MOVE 本身不带条件头）。
             // 校验必须 fail-safe：下载时拿到过校验值、现在却读不到或读到的不可比，
-            // 绝不能无条件 MOVE 覆盖——那会把「下载之后、替换之前」其他设备的写入静默清掉。
-            // 读不到元数据时改走带条件头的直接 PUT，让服务器原子判定；不匹配得 412 走重新合并。
+            // 绝不能无条件 MOVE 覆盖——改走带条件头的直接 PUT，让服务器原子判定；
+            // 不匹配得 412 走重新合并。（元数据读不到不等于文件已变，不能一律判 412：
+            // 个别网盘 PROPFIND 不稳，那样会让同步永远失败。）
             val meta = metaOf(kdbxUrl())
-            val etagMismatch = ifMatch != null && meta?.etag != null && meta.etag != ifMatch
+            val etagMismatch = ifMatch != null && meta?.etag != null && !sameEtag(meta.etag, ifMatch)
             val timeMismatch = ifMatch == null && ifUnmodifiedSince != null &&
-                meta?.lastModified != null && meta.lastModified != ifUnmodifiedSince
+                meta?.lastModified != null && !sameHttpDate(meta.lastModified, ifUnmodifiedSince)
             if (etagMismatch || timeMismatch) {
                 AppLog.log("dav", "MOVE 前校验未通过：正式文件的 ${if (etagMismatch) "ETag" else "Last-Modified"} 已变，放弃本次替换")
                 throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
             }
-            // 下载时有哪些校验值、现在还拿不拿得到：拿不到就放弃 MOVE（见上），不能盲替换
+            // 下载时有哪些校验值、现在还拿不拿得到：拿不到就放弃 MOVE（见上）
             val hadValidators = ifMatch != null || ifUnmodifiedSince != null
             val canVerify = when {
                 ifMatch != null -> meta?.etag != null
                 ifUnmodifiedSince != null -> meta?.lastModified != null
                 else -> false
             }
-            if (hadValidators && !canVerify) {
-                AppLog.log("dav", "上传前读不到正式文件的校验值（此前下载时有），放弃 MOVE，改走条件 PUT")
-                throw DavException(412, "无法确认服务器上的文件版本，本次未覆盖；请重新同步合并")
-            }
-            // 没有条件头可用的服务器，只能按内容复核正式文件。比不上条件写入原子，
-            // 但把竞态窗口从「下载到替换」缩小到「复核到替换」；读不到时不拦着上传。
-            if (ifMatch == null && ifUnmodifiedSince == null && expectedSha256 != null) {
-                val current = digestOf(kdbxUrl())
-                when {
-                    current == null -> AppLog.log("dav", "替换前无法复核正式文件内容，继续上传")
-                    current != expectedSha256 -> {
-                        AppLog.log("dav", "替换前复核未通过：正式文件内容已变，放弃本次替换")
-                        throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
+            val skipMove = hadValidators && !canVerify
+            if (skipMove) {
+                AppLog.log("dav", "上传前读不到正式文件的校验值（此前下载时有），跳过 MOVE，改走条件 PUT")
+                putDirect(bytes, type, meta, ifMatch, ifUnmodifiedSince)
+                runCatching { execute(req(tmp, "DELETE"), "清理临时文件").close() }
+            } else {
+                // 没有条件头可用的服务器，只能按内容复核正式文件。比不上条件写入原子，
+                // 但把竞态窗口从「下载到替换」缩小到「复核到替换」；读不到时不拦着上传。
+                if (ifMatch == null && ifUnmodifiedSince == null && expectedSha256 != null) {
+                    val current = digestOf(kdbxUrl())
+                    when {
+                        current == null -> AppLog.log("dav", "替换前无法复核正式文件内容，继续上传")
+                        current != expectedSha256 -> {
+                            AppLog.log("dav", "替换前复核未通过：正式文件内容已变，放弃本次替换")
+                            throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
+                        }
                     }
                 }
-            }
 
-            val moved = execute(
-                req(tmp, "MOVE", headers = listOf("Destination" to destination(kdbxUrl()), "Overwrite" to "T")),
-                "替换正式文件",
-                retry = false,
-            )
-            val moveCode = moved.code
-            moved.close()
-            if (moveCode !in 200..299) {
-                // 不支持 MOVE 的服务器不止回 405/501：123 云盘直接回 500，按状态码判断会永远上传不上去。
-                // 一律回退为直接 PUT（仍带条件头）；MOVE 若其实已生效，条件头不匹配会得到 412，走重新合并，不会丢数据。
-                AppLog.log("dav", "MOVE 失败（$moveCode），回退为直接 PUT 覆盖正式文件")
-                val headers = buildList {
-                    if (ifMatch != null) add("If-Match" to ifMatch)
-                    if (ifMatch == null && ifUnmodifiedSince != null) add("If-Unmodified-Since" to ifUnmodifiedSince)
+                val moved = execute(
+                    req(tmp, "MOVE", headers = listOf("Destination" to destination(kdbxUrl()), "Overwrite" to "T")),
+                    "替换正式文件",
+                    retry = false,
+                )
+                val moveCode = moved.code
+                moved.close()
+                if (moveCode !in 200..299) {
+                    // 不支持 MOVE 的服务器不止回 405/501：123 云盘直接回 500，按状态码判断会永远上传不上去。
+                    // 一律回退为直接 PUT（仍带条件头）；MOVE 若其实已生效，条件头不匹配会得到 412，走重新合并，不会丢数据。
+                    AppLog.log("dav", "MOVE 失败（$moveCode），回退为直接 PUT 覆盖正式文件")
+                    putDirect(bytes, type, meta, ifMatch, ifUnmodifiedSince)
+                    runCatching { execute(req(tmp, "DELETE"), "清理临时文件").close() }
                 }
-                execute(req(kdbxUrl(), "PUT", oneShot(bytes, type), headers), "上传", retry = false).use { resp ->
-                    if (resp.code == 412) throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
-                    if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
-                }
-                runCatching { execute(req(tmp, "DELETE"), "清理临时文件").close() }
             }
             // 只恢复本次刚做的那份备份；没备份成功就不动远端，避免拿旧的 .bak 覆盖
             verifyUploaded {
@@ -491,6 +526,23 @@ class WebDavClient(private val cfg: DavConfig) {
     } catch (e: Exception) {
         AppLog.log("dav", "替换前复核正式文件内容失败", e)
         null
+    }
+
+    /**
+     * 直接条件 PUT 覆盖正式文件（MOVE 不可用或上传前读不到元数据时）。
+     * 条件头优先用 PROPFIND 当前给出的 ETag 原文（坚果云只认自己的裸 ETag 原样发回），
+     * 其次用下载时的 ETag / Last-Modified；都没有就无条件写。
+     */
+    private fun putDirect(bytes: ByteArray, type: String, meta: RemoteMeta?, ifMatch: String?, ifUnmodifiedSince: String?) {
+        val headers = buildList {
+            val etag = meta?.etag ?: ifMatch
+            if (etag != null) add("If-Match" to etag)
+            else if (ifUnmodifiedSince != null) add("If-Unmodified-Since" to ifUnmodifiedSince)
+        }
+        execute(req(kdbxUrl(), "PUT", oneShot(bytes, type), headers), "上传", retry = false).use { resp ->
+            if (resp.code == 412) throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
+            if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
+        }
     }
 
     /**

@@ -174,7 +174,11 @@ class WebDavClientTest {
 
     @Test
     fun `failed read-back after create deletes the new file`() {
-        val d = recording(get = truncated)
+        // 新建前会 PROPFIND 探测，此时文件还不存在
+        val base = recording(get = truncated)
+        val d = Recording { request ->
+            if (request.method == "PROPFIND") MockResponse().setResponseCode(404) else base.dispatch(request)
+        }
         server.dispatcher = d
         try {
             client().putKdbx(byteArrayOf(1), createOnly = true)
@@ -351,17 +355,14 @@ class WebDavClientTest {
     }
 
     @Test
-    fun `weak etag in the propfind body blocks the unconditional move`() {
-        // 下载时拿到的强 ETag "v1"，上传前 PROPFIND 只回弱 ETag：读不到可比较的强 ETag
-        // 就不能无条件 MOVE——那会把「下载之后、替换之前」其他设备的写入静默清掉
+    fun `weak etag in the propfind body falls back to a conditional put`() {
+        // 下载时拿到的强 ETag "v1"，上传前 PROPFIND 只回弱 ETag：拿不到可比较的强 ETag，
+        // 不能无条件 MOVE，改走带 If-Match 的直接 PUT，由服务器原子判定
         val d = recording(etag = "W/\"v2\"")
         server.dispatcher = d
-        try {
-            client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
-            fail("expected 412")
-        } catch (e: DavException) {
-            assertEquals(412, e.code)
-        }
+        client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
+        val direct = d.seen.single { it.method == "PUT" && it.path == "/dav/passvault.kdbx" }
+        assertEquals("\"v1\"", direct.getHeader("If-Match"))
         assertTrue(d.seen.none { it.method == "MOVE" })
     }
 
@@ -401,9 +402,9 @@ class WebDavClientTest {
     }
 
     @Test
-    fun `unparseable propfind body refuses the unconditional move`() {
+    fun `unparseable propfind body falls back to a conditional put`() {
         // PROPFIND 被网关劫持回 HTML / 截断时拿不到 ETag：下载时明明有校验值，
-        // 现在读不到就必须放弃 MOVE，不能盲替换覆盖其他设备的写入
+        // 现在读不到就不能无条件 MOVE，改走带 If-Match 的直接 PUT，不能把其他设备的写入盖掉
         val d = Recording { request ->
             when (request.method) {
                 "MKCOL", "COPY", "MOVE", "PUT" -> MockResponse().setResponseCode(201)
@@ -413,12 +414,9 @@ class WebDavClientTest {
             }
         }
         server.dispatcher = d
-        try {
-            client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
-            fail("expected 412")
-        } catch (e: DavException) {
-            assertEquals(412, e.code)
-        }
+        client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
+        val direct = d.seen.single { it.method == "PUT" && it.path == "/dav/passvault.kdbx" }
+        assertEquals("\"v1\"", direct.getHeader("If-Match"))
         assertTrue(d.seen.none { it.method == "MOVE" })
     }
 
@@ -441,13 +439,33 @@ class WebDavClientTest {
 
     @Test
     fun `create uses if-none-match`() {
-        val d = recording()
+        // 新建前先 PROPFIND 确认文件不存在
+        val base = recording()
+        val d = Recording { request ->
+            if (request.method == "PROPFIND") MockResponse().setResponseCode(404) else base.dispatch(request)
+        }
         server.dispatcher = d
         client().putKdbx(byteArrayOf(1), createOnly = true)
         val put = d.seen.single { it.method == "PUT" }
         assertEquals("/dav/passvault.kdbx", put.path)
         assertEquals("*", put.getHeader("If-None-Match"))
         assertNull(put.getHeader("If-Match"))
+        val methods = d.seen.map { it.method }
+        assertTrue(methods.indexOf("PROPFIND") < methods.indexOf("PUT"))
+    }
+
+    @Test
+    fun `create refuses to overwrite when the remote file already exists`() {
+        // 坚果云会忽略 If-None-Match: * 并静默覆盖，必须先探测到已有文件就停手
+        val d = recording() // PROPFIND 207 表示文件存在
+        server.dispatcher = d
+        try {
+            client().putKdbx(byteArrayOf(1), createOnly = true)
+            fail("expected 412")
+        } catch (e: DavException) {
+            assertEquals(412, e.code)
+        }
+        assertTrue(d.seen.none { it.method == "PUT" })
     }
 
     @Test
@@ -628,17 +646,91 @@ class WebDavClientTest {
     }
 
     @Test
-    fun `a downloaded last-modified that propfind no longer reports blocks the move`() {
+    fun `a downloaded last-modified that propfind no longer reports falls back to a conditional put`() {
         // 下载时有 Last-Modified，上传前 PROPFIND 却什么都没回（劫持/网关行为）：
-        // 校验不可比 → 放弃 MOVE，不能盲替换
+        // 校验不可比 → 放弃 MOVE，改走带 If-Unmodified-Since 的直接 PUT，不能盲替换
         val d = recording(etag = null, lastModified = null)
         server.dispatcher = d
-        try {
-            client().putKdbx(byteArrayOf(1), ifUnmodifiedSince = "Sun, 06 Nov 1994 08:49:37 GMT")
-            fail("expected 412")
-        } catch (e: DavException) {
-            assertEquals(412, e.code)
-        }
+        client().putKdbx(byteArrayOf(1), ifUnmodifiedSince = "Sun, 06 Nov 1994 08:49:37 GMT")
+        val direct = d.seen.single { it.method == "PUT" && it.path == "/dav/passvault.kdbx" }
+        assertEquals("Sun, 06 Nov 1994 08:49:37 GMT", direct.getHeader("If-Unmodified-Since"))
         assertTrue(d.seen.none { it.method == "MOVE" })
+    }
+
+    // ---- 坚果云（Nutstore）兼容：裸 ETag / 日期格式 / If-None-Match 被忽略 ----
+
+    @Test
+    fun `bare etag from the server is kept as-is and sent verbatim in if-match`() {
+        // 坚果云的 ETag 是不带引号的裸值；带引号的 If-Match 会被它拒绝（412）
+        val bare = "b7c2f0a1d9e84c6f8a3b5d7e"
+        val d = Recording { request ->
+            when (request.method) {
+                "MKCOL", "COPY", "PUT" -> MockResponse().setResponseCode(201)
+                "PROPFIND" -> multiStatus(etag = bare, lastModified = null)
+                "MOVE" -> MockResponse().setResponseCode(500) // 走直接条件 PUT 的回退路径
+                "DELETE" -> MockResponse().setResponseCode(204)
+                "GET" -> stub(request).addHeader("ETag", bare)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.dispatcher = d
+        val got = client().getKdbx()!!
+        assertEquals(bare, got.etag)
+        client().putKdbx(kdbxStub(), ifMatch = got.etag)
+
+        val direct = d.seen.single { it.method == "PUT" && it.path == "/dav/passvault.kdbx" }
+        assertEquals(bare, direct.getHeader("If-Match"))
+        // 必须原样裸着发，不能加引号
+        assertTrue(direct.getHeader("If-Match")!!.all { it != '"' })
+    }
+
+    @Test
+    fun `bare etag in the propfind body is parsed as a strong validator`() {
+        val bare = "b7c2f0a1d9e84c6f8a3b5d7e"
+        assertEquals(
+            RemoteMeta(bare, null),
+            parseMultiStatus(
+                "<?xml version=\"1.0\"?><D:multistatus xmlns:D=\"DAV:\"><D:response><D:href>/dav/passvault.kdbx</D:href>" +
+                    "<D:propstat><D:prop><D:getetag>$bare</D:getetag></D:prop>" +
+                    "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>",
+            ),
+        )
+    }
+
+    @Test
+    fun `etag quoting differences compare equal`() {
+        assertTrue(sameEtag("\"v1\"", "v1"))
+        assertTrue(sameEtag("v1", "\"v1\""))
+        assertTrue(sameEtag("\"v1\"", "\"v2\"") == false)
+        assertTrue(sameEtag("v1", "v2") == false)
+    }
+
+    @Test
+    fun `last-modified dates in different formats at the same instant compare equal`() {
+        assertTrue(sameHttpDate("Sun, 06 Nov 1994 08:49:37 GMT", "1994-11-06T08:49:37Z"))
+        assertTrue(sameHttpDate("Sun, 06 Nov 1994 08:49:37 GMT", "Sun, 06 Nov 1994 08:49:37 GMT"))
+        assertTrue(sameHttpDate("Sun, 06 Nov 1994 08:49:37 GMT", "Sun, 06 Nov 1994 08:49:38 GMT") == false)
+    }
+
+    @Test
+    fun `matching propfind etag is used verbatim in the conditional put fallback`() {
+        // PROPFIND 拿得到 ETag（裸值）时直接条件 PUT 用它的原文；下载时 GET 头即使带引号也归一化比较
+        val bare = "b7c2f0a1d9e84c6f8a3b5d7e"
+        val d = Recording { request ->
+            when (request.method) {
+                "MKCOL", "COPY", "PUT" -> MockResponse().setResponseCode(201)
+                "PROPFIND" -> multiStatus(etag = bare, lastModified = null)
+                "MOVE" -> MockResponse().setResponseCode(500)
+                "DELETE" -> MockResponse().setResponseCode(204)
+                "GET" -> stub(request).addHeader("ETag", "\"$bare\"")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.dispatcher = d
+        val got = client().getKdbx()!!
+        assertEquals("\"$bare\"", got.etag)
+        client().putKdbx(kdbxStub(), ifMatch = got.etag)
+        val direct = d.seen.single { it.method == "PUT" && it.path == "/dav/passvault.kdbx" }
+        assertEquals(bare, direct.getHeader("If-Match"))
     }
 }
