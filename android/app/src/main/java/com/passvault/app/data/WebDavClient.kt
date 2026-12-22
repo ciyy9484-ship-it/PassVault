@@ -68,8 +68,8 @@ internal fun strongEtag(raw: String?): String? {
     val quoted = value.length > 2 && value.startsWith("\"") && value.endsWith("\"") &&
         value.substring(1, value.length - 1).indexOf('"') < 0
     if (quoted) return value
-    // 裸 ETag：不含空白、引号、逗号、反斜杠的可见 ASCII（例如坚果云的 22 位版本号）
-    val bare = value.length in 1..128 &&
+    // 裸 ETag：不含空白、引号、逗号、反斜杠的可见 ASCII（例如坚果云的 22 位版本号）；通配符 * 不是版本
+    val bare = value.length in 1..128 && value != "*" &&
         value.all { it.code in 0x21..0x7E && it != '"' && it != ',' && it != '\\' }
     return if (bare) value else null
 }
@@ -316,8 +316,7 @@ class WebDavClient(private val cfg: DavConfig) {
         return try {
             execute(req(kdbxUrl(), "PROPFIND", headers = listOf("Depth" to "0")), "探测").use { it.code == 207 || it.isSuccessful }
         } catch (e: Exception) {
-            // 探测失败不当成“存在”：按不存在处理，后续 PUT 用 If-None-Match 兜底；
-            // 文件真的存在时服务器会返回 412，也不会覆盖。
+            // 探测失败不当成“存在”：按不存在处理；真正新建前 putKdbx 还会再探测一次并带 If-None-Match 兜底
             AppLog.log("dav", "探测文件是否存在失败，按不存在处理", e)
             false
         }
@@ -461,20 +460,15 @@ class WebDavClient(private val cfg: DavConfig) {
             val skipMove = hadValidators && !canVerify
             if (skipMove) {
                 AppLog.log("dav", "上传前读不到正式文件的校验值（此前下载时有），跳过 MOVE，改走条件 PUT")
+                // 服务器可能根本不认 If-Match：替换前按内容再复核一次，别把「下载之后、替换之前」别的设备的写入盖掉
+                if (expectedSha256 != null) requireUnchangedContent(expectedSha256)
                 putDirect(bytes, type, meta, ifMatch, ifUnmodifiedSince)
                 runCatching { execute(req(tmp, "DELETE"), "清理临时文件").close() }
             } else {
                 // 没有条件头可用的服务器，只能按内容复核正式文件。比不上条件写入原子，
                 // 但把竞态窗口从「下载到替换」缩小到「复核到替换」；读不到时不拦着上传。
                 if (ifMatch == null && ifUnmodifiedSince == null && expectedSha256 != null) {
-                    val current = digestOf(kdbxUrl())
-                    when {
-                        current == null -> AppLog.log("dav", "替换前无法复核正式文件内容，继续上传")
-                        current != expectedSha256 -> {
-                            AppLog.log("dav", "替换前复核未通过：正式文件内容已变，放弃本次替换")
-                            throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
-                        }
-                    }
+                    requireUnchangedContent(expectedSha256)
                 }
 
                 val moved = execute(
@@ -528,14 +522,27 @@ class WebDavClient(private val cfg: DavConfig) {
         null
     }
 
+    /** 替换前按内容复核正式文件是否还是下载时的版本：变了抛 412，读不到时不拦着上传 */
+    private fun requireUnchangedContent(expectedSha256: String) {
+        val current = digestOf(kdbxUrl())
+        when {
+            current == null -> AppLog.log("dav", "替换前无法复核正式文件内容，继续上传")
+            current != expectedSha256 -> {
+                AppLog.log("dav", "替换前复核未通过：正式文件内容已变，放弃本次替换")
+                throw DavException(412, "文件已被其他设备更新（412），本次未覆盖；请重新同步合并")
+            }
+        }
+    }
+
     /**
      * 直接条件 PUT 覆盖正式文件（MOVE 不可用或上传前读不到元数据时）。
-     * 条件头优先用 PROPFIND 当前给出的 ETag 原文（坚果云只认自己的裸 ETag 原样发回），
-     * 其次用下载时的 ETag / Last-Modified；都没有就无条件写。
+     * 有下载时的 ETag 就用它（若 PROPFIND 给了同一版本的不同写法，用服务器自己的原文——
+     * 坚果云只认自己的裸 ETag 原样发回）；没有 ETag 才用 Last-Modified。
+     * 没有下载时校验值的服务器（123 云盘这类）不会因为 PROPFIND 恰好带了 ETag 就多出条件头。
      */
     private fun putDirect(bytes: ByteArray, type: String, meta: RemoteMeta?, ifMatch: String?, ifUnmodifiedSince: String?) {
         val headers = buildList {
-            val etag = meta?.etag ?: ifMatch
+            val etag = if (ifMatch != null) (meta?.etag ?: ifMatch) else null
             if (etag != null) add("If-Match" to etag)
             else if (ifUnmodifiedSince != null) add("If-Unmodified-Since" to ifUnmodifiedSince)
         }
@@ -593,7 +600,7 @@ class WebDavClient(private val cfg: DavConfig) {
         }
     }
 
-    /** 测试连接：先 PROPFIND 目录，再探测文件 */
+    /** 测试连接：PROPFIND 目标目录（目录不存在 404 也视为服务器可达） */
     fun test() {
         execute(req(dirUrl(), "PROPFIND", headers = listOf("Depth" to "0")), "测试连接").use { resp ->
             when {

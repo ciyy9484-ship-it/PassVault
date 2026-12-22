@@ -12,6 +12,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -701,15 +702,78 @@ class WebDavClientTest {
     fun `etag quoting differences compare equal`() {
         assertTrue(sameEtag("\"v1\"", "v1"))
         assertTrue(sameEtag("v1", "\"v1\""))
-        assertTrue(sameEtag("\"v1\"", "\"v2\"") == false)
-        assertTrue(sameEtag("v1", "v2") == false)
+        assertFalse(sameEtag("\"v1\"", "\"v2\""))
+        assertFalse(sameEtag("v1", "v2"))
     }
 
     @Test
     fun `last-modified dates in different formats at the same instant compare equal`() {
         assertTrue(sameHttpDate("Sun, 06 Nov 1994 08:49:37 GMT", "1994-11-06T08:49:37Z"))
         assertTrue(sameHttpDate("Sun, 06 Nov 1994 08:49:37 GMT", "Sun, 06 Nov 1994 08:49:37 GMT"))
-        assertTrue(sameHttpDate("Sun, 06 Nov 1994 08:49:37 GMT", "Sun, 06 Nov 1994 08:49:38 GMT") == false)
+        assertFalse(sameHttpDate("Sun, 06 Nov 1994 08:49:37 GMT", "Sun, 06 Nov 1994 08:49:38 GMT"))
+    }
+
+    @Test
+    fun `wildcard is not accepted as an etag validator`() {
+        assertNull(strongEtag("*"))
+        assertNull(strongEtag("W/\"v1\""))
+        assertEquals("v1", strongEtag("v1"))
+    }
+
+    @Test
+    fun `unreadable propfind still re-checks remote content before the conditional put`() {
+        // PROPFIND 读不到元数据时不能只靠 If-Match：不认 If-Match 的服务器会静默覆盖。
+        // 替换前按内容复核，发现别的设备已写入（内容变了）就 412 放弃。
+        val other = kdbxStub().also { it[50] = 7 }
+        var gets = 0
+        val d = Recording { request ->
+            when (request.method) {
+                "MKCOL", "COPY", "PUT" -> MockResponse().setResponseCode(201)
+                "PROPFIND" -> MockResponse().setResponseCode(207).setBody("not xml")
+                "DELETE" -> MockResponse().setResponseCode(204)
+                "GET" -> {
+                    gets++
+                    if (gets == 1) stub(request).addHeader("ETag", "\"v1\"")
+                    else MockResponse().setResponseCode(200).setBody(Buffer().write(other))
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.dispatcher = d
+        val got = client().getKdbx()!!
+        try {
+            client().putKdbx(byteArrayOf(1), ifMatch = got.etag, expectedSha256 = sha256Hex(got.bytes))
+            fail("expected 412")
+        } catch (e: DavException) {
+            assertEquals(412, e.code)
+        }
+        assertTrue(d.seen.none { it.method == "PUT" && it.path == "/dav/passvault.kdbx" })
+        assertTrue(d.seen.none { it.method == "MOVE" })
+    }
+
+    @Test
+    fun `without a downloaded etag the last-modified condition is kept even if propfind reports one`() {
+        // 下载时没有 ETag 的服务器（GET 跳 CDN 等）：回退 PUT 只带下载时的 Last-Modified，
+        // 不能因为 PROPFIND 恰好带了个 ETag 就改用 If-Match
+        val lm = "Sun, 06 Nov 1994 08:49:37 GMT"
+        val d = Recording { request ->
+            when (request.method) {
+                "MKCOL", "COPY", "PUT" -> MockResponse().setResponseCode(201)
+                "PROPFIND" -> multiStatus(etag = "\"v9\"", lastModified = null)
+                "DELETE" -> MockResponse().setResponseCode(204)
+                "GET" -> stub(request).addHeader("Last-Modified", lm)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.dispatcher = d
+        val got = client().getKdbx()!!
+        assertNull(got.etag)
+        assertEquals(lm, got.lastModified)
+        client().putKdbx(kdbxStub(), ifUnmodifiedSince = got.lastModified, expectedSha256 = sha256Hex(got.bytes))
+        val direct = d.seen.single { it.method == "PUT" && it.path == "/dav/passvault.kdbx" }
+        assertEquals(lm, direct.getHeader("If-Unmodified-Since"))
+        assertNull(direct.getHeader("If-Match"))
+        assertTrue(d.seen.none { it.method == "MOVE" })
     }
 
     @Test
