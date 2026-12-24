@@ -2,6 +2,9 @@ package com.passvault.app.data
 
 import android.content.Context
 import android.util.Base64
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 
 /** SharedPreferences 封装。WebDAV 密码与生物识别 blob 用 Keystore 包裹后存储。 */
 object Prefs {
@@ -22,6 +25,7 @@ object Prefs {
     private const val K_THEME_COLOR = "theme_color"
     private const val K_THEME_MODE = "theme_mode"
     private const val K_PASSWORD_SORT = "password_sort"
+    private const val K_TAG_ORDER = "tag_order"
     private const val K_CLIP_CLEAR_SEC = "clip_clear_sec"
     private const val K_SYNC_PASS = "sync_pass" // 同步库密码（加密 WebDAV 上的 KDBX），Keystore wrap 后 Base64
     private const val K_BW_SERVER = "bw_server"
@@ -52,6 +56,21 @@ object Prefs {
 
     internal fun setPasswordSort(ctx: Context, sort: PasswordSort) =
         sp(ctx).edit().putString(K_PASSWORD_SORT, sort.name).apply()
+
+    /** 左侧标签栏的自定义顺序（标签名 JSON 数组）；没保存过或解析失败返回空 */
+    fun tagOrder(ctx: Context): List<String> {
+        val raw = sp(ctx).getString(K_TAG_ORDER, null) ?: return emptyList()
+        return runCatching { Json.decodeFromString(ListSerializer(String.serializer()), raw) }
+            .getOrDefault(emptyList())
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+
+    fun setTagOrder(ctx: Context, order: List<String>) {
+        val clean = order.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        sp(ctx).edit().putString(K_TAG_ORDER, Json.encodeToString(ListSerializer(String.serializer()), clean)).apply()
+    }
 
     /** 剪贴板里敏感内容的自动清除秒数（可选 15 / 30 / 45 / 90，默认 45） */
     fun clipClearSec(ctx: Context): Int =

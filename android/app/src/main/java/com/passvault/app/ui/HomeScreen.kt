@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,7 @@ import com.passvault.app.data.NoteSort
 import com.passvault.app.data.PasswordSort
 import com.passvault.app.data.Prefs
 import com.passvault.app.data.SecurityAudit
+import com.passvault.app.data.TagOrder
 import com.passvault.app.data.VaultItem
 import com.passvault.app.data.passwordSortComparator
 import kotlinx.coroutines.Job
@@ -188,6 +190,25 @@ fun BottomNav(current: Int, onSelect: (Int) -> Unit) {
     }
 }
 
+/** 长按标签后的操作面板行 */
+@Composable
+private fun TagMenuRow(text: String, enabled: Boolean, danger: Boolean = false, onClick: () -> Unit) {
+    val color = when {
+        !enabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+        danger -> Color(0xFFE64A19)
+        else -> MiuixTheme.colorScheme.onSurface
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, fontSize = 15.sp, color = color, modifier = Modifier.weight(1f))
+    }
+}
+
 @Composable
 private fun SyncLine() {
     Text(
@@ -210,6 +231,10 @@ private fun PasswordsTab(
     var sort by remember { mutableStateOf(Prefs.passwordSort(App.appContext)) }
     var showSort by remember { mutableStateOf(false) }
     var showAudit by remember { mutableStateOf(false) }
+    // 长按标签弹出的操作面板（上移 / 下移 / 删除）
+    var tagMenu by remember { mutableStateOf<String?>(null) }
+    var tagOrderRev by remember { mutableIntStateOf(0) }
+    val haptics = LocalHapticFeedback.current
     // 读取 dataVersion：原地修改（删除/收藏/保存）后立即重算
     val dataVersion = App.dataVersion
     val vaultRef = App.vault
@@ -217,14 +242,28 @@ private fun PasswordsTab(
     val twoFactorItems = vaultRef?.items?.filter {
         !it.deleted && !it.fields["totpSecret"].isNullOrBlank()
     } ?: emptyList()
-    val tagList = allItems
-        .flatMap { it.tags }.filter { it.isNotBlank() }.distinct()
-        .sortedWith(compareBy(java.text.Collator.getInstance(java.util.Locale.CHINA)) { it })
+    // 标签顺序：自定义顺序优先，新标签按中文排在后面；长按移动后 tagOrderRev++ 触发重算
+    val tagList = remember(allItems, tagOrderRev) {
+        TagOrder.ordered(allItems.flatMap { it.tags }, Prefs.tagOrder(App.appContext))
+    }
     val categories = buildList {
         add(CAT_2FA to "动态密码")
         add(CAT_ALL to "全部账号")
         add(CAT_FAV to "我的收藏")
         tagList.forEach { add("tag:$it" to it) }
+    }
+
+    fun moveTag(tag: String, delta: Int) {
+        val next = TagOrder.moved(tagList, tag, delta)
+        if (next == tagList) return
+        Prefs.setTagOrder(App.appContext, next)
+        tagOrderRev++
+    }
+
+    fun deleteTag(tag: String) {
+        App.removeTag(tag)
+        if (category == "tag:$tag") category = CAT_ALL
+        tagMenu = null
     }
 
     val filtered = remember(allItems, twoFactorItems, vaultRef, category, search, dataVersion, sort) {
@@ -291,6 +330,21 @@ private fun PasswordsTab(
             ) {
                 categories.forEach { (id, label) ->
                     val selected = category == id
+                    val isTag = id.startsWith("tag:")
+                    val baseModifier = if (isTag) {
+                        // 标签：单击筛选，长按弹出上移 / 下移 / 删除
+                        Modifier.fillMaxWidth().pointerInput(id) {
+                            detectTapGestures(
+                                onTap = { category = id },
+                                onLongPress = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    tagMenu = id.removePrefix("tag:")
+                                },
+                            )
+                        }
+                    } else {
+                        Modifier.fillMaxWidth().clickable { category = id }
+                    }
                     Text(
                         label,
                         fontSize = if (selected) 15.5.sp else 14.sp,
@@ -298,10 +352,7 @@ private fun PasswordsTab(
                         color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { category = id }
-                            .padding(vertical = 10.dp),
+                        modifier = baseModifier.padding(vertical = 10.dp),
                     )
                 }
             }
@@ -410,6 +461,20 @@ private fun PasswordsTab(
         }
     }
 }
+
+    // 长按标签：上移 / 下移 / 删除（删除会从所有条目上移除这个标签）
+    val menuTag = tagMenu
+    if (menuTag != null) {
+        val idx = tagList.indexOf(menuTag)
+        SuperDialog(show = true, title = "标签「$menuTag」", onDismissRequest = { tagMenu = null }) {
+            Column {
+                TagMenuRow("↑ 上移", enabled = idx > 0) { moveTag(menuTag, -1) }
+                TagMenuRow("↓ 下移", enabled = idx in 0 until tagList.lastIndex) { moveTag(menuTag, 1) }
+                TagMenuRow("删除标签（所有条目一并移除）", enabled = true, danger = true) { deleteTag(menuTag) }
+                TagMenuRow("取消", enabled = true) { tagMenu = null }
+            }
+        }
+    }
 
     // 排序方式：按名称（带 A-Z 索引）/ 最近更新 / 收藏优先
     if (showSort) {

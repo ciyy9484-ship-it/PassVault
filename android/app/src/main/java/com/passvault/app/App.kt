@@ -677,6 +677,29 @@ object App {
         if (bwLinked && bwHasSession()) bwPushChanges()
     }
 
+    /** 删除标签：所有条目（含笔记、回收站里的）上的这个标签一并去掉，并清掉自定义标签顺序里的记录 */
+    fun removeTag(tag: String) {
+        val v = vault ?: return
+        val name = tag.trim()
+        if (name.isEmpty()) return
+        var changed = 0
+        v.items.forEach { item ->
+            if (name in item.tags) {
+                item.tags = item.tags.filter { it != name }
+                item.touch()
+                changed++
+            }
+        }
+        Prefs.setTagOrder(appContext, Prefs.tagOrder(appContext).filter { it != name })
+        if (changed > 0) {
+            v.rev += 1
+            v.updatedAt = System.currentTimeMillis()
+            dataVersion++
+            persist()
+        }
+        toast(if (changed > 0) "已删除标签「$name」，$changed 条条目已移除该标签" else "已删除标签「$name」")
+    }
+
     internal fun reorderNote(sourceId: String, targetId: String, afterTarget: Boolean, sort: NoteSort): Boolean {
         val v = vault ?: return false
         val notes = v.items.filter { !it.deleted && it.type in NOTES_TYPES }
