@@ -1,6 +1,6 @@
 package com.passvault.app.ui
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -8,19 +8,32 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -30,8 +43,13 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,24 +59,40 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,6 +105,7 @@ import com.passvault.app.data.SecurityAudit
 import com.passvault.app.data.TagOrder
 import com.passvault.app.data.VaultItem
 import com.passvault.app.data.passwordSortComparator
+import kotlin.math.ceil
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -78,30 +113,94 @@ import sh.calvin.reorderable.DragGestureDetector
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import sh.calvin.reorderable.rememberReorderableLazyStaggeredGridState
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.FloatingActionButton
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.extra.SuperDialog
 import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import kotlin.math.roundToInt
 
-private val NAV_ITEMS = listOf(
-    Triple("🔑", "密码", 0),
-    Triple("📝", "笔记", 1),
-    Triple("⚙", "设置", 2),
-)
+/** 共用 24 单位线稿，图标语义交给所属按钮或标签。 */
+private enum class HomeIcon(val path: String) {
+    Key("M9 11A6.5 6.5 0 1 1 13 15L11 17H8V20H5V21H2.5V17.5ZM16 7.5H16.5"),
+    Note("M14 2.5H7Q4.5 2.5 4.5 5V19Q4.5 21.5 7 21.5H17Q19.5 21.5 19.5 19V8L14 2.5V8H19M8.5 12H15.5M8.5 16H13"),
+    Gear("M10 2H14L14.7 4.5L17 5.8L19.5 5.2L21.5 8.7L19.7 10.6V13.4L21.5 15.3L19.5 18.8L17 18.2L14.7 19.5L14 22H10L9.3 19.5L7 18.2L4.5 18.8L2.5 15.3L4.3 13.4V10.6L2.5 8.7L4.5 5.2L7 5.8L9.3 4.5ZM15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12Z"),
+    Add("M4.5 12H19.5M12 4.5V19.5"),
+    Sync("M4 9A8.5 8.5 0 0 1 20 9M20 4V9H15M20 15A8.5 8.5 0 0 1 4 15M4 20V15H9"),
+    Search("M17.5 10.5A7 7 0 1 1 3.5 10.5A7 7 0 1 1 17.5 10.5ZM16 16L21 21"),
+    Clear("M6 6L18 18M6 18L18 6"),
+    Star("M12 2.3L15 8.6L22 9.6L17 14.5L18.2 21.3L12 18L5.8 21.3L7 14.5L2 9.6L9 8.6Z"),
+    Link("M10 13.8A4.5 4.5 0 0 1 10 7.5L13.5 4A4.5 4.5 0 0 1 20 10.4L18 12.4M14 10.2A4.5 4.5 0 0 1 14 16.5L10.5 20A4.5 4.5 0 0 1 4 13.6L6 11.6"),
+    Dice("M8 3H16Q21 3 21 8V16Q21 21 16 21H8Q3 21 3 16V8Q3 3 8 3ZM8 16H8.4M12 12H12.4M16 8H16.4"),
+    Shield("M12 2L20 5.5V10Q20 18 12 22Q4 18 4 10V5.5ZM8.5 11.5L11 14L15.5 9.5"),
+    Sort("M4 6H20M4 12H15M4 18H10"),
+    Filter("M3 5H21L14 13V19L10 21V13Z"),
+    More("M5 12H5.4M12 12H12.4M19 12H19.4"),
+}
+
+private val NAV_ITEMS = listOf(HomeIcon.Key to "密码", HomeIcon.Note to "笔记", HomeIcon.Gear to "设置")
+
+@Composable
+private fun HomeGlyph(icon: HomeIcon, tint: Color, modifier: Modifier = Modifier.size(22.dp), filled: Boolean = false) {
+    val path = remember(icon) { PathParser().parsePathString(icon.path).toPath() }
+    val width = if (icon == HomeIcon.More) 3f else 1.85f
+    Canvas(modifier) {
+        scale(size.minDimension / 24f, pivot = Offset.Zero) {
+            drawPath(path, tint, style = if (filled) Fill else Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
+// 按当前主题主色调整明度，避免亮色主题的胶囊文字对比度不足。
+private fun Color.legibleOn(background: Color): Color {
+    val base = background.luminance() + 0.05f
+    val target = if (base > 0.23f) Color.Black else Color.White
+    for (step in 0..10) {
+        val ink = target.copy(alpha = step / 10f).compositeOver(this)
+        val ratio = (ink.luminance() + 0.05f) / base
+        if (ratio >= 4.5f || ratio <= 1f / 4.5f) return ink
+    }
+    return target
+}
+
+private class HomePalette(primary: Color, val dark: Boolean) {
+    val background = if (dark) Color(0xFF101012) else Color(0xFFF5F5F7)
+    val card = if (dark) Color(0xFF1C1C1E) else Color.White
+    val text = if (dark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
+    val muted = if (dark) Color(0xFFB4B4BE) else Color(0xFF62626D)
+    val soft = primary.copy(alpha = if (dark) 0.23f else 0.13f).compositeOver(card)
+    val accent = primary.legibleOn(soft)
+    val onAccent = if (dark) Color.Black else Color.White
+}
+
+@Composable
+private fun homePalette(): HomePalette {
+    val scheme = MiuixTheme.colorScheme
+    val primary = scheme.primary
+    val dark = scheme.background.luminance() < 0.5f
+    return remember(primary, dark) { HomePalette(primary, dark) }
+}
+
+@Composable
+private fun HomeAction(icon: HomeIcon, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val colors = homePalette()
+    val add = icon == HomeIcon.Add
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(38.dp).background(if (add) colors.accent else colors.card, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            HomeGlyph(icon, if (!enabled) colors.muted else if (add) colors.onAccent else colors.accent)
+        }
+    }
+}
 
 val CAT_LABEL = mapOf("all" to "全部", "panel" to "面板", "vps" to "VPS", "domain" to "域名", "cert" to "证书", "note" to "笔记", "custom" to "自定义")
 
@@ -112,15 +211,12 @@ fun MainScreen() {
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
-                // 只有设置页需要标题栏；密码页 / 笔记页的「新增」「同步」按钮在各自页面内
+                // 设置保留原有标题栏；密码和笔记的新增入口各自在页头
                 if (tab == 2) TopAppBar(largeTitle = "", title = "设置")
             },
-            bottomBar = { BottomNav(current = tab, onSelect = { App.tab = it }) },
-            floatingActionButton = {
-                if (tab == 0 || tab == 1) {
-                    FloatingActionButton(onClick = { openDefaultForTab() }) {
-                        Text("＋", color = MiuixTheme.colorScheme.onPrimary, fontSize = 22.sp)
-                    }
+            bottomBar = {
+                if (tab == 2 || WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
+                    BottomNav(current = tab, onSelect = { App.tab = it })
                 }
             },
         ) { padding ->
@@ -159,32 +255,99 @@ fun openDefaultForTab() {
 
 @Composable
 fun BottomNav(current: Int, onSelect: (Int) -> Unit) {
-    Surface(color = MiuixTheme.colorScheme.surface) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(vertical = 5.dp)
-        ) {
-            NAV_ITEMS.forEach { (emoji, label, idx) ->
-                val on = current == idx
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onSelect(idx) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        emoji,
-                        fontSize = 21.sp,
-                        modifier = Modifier.alpha(if (on) 1f else 0.45f),
-                    )
-                    Text(
-                        label,
-                        fontSize = 11.sp,
-                        color = if (on) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                    )
+    val colors = homePalette()
+    Surface(color = colors.card) {
+        Column {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.text.copy(alpha = 0.07f)))
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                    .selectableGroup().padding(vertical = 4.dp),
+            ) {
+                NAV_ITEMS.forEachIndexed { index, (icon, label) ->
+                    val selected = index == current
+                    val tint = if (selected) colors.accent else colors.muted
+                    Column(
+                        Modifier.weight(1f).selectable(selected, role = Role.Tab) { onSelect(index) }
+                            .heightIn(min = 54.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                    ) {
+                        HomeGlyph(icon, tint, Modifier.size(24.dp))
+                        Text(label, fontSize = 12.sp, color = tint, maxLines = 1,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSearch(value: String, hint: String, onChange: (String) -> Unit) {
+    val colors = homePalette()
+    val focus = LocalFocusManager.current
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp)).background(colors.card).semantics { contentDescription = hint },
+        textStyle = TextStyle(fontSize = 15.sp, color = colors.text),
+        singleLine = true,
+        cursorBrush = SolidColor(colors.accent),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        decorationBox = { input ->
+            Row(Modifier.heightIn(min = 48.dp).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                HomeGlyph(HomeIcon.Search, colors.muted, Modifier.size(20.dp))
+                Box(Modifier.weight(1f).padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(hint, color = colors.muted, fontSize = 15.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    input()
+                }
+                if (value.isNotEmpty()) HomeAction(HomeIcon.Clear, "清空搜索") { onChange("") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun CategoryPill(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = homePalette()
+    Box(
+        modifier.clip(CircleShape).selectable(selected, role = Role.Tab, onClick = onClick).heightIn(min = 48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label, color = if (selected) colors.accent else colors.muted,
+            fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 168.dp).background(if (selected) colors.soft else colors.card, CircleShape)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun HomeTools(todo: Int, onGenerate: () -> Unit, onAudit: () -> Unit) {
+    val colors = homePalette()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        for ((icon, label) in listOf(HomeIcon.Dice to "密码生成器", HomeIcon.Shield to "安全体检")) {
+            val audit = icon == HomeIcon.Shield
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                    .clickable(role = Role.Button, onClick = if (audit) onAudit else onGenerate)
+                    .heightIn(min = 48.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            ) {
+                HomeGlyph(icon, colors.accent, Modifier.size(19.dp))
+                Text(label, fontSize = 14.sp, color = colors.text, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (audit && todo > 0) {
+                    Text("$todo", color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, modifier = Modifier.background(colors.soft, CircleShape)
+                            .padding(horizontal = 6.dp, vertical = 1.dp).semantics { contentDescription = "$todo 项待优化" })
                 }
             }
         }
@@ -235,25 +398,45 @@ private fun PasswordsTab(
     // 读取 dataVersion：原地修改（删除/收藏/保存）后立即重算
     val dataVersion = App.dataVersion
     val vaultRef = App.vault
-    val allItems = vaultRef?.items?.filter {
-        !it.deleted && (it.type == "password" || it.type == "card" || it.type == "bank" || it.type == "identity")
-    } ?: emptyList()
-    val twoFactorItems = vaultRef?.items?.filter {
-        !it.deleted && !it.fields["totpSecret"].isNullOrBlank()
-    } ?: emptyList()
+    val allItems = remember(vaultRef, dataVersion) {
+        vaultRef?.items.orEmpty().filter {
+            !it.deleted && it.type in setOf("password", "card", "bank", "identity")
+        }
+    }
+    val twoFactorItems = remember(vaultRef, dataVersion) {
+        vaultRef?.items.orEmpty().filter { !it.deleted && !it.fields["totpSecret"].isNullOrBlank() }
+    }
     // 标签顺序：自定义顺序优先，新标签按中文排在后面；拖动排序后 tagOrderRev++ 触发重算。
     // 必须带上 dataVersion：条目 tags 是原地改的，同一批 VaultItem 引用互相 equals，
-    // 只靠 allItems 比较会误判「没变」而不重算，删掉的标签会留在侧栏。
+    // 只靠 allItems 比较会误判「没变」而不重算，删掉的标签会留在分类行。
     val tagList = remember(allItems, dataVersion, tagOrderRev) {
         TagOrder.ordered(allItems.flatMap { it.tags }, Prefs.tagOrder(App.appContext))
     }
-    val fixedCategories = listOf(CAT_2FA to "动态密码", CAT_ALL to "全部账号", CAT_FAV to "我的收藏")
+    val fixedCategories = listOf(CAT_ALL to "全部", CAT_FAV to "收藏", CAT_2FA to "动态码")
     // 拖动中的临时顺序（松手后才保存）
     var dragTags by remember { mutableStateOf<List<String>?>(null) }
     var dragMoved by remember { mutableStateOf(false) }
     var dragSource by remember { mutableStateOf<String?>(null) }
     // 长按松手时 clickable 也会算一次单击：这次不要顺带切换筛选，只弹删除确认
     var suppressClickTag by remember { mutableStateOf<String?>(null) }
+    // 位移不一定完成换位：拖出边界、拖回原位或取消手势都不应触发删除。
+    var released by remember { mutableStateOf(false) }
+    val touchSlop = LocalViewConfiguration.current.touchSlop
+    val tagGesture = remember(touchSlop) {
+        DragGestureDetector { onStart, onEnd, onCancel, onDrag ->
+            var travel = Offset.Zero
+            detectDragGesturesAfterLongPress(
+                onDragStart = { travel = Offset.Zero; released = false; onStart(it) },
+                onDragEnd = { released = true; onEnd() },
+                onDragCancel = { released = false; onCancel() },
+                onDrag = { change, delta ->
+                    travel += delta
+                    if (travel.getDistance() > touchSlop) dragMoved = true
+                    onDrag(change, delta)
+                },
+            )
+        }
+    }
     val shownTags = dragTags ?: tagList
     val tagListState = rememberLazyListState()
     val tagReorderState = rememberReorderableLazyListState(tagListState) { from, to ->
@@ -288,7 +471,7 @@ private fun PasswordsTab(
         }).sortedWith(passwordSortComparator(sort))
     }
     // A-Z 索引：首字母 → 列表下标
-    val indexMap = remember(filtered) {
+    val indexMap = remember(filtered, dataVersion) {
         buildMap {
             filtered.forEachIndexed { i, item ->
                 val c = item.title.trim().firstOrNull()?.uppercaseChar() ?: '#'
@@ -297,77 +480,84 @@ private fun PasswordsTab(
             }
         }
     }
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    // 切换排序后回到顶部：LazyColumn 会按 key 锚定原来可见的条目，
-    // 要等新顺序重组生效之后再滚（直接写在点击回调里会和重排抢跑）
-    LaunchedEffect(sort) { listState.scrollToItem(0) }
-
-    Column(Modifier.padding(padding).fillMaxSize()) {
-        // 顶行：PassVault + 新增/刷新（账号本子样式，横贯全宽）；顶部多留一点，别贴着状态栏
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "PassVault",
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(
-                text = if (sort == PasswordSort.Title) "⇅" else "⇅ " + sort.label,
-                onClick = { showSort = true },
-            )
-            TextButton(text = "＋ 新增", onClick = { openDefaultForTab() })
-            TextButton(
-                text = "⟳",
-                enabled = !App.syncing && !App.bwPulling,
-                onClick = { App.syncAll() },
-            )
-        }
-        Row(Modifier.weight(1f)) {
-        // 左侧分类栏（账号本子样式）
-        Column(
-            Modifier
-                .width(96.dp)
-                .fillMaxHeight()
-                .padding(start = 10.dp, top = 4.dp)
-        ) {
-            LazyColumn(
-                Modifier.weight(1f),
-                state = tagListState,
-            ) {
-                items(fixedCategories, key = { it.first }) { (id, label) ->
-                    val selected = category == id
-                    Text(
-                        label,
-                        fontSize = if (selected) 15.5.sp else 14.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { category = id }
-                            .padding(vertical = 10.dp),
-                    )
+    LaunchedEffect(sort, category, search) { listState.scrollToItem(0) }
+    LaunchedEffect(tagMenu) { if (tagMenu == null) suppressClickTag = null }
+    val colors = homePalette()
+    val audit = remember(allItems, dataVersion) { SecurityAudit.audit(allItems) }
+    val syncStatus = if (App.bwPulling) "正在拉取 Bitwarden…" else App.syncStatus
+    val busy = App.syncing || App.bwPulling
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(colors.background).padding(padding).consumeWindowInsets(padding)
+            .statusBarsPadding().imePadding(),
+    ) {
+        // 横屏折叠品牌行；键盘遮住大部分屏幕时仅固定搜索，保留可滚动的结果区。
+        val compact = maxHeight < 420.dp
+        val typing = keyboard && compact
+        val toolsInList = compact && !typing
+        val narrow = maxWidth < 340.dp || LocalDensity.current.fontScale > 1.35f
+        val showInlineSync = maxWidth >= 520.dp
+        val showTagRow = !typing || maxHeight >= 210.dp
+        Column(Modifier.fillMaxSize()) {
+            if (!compact) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 11.dp, top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(32.dp).background(colors.soft, CircleShape), contentAlignment = Alignment.Center) {
+                        Text("P", fontSize = 18.sp, color = colors.accent, fontWeight = FontWeight.Bold)
+                    }
+                    Text("PassVault", fontSize = 18.sp, color = colors.text, fontWeight = FontWeight.Bold,
+                        maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+                    Text(syncStatus, color = colors.muted, fontSize = 12.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f).padding(start = 10.dp, end = 2.dp))
+                    HomeAction(HomeIcon.Sync, "同步", !busy) { App.syncAll() }
                 }
-                // 标签：单击筛选；长按上下拖动排序，松手保存；长按不动松手 = 删除标签
-                items(shownTags, key = { "tag:$it" }) { tag ->
-                    ReorderableItem(tagReorderState, key = "tag:$tag") { isDragging ->
-                        val selected = category == "tag:$tag"
-                        Text(
-                            tag,
-                            fontSize = if (selected) 15.5.sp else 14.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .longPressDraggableHandle(
+            }
+            if (!typing) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 11.dp, bottom = if (compact) 0.dp else 5.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("密码", fontSize = if (compact) 25.sp else 34.sp, color = colors.text,
+                        fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("${filtered.size} 项", fontSize = 14.sp, color = colors.muted, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 10.dp))
+                    if (compact) {
+                        if (showInlineSync) Text(syncStatus, color = colors.muted, fontSize = 12.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.4f))
+                        HomeAction(HomeIcon.Sync, "同步，$syncStatus", !busy) { App.syncAll() }
+                    }
+                    Row(
+                        Modifier.clip(CircleShape).clickable(role = Role.Button) { showSort = true }
+                            .semantics { contentDescription = "排序方式，${sort.label}" }
+                            .heightIn(min = 48.dp).padding(horizontal = if (narrow) 14.dp else 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HomeGlyph(HomeIcon.Sort, colors.accent, Modifier.size(20.dp))
+                        if (!narrow) Text(sort.label, fontSize = 14.sp, color = colors.accent,
+                            maxLines = 1, modifier = Modifier.padding(start = 4.dp))
+                    }
+                    HomeAction(HomeIcon.Add, "新增密码") { openDefaultForTab() }
+                }
+            }
+            HomeSearch(search, "搜索账号、用户名或标签") { search = it }
+            if (showTagRow) {
+                LazyRow(
+                    state = tagListState,
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items(fixedCategories, key = { it.first }) { (id, label) ->
+                        CategoryPill(label, category == id) { category = id }
+                    }
+                    items(shownTags, key = { "tag:$it" }) { tag ->
+                        ReorderableItem(tagReorderState, key = "tag:$tag") { isDragging ->
+                            CategoryPill(
+                                tag, category == "tag:$tag",
+                                Modifier.draggableHandle(
+                                    dragGestureDetector = tagGesture,
                                     onDragStarted = {
                                         dragTags = tagList
                                         dragMoved = false
@@ -382,130 +572,62 @@ private fun PasswordsTab(
                                         dragTags = null
                                         dragMoved = false
                                         dragSource = null
-                                        if (moved) suppressClickTag = null
-                                        if (order != null && moved && order != tagList) {
+                                        if (released && moved && order != null && order != tagList) {
                                             Prefs.setTagOrder(App.appContext, order)
                                             tagOrderRev++
-                                        } else if (!moved && source != null) {
+                                        } else if (released && !moved && source != null) {
                                             tagMenu = source
                                         }
+                                        if (moved || !released) suppressClickTag = null
                                     },
-                                )
-                                .clickable {
-                                    // 长按松手后紧跟的这次单击只消费掉，不切换筛选
-                                    if (suppressClickTag == tag) suppressClickTag = null
-                                    else category = "tag:$tag"
-                                }
-                                .padding(vertical = 10.dp)
-                                .graphicsLayer { alpha = if (isDragging) 0.85f else 1f },                        )
-                    }
-                }
-            }
-            IconButton(onClick = { App.tab = 2 }) {
-                Text("⚙", fontSize = 18.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
-        }
-        // 右侧内容区
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            SyncLine()
-            // 两个入口并排一行：密码生成器（底部弹层） / 安全体检（离线统计）
-            val audit = remember(allItems, dataVersion) { SecurityAudit.audit(allItems) }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onOpenGenerator() }
-                        .padding(horizontal = 4.dp, vertical = 8.dp),
-                ) {
-                    Text("🎲", fontSize = 15.sp)
-                    Text(
-                        "密码生成器",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = 6.dp),
-                    )
-                    Text("›", fontSize = 16.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { showAudit = true }
-                        .padding(horizontal = 4.dp, vertical = 8.dp),
-                ) {
-                    Text("🛡️", fontSize = 14.sp)
-                    Text(
-                        "安全体检",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = 6.dp),
-                    )
-                    if (audit.total > 0) {
-                        Text(
-                            if (audit.todoCount > 0) "待优化 ${audit.todoCount}" else "✓",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (audit.todoCount > 0) Color(0xFFE64A19) else MiuixTheme.colorScheme.primary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-            TextField(
-                value = search,
-                onValueChange = { search = it },
-                modifier = Modifier.padding(end = 22.dp, top = 2.dp, bottom = 4.dp),
-                label = "🔍 搜索",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
-            )
-            if (category == CAT_2FA) {
-                TotpWindowBar()
-            }
-            Box(Modifier.weight(1f)) {
-                if (filtered.isEmpty()) {
-                    EmptyView(
-                        when (category) {
-                            CAT_2FA -> "还没有绑定两步验证的条目，编辑条目时可填 2FA 密钥或扫码"
-                            CAT_FAV -> "还没有收藏，点条目右侧的 ☆ 收藏"
-                            else -> "还没有密码条目，点右上角 ＋ 新增"
-                        }
-                    )
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize().overScrollVertical(),
-                        contentPadding = PaddingValues(start = 0.dp, end = 34.dp, top = 2.dp, bottom = 12.dp),
-                    ) {
-                        items(filtered, key = { it.id }) { item ->
-                            AccountRow(item, dataVersion = dataVersion)
+                                ).graphicsLayer {
+                                    alpha = if (isDragging) 0.8f else 1f
+                                    scaleX = if (isDragging) 1.05f else 1f
+                                    scaleY = scaleX
+                                },
+                            ) {
+                                if (suppressClickTag == tag) suppressClickTag = null else category = "tag:$tag"
+                            }
                         }
                     }
-                    // A-Z 字母索引条：只在按名称排序时可用（其他排序下首字母不再连续）
-                    if (sort == PasswordSort.Title) {
-                        AlphabetIndex(
-                            indexMap = indexMap,
-                            modifier = Modifier.align(Alignment.CenterEnd),
-                            onSelect = { i -> scope.launch { listState.scrollToItem(i) } },
-                        )
+                }
+            }
+            if (!compact) HomeTools(audit.todoCount, onOpenGenerator) { showAudit = true }
+            if (category == CAT_2FA) TotpWindowBar()
+            val indexed = sort == PasswordSort.Title && filtered.isNotEmpty()
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxHeight().overScrollVertical(),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    if (toolsInList) item { HomeTools(audit.todoCount, onOpenGenerator) { showAudit = true } }
+                    if (filtered.isEmpty()) item {
+                        val message = when {
+                            search.isNotBlank() -> "未找到匹配的条目，请换个关键词或分类"
+                            category == CAT_2FA -> "还没有动态码，编辑条目时可填写两步验证密钥或扫码"
+                            category == CAT_FAV -> "还没有收藏，点账号右侧的星标即可收藏"
+                            category.startsWith("tag:") -> "此标签下暂无账号"
+                            else -> "还没有条目，点右上角的加号添加密码、银行卡或证件"
+                        }
+                        Text(message, color = colors.muted, fontSize = 15.sp, textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = if (compact) 10.dp else 40.dp))
+                    }
+                    items(filtered, key = { it.id }) { item ->
+                        Box(Modifier.padding(start = 16.dp, end = if (indexed) 2.dp else 16.dp)) {
+                            AccountRow(item, dataVersion)
+                        }
+                    }
+                }
+                if (indexed) {
+                    AlphabetIndex(indexMap, modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp)) { i ->
+                        scope.launch { listState.scrollToItem(if (toolsInList) i + 1 else i) }
                     }
                 }
             }
         }
     }
-}
 
     // 长按标签不拖动就松手：确认删除标签（只去掉标签，不删条目）
     val menuTag = tagMenu
@@ -555,7 +677,6 @@ private fun PasswordsTab(
 
     // 安全体检：离线统计，点条目直接打开详情
     if (showAudit) {
-        val audit = SecurityAudit.audit(allItems)
         val openItem: (VaultItem) -> Unit = { item ->
             showAudit = false
             App.detailId = item.id
@@ -665,7 +786,7 @@ private fun TotpWindowBar() {
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(end = 22.dp, bottom = 4.dp)
+            .padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
             .height(3.dp)
             .clip(RoundedCornerShape(2.dp))
             .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.15f)),
@@ -689,21 +810,16 @@ internal fun indexLetterAt(y: Float, height: Float, count: Int): Int {
     return ((y / height) * count).toInt().coerceIn(0, count - 1)
 }
 
-/** 右下角悬浮按钮占用的高度（FAB 60dp + 与底栏间距 12dp + 余量），索引条底部要让出这段 */
-private val INDEX_FAB_CLEARANCE = 78.dp
-
-/**
- * A-Z 字母索引条（账号本子右侧那种）：
- * - 整条高度均分给 27 个字母，每个字母都是独立的触控行；按下立即定位，按住上下滑动连续定位（不用先长按）
- * - 字母变化时轻震反馈；选中的字母左侧弹出气泡提示，抬手后气泡短暂停留再收起
- * - 底部给悬浮按钮让位，最后几个字母不会被 FAB 挡住点不到
- */
+/** 独立于账号行的触摸区；短屏减少显示的刻度，仍然能滑到每一个字母。 */
 @Composable
 private fun AlphabetIndex(
     indexMap: Map<Char, Int>,
     modifier: Modifier = Modifier,
     onSelect: (Int) -> Unit,
 ) {
+    val colors = homePalette()
+    val currentSelect by rememberUpdatedState(onSelect)
+    val currentMap by rememberUpdatedState(indexMap)
     var activeIdx by remember { mutableIntStateOf(-1) }
     var barHeightPx by remember { mutableFloatStateOf(0f) }
     val haptics = LocalHapticFeedback.current
@@ -714,14 +830,13 @@ private fun AlphabetIndex(
         if (i < 0 || i == activeIdx) return
         activeIdx = i
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        indexMap[INDEX_LETTERS[i]]?.let(onSelect)
+        currentMap[INDEX_LETTERS[i]]?.let(currentSelect)
     }
 
     Box(
         modifier = modifier
-            .width(32.dp)
+            .width(26.dp)
             .fillMaxHeight()
-            .padding(bottom = INDEX_FAB_CLEARANCE)
             .onSizeChanged { barHeightPx = it.height.toFloat() }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -750,36 +865,18 @@ private fun AlphabetIndex(
             },
         contentAlignment = Alignment.Center,
     ) {
-        // 半透明圆角底板，列表滚动到字母条下方时也看得清
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.88f), RoundedCornerShape(16.dp))
-        )
-        // 字号随可用高度自适应：小屏上每个字母行变矮时字也跟着缩，不挤在一起
         val cellDp = with(LocalDensity.current) { (barHeightPx / INDEX_LETTERS.length).toDp().value }
-        val letterSize = (cellDp * 0.8f).coerceIn(8f, 12f).sp
+        val step = ceil(10f / cellDp.coerceAtLeast(1f)).toInt().coerceAtLeast(1)
+        val letterSize = with(LocalDensity.current) { (cellDp * step * 0.83f).coerceIn(9f, 12f).dp.toSp() }
         Column(Modifier.fillMaxHeight()) {
             INDEX_LETTERS.forEachIndexed { i, ch ->
-                val active = indexMap.containsKey(ch)
-                val dragging = i == activeIdx
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        ch.toString(),
-                        fontSize = letterSize,
-                        lineHeight = letterSize,
-                        fontWeight = if (dragging || active) FontWeight.Bold else FontWeight.Normal,
-                        color = when {
-                            dragging -> MiuixTheme.colorScheme.primary
-                            active -> MiuixTheme.colorScheme.primary
-                            else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
-                        },
-                    )
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if ((i % step == 0 && i + step <= INDEX_LETTERS.lastIndex) || i == INDEX_LETTERS.lastIndex) {
+                        Text(ch.toString(), fontSize = letterSize, lineHeight = letterSize, maxLines = 1,
+                            modifier = Modifier.requiredHeight(14.dp),
+                            fontWeight = if (ch in indexMap) FontWeight.Bold else FontWeight.Normal,
+                            color = if (ch in indexMap || i == activeIdx) colors.accent else colors.muted.copy(alpha = 0.65f))
+                    }
                 }
             }
         }
@@ -795,14 +892,14 @@ private fun AlphabetIndex(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .offset(x = -(bubbleSize + 6.dp), y = bubbleY)
-                    .size(bubbleSize)
+                    .requiredSize(bubbleSize)
                     .shadow(6.dp, CircleShape)
-                    .background(MiuixTheme.colorScheme.primary, CircleShape),
+                    .background(colors.accent, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     INDEX_LETTERS[idx].toString(),
-                    color = MiuixTheme.colorScheme.onPrimary,
+                    color = colors.onAccent,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -811,63 +908,59 @@ private fun AlphabetIndex(
     }
 }
 
-/** 账号本子风格的扁平账号行：图标 + 标题/账号 + 绿色动态码 + 收藏星 */
+private val siteTints = listOf(Color(0xFF3379EF), Color(0xFF078C77), Color(0xFF8062CE),
+    Color(0xFFCA6731), Color(0xFFB34D76), Color(0xFF42778F))
+
+/** 无图标时只用本地标题生成字标，不根据站点发起额外请求。 */
+@Composable
+private fun SiteInitial(title: String, colors: HomePalette) {
+    val letter = title.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
+    val tint = siteTints[(title.hashCode() ushr 1) % siteTints.size]
+    val bg = tint.copy(alpha = if (colors.dark) 0.24f else 0.12f).compositeOver(colors.card)
+    val ink = remember(tint, bg) { tint.legibleOn(bg) }
+    Box(Modifier.size(42.dp).background(bg, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+        if (letter != null) Text(letter.toString(), fontWeight = FontWeight.Bold, fontSize = 19.sp, color = ink, maxLines = 1)
+        else HomeGlyph(HomeIcon.Key, ink)
+    }
+}
+
 @Composable
 private fun AccountRow(item: VaultItem, dataVersion: Int) {
-    val meta = TypeDefs.of(item.type)
+    val colors = homePalette()
     val favicon = rememberFavicon(item.fields["url"], item.fields["address"], item.fields["host"])
+    val sub = remember(item, dataVersion) { item.fields["username"]?.takeIf { it.isNotBlank() } ?: itemSummary(item) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { App.detailId = item.id }
-            .padding(vertical = 9.dp),
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(colors.card)
+            .clickable(onClickLabel = "查看详情") { App.detailId = item.id }
+            .heightIn(min = 74.dp).padding(start = 13.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
     ) {
-        SiteIcon(icon = favicon, size = 40.dp) { TypeBadge(meta) }
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(start = 12.dp)
-        ) {
+        SiteIcon(icon = favicon, size = 42.dp) { SiteInitial(item.title, colors) }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    item.title,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                // 已关联 Bitwarden（带 bwId）的条目：标题旁标一个小链子（退出 Bitwarden 登录后不再显示）
+                Text(item.title.ifBlank { "未命名" }, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
                 if (!item.fields["bwId"].isNullOrBlank() && App.bwHasSession()) {
-                    Text("🔗", fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
+                    HomeGlyph(HomeIcon.Link, colors.accent, Modifier.padding(start = 5.dp).size(15.dp)
+                        .semantics { contentDescription = "已关联 Bitwarden" })
                 }
             }
-            val sub = item.fields["username"]?.takeIf { it.isNotBlank() } ?: itemSummary(item)
             if (sub.isNotBlank()) {
-                Text(
-                    sub,
-                    fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 1.dp),
-                )
+                Text(sub, fontSize = 13.sp, color = colors.muted, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
             }
-            if (!item.fields["totpSecret"].isNullOrBlank()) {
-                TotpFlatCode(secret = item.fields["totpSecret"]!!)
-            }
+            item.fields["totpSecret"]?.takeIf { it.isNotBlank() }?.let { TotpFlatCode(it) }
         }
-        IconButton(onClick = {
-            App.toggleFavorite(item.id)
-            App.toast(if (item.favorite) "已收藏" else "已取消收藏")
-        }) {
-            Text(
-                if (item.favorite) "★" else "☆",
-                fontSize = 15.sp,
-                color = if (item.favorite) Color(0xFFF5A623) else MiuixTheme.colorScheme.onSurfaceVariantActions,
-            )
+        val favorite = item.favorite
+        Box(
+            Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
+                App.toggleFavorite(item.id)
+                App.toast(if (item.favorite) "已收藏" else "已取消收藏")
+            }.semantics { contentDescription = if (favorite) "取消收藏" else "添加收藏" },
+            contentAlignment = Alignment.Center,
+        ) {
+            HomeGlyph(HomeIcon.Star, if (favorite) Color(0xFFEB9D22) else colors.muted, Modifier.size(21.dp), favorite)
         }
     }
 }
@@ -894,7 +987,7 @@ private fun TotpFlatCode(secret: String) {
             fontSize = 14.5.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
-            color = Color(0xFF2E9E5B),
+            color = if (homePalette().dark) Color(0xFF70D79C) else Color(0xFF167847),
             maxLines = 1,
             modifier = Modifier
                 .padding(top = 4.dp)
@@ -925,42 +1018,24 @@ private fun NotesTab(padding: androidx.compose.foundation.layout.PaddingValues) 
     val titleText = when {
         onlyFav -> "收藏"
         filter != "all" -> CAT_LABEL[filter] ?: "全部"
-        else -> "全部"
+        else -> "笔记"
     }
-
-    Column(Modifier.padding(padding).fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                titleText,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            Surface(shape = RoundedCornerShape(50), color = MiuixTheme.colorScheme.surface) {
-                Row(Modifier.padding(horizontal = 4.dp)) {
-                    IconButton(onClick = { showFilterDialog = true }) { Text("📁", fontSize = 16.sp) }
-                    IconButton(onClick = { searchOn = !searchOn; if (!searchOn) search = "" }) { Text("🔍", fontSize = 15.sp) }
-                    IconButton(onClick = { showMoreDialog = true }) {
-                        Text("⋮", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
+    val colors = homePalette()
+    Column(Modifier.fillMaxSize().background(colors.background).padding(padding).consumeWindowInsets(padding)
+        .statusBarsPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 11.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(titleText, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = colors.text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            HomeAction(HomeIcon.Filter, "筛选分类") { showFilterDialog = true }
+            HomeAction(HomeIcon.Search, if (searchOn) "关闭搜索" else "搜索笔记") {
+                searchOn = !searchOn
+                if (!searchOn) search = ""
             }
+            HomeAction(HomeIcon.More, "显示选项") { showMoreDialog = true }
+            HomeAction(HomeIcon.Add, "新增笔记") { openDefaultForTab() }
         }
-        if (searchOn) {
-            TextField(
-                value = search,
-                onValueChange = { search = it },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                label = "🔍 搜索 主机 / 域名 / 服务商 / 备注",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
-            )
-        }
+        if (searchOn) HomeSearch(search, "搜索主机、域名、服务商或备注") { search = it }
         SyncLine()
         NoteGrid(
             modifier = Modifier.weight(1f),
@@ -1075,7 +1150,7 @@ private fun NoteGrid(
     }
     if (list.isEmpty()) {
         Column(modifier.fillMaxWidth()) {
-            EmptyView("这里记录 VPS / 面板 / 域名 / 证书等基础设施信息\n点右下角 ＋ 新增")
+            EmptyView("这里记录 VPS / 面板 / 域名 / 证书等基础设施信息\n点右上角的加号新增")
         }
         return
     }
