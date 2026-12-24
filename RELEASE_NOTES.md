@@ -1,3 +1,15 @@
+# PassVault v1.13.0
+
+## 新增：系统自动填充与输入法内联建议（适配 CJIME 等第三方输入法）
+
+- 新增 Android 系统自动填充服务（`PassVaultAutofillService`），在支持内联建议的第三方输入法（Android 11+，如 CJIME）候选栏中直接显示自动填充卡片，同时保留旧系统 / 不支持内联输入法的下拉菜单兜底。
+- 声明 `android:supportsInlineSuggestions="true"`，兼容 `androidx.autofill.inline` v1 协议；按输入法提供的 `maxSuggestionCount` 预留末尾「更多密码」操作槽位（如 CJIME 的 9 槽位支持最多 8 条匹配凭据 + 1 条「更多密码」）。
+- **锁定状态**：候选栏显示「解锁 PassVault」，点击拉起 `AutofillAuthActivity`（支持生物识别或主密码解锁；若仅有一条高置信度匹配则直接回填，否则进入可搜索的凭据选择页）。
+- **已解锁状态**：自动识别用户名 / 密码 / 2FA 验证码输入框（支持 `autofillHints`、HTML `autocomplete`/`type`、`inputType` 及中英文关键词），按 `androidapp://` 包名、域名（含 `.com.cn` 等双段后缀）及关键词匹配排序并直出卡片，点击一键同时填充账号和密码。
+- **设置入口**：在「设置 → 安全 → 自动填充」中新增系统自动填充服务状态与快捷开启入口、自动填充总开关及输入法内联建议开关（均默认开启）。
+
+验证：216 项 Android 单元测试通过（新增 5 项 `AutofillLogicTest` 覆盖字段分类、域名/包名匹配排序、槽位预算与标签截断）；Android 15 模拟器 + CJIME V2.4（独立测试包）实测通过：锁库显示「解锁 PassVault」并可拉起解锁页，已解锁直出匹配凭据与「更多密码」，点击自动同时填入账号和密码。
+
 # PassVault v1.12.1
 
 ## 左侧标签栏：长按直接拖动排序；长按不动松手删除标签
