@@ -33,6 +33,8 @@ object Prefs {
     private const val K_BW_DEVICE = "bw_device"
     private const val K_BW_USERKEY = "bw_userkey" // Keystore wrap 后的 Base64
     private const val K_BW_REFRESH = "bw_refresh" // Keystore wrap 后的 Base64
+    private const val K_AUTOFILL_ENABLED = "autofill_enabled"
+    private const val K_AUTOFILL_INLINE = "autofill_inline"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
@@ -156,6 +158,16 @@ object Prefs {
     /** 是否允许向第三方图标服务查询条目域名（默认关闭，避免泄露资产清单） */
     fun onlineIcons(ctx: Context) = sp(ctx).getBoolean(K_ONLINE_ICONS, false)
     fun setOnlineIcons(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_ONLINE_ICONS, v).apply()
+
+    // ---------- 自动填充与输入法内联建议 ----------
+
+    /** 是否响应系统自动填充请求（默认开启） */
+    fun autofillEnabled(ctx: Context) = sp(ctx).getBoolean(K_AUTOFILL_ENABLED, true)
+    fun setAutofillEnabled(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_AUTOFILL_ENABLED, v).apply()
+
+    /** 是否向支持内联建议的输入法（Android 11+，如 CJIME）返回候选栏内联建议（默认开启） */
+    fun autofillInline(ctx: Context) = sp(ctx).getBoolean(K_AUTOFILL_INLINE, true)
+    fun setAutofillInline(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_AUTOFILL_INLINE, v).apply()
 
     // ---------- 外观 ----------
 

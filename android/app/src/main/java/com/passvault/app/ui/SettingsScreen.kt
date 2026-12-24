@@ -92,6 +92,29 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     var blockCapture by remember { mutableStateOf(Prefs.blockCapture(ctx)) }
     var biometric by remember { mutableStateOf(Prefs.biometric(ctx)) }
     var onlineIcons by remember { mutableStateOf(Prefs.onlineIcons(ctx)) }
+    var autofillEnabled by remember { mutableStateOf(Prefs.autofillEnabled(ctx)) }
+    var autofillInline by remember { mutableStateOf(Prefs.autofillInline(ctx)) }
+    var isSystemAutofill by remember {
+        mutableStateOf(
+            runCatching {
+                ctx.getSystemService(android.view.autofill.AutofillManager::class.java)
+                    ?.hasEnabledAutofillServices() == true
+            }.getOrDefault(false)
+        )
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, ctx) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                isSystemAutofill = runCatching {
+                    ctx.getSystemService(android.view.autofill.AutofillManager::class.java)
+                        ?.hasEnabledAutofillServices() == true
+                }.getOrDefault(false)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val lockOptions = listOf("不自动锁定", "1 分钟", "5 分钟", "10 分钟", "30 分钟")
     val lockValues = listOf(0, 1, 5, 10, 30)
     var lockSel by remember { mutableIntStateOf(lockValues.indexOf(Prefs.lockMin(ctx)).coerceAtLeast(0)) }
@@ -592,6 +615,42 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 onCheckedChange = {
                                     onlineIcons = it
                                     Prefs.setOnlineIcons(ctx, it)
+                                },
+                            )
+                        }
+                        SmallTitle(text = "自动填充")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SuperArrow(
+                                title = "系统自动填充服务",
+                                summary = if (isSystemAutofill) "已启用 PassVault 作为系统自动填充服务" else "点击前往系统设置启用 PassVault",
+                                onClick = {
+                                    runCatching {
+                                        val intent = android.content.Intent(
+                                            android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                                            android.net.Uri.parse("package:${ctx.packageName}"),
+                                        )
+                                        ctx.startActivity(intent)
+                                    }.onFailure {
+                                        App.toast("请在系统设置 → 自动填充服务中选择 PassVault")
+                                    }
+                                },
+                            )
+                            SuperSwitch(
+                                title = "启用自动填充",
+                                summary = "在其他应用的登录页响应自动填充请求",
+                                checked = autofillEnabled,
+                                onCheckedChange = {
+                                    autofillEnabled = it
+                                    Prefs.setAutofillEnabled(ctx, it)
+                                },
+                            )
+                            SuperSwitch(
+                                title = "输入法内联建议",
+                                summary = "在 CJIME 等支持内联建议的输入法候选栏中显示填充卡片（Android 11+）",
+                                checked = autofillInline,
+                                onCheckedChange = {
+                                    autofillInline = it
+                                    Prefs.setAutofillInline(ctx, it)
                                 },
                             )
                         }

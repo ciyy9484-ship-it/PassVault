@@ -1,0 +1,429 @@
+package com.passvault.app.autofill
+
+import android.app.Activity
+import android.app.assist.AssistStructure
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.autofill.AutofillManager
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
+import com.passvault.app.App
+import com.passvault.app.applyCaptureProtection
+import com.passvault.app.data.Prefs
+import com.passvault.app.data.VaultItem
+import com.passvault.app.ui.AppThemes
+import com.passvault.app.ui.ThemeMode
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/**
+ * 自动填充解锁 / 凭据选择界面。
+ * 当用户在输入法内联建议（如 CJIME 候选栏）点击「解锁 PassVault」或「更多密码」时拉起，
+ * 解锁或选中条目后直接通过 EXTRA_AUTHENTICATION_RESULT 回填到目标输入框。
+ */
+class AutofillAuthActivity : FragmentActivity() {
+
+    private lateinit var parsed: ParsedForm
+    private var mode: String = MODE_UNLOCK_AND_FILL
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        applyCaptureProtection(Prefs.blockCapture(this))
+        App.init(this)
+
+        mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_UNLOCK_AND_FILL
+        val structure = readAssistStructure(intent)
+        parsed = AutofillParser.parse(structure)
+        if (!parsed.hasFillableFields) {
+            setResult(Activity.RESULT_CANCELED)
+            finish()
+            return
+        }
+
+        setContent {
+            val dark = when (App.themeMode) {
+                ThemeMode.Light -> false
+                ThemeMode.Dark -> true
+                ThemeMode.System -> isSystemInDarkTheme()
+            }
+            val theme = AppThemes.of(App.themeColor)
+            MiuixTheme(colors = if (dark) theme.dark else theme.light) {
+                AutofillAuthScreen(
+                    activity = this,
+                    parsed = parsed,
+                    mode = mode,
+                    onPickItem = ::returnCredential,
+                    onCancel = {
+                        setResult(Activity.RESULT_CANCELED)
+                        finish()
+                    },
+                )
+            }
+        }
+    }
+
+    private fun readAssistStructure(intent: Intent): AssistStructure? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(AutofillManager.EXTRA_ASSIST_STRUCTURE, AssistStructure::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(AutofillManager.EXTRA_ASSIST_STRUCTURE)
+        }
+
+    private fun returnCredential(cred: MatchedCredential) {
+        val dataset = InlinePresentationFactory.buildCredentialDataset(
+            context = this,
+            parsed = parsed,
+            credential = cred,
+            inlinePresentation = null,
+        )
+        if (dataset == null) {
+            App.toast("该条目没有可填充的账号或密码")
+            return
+        }
+        val reply = Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, dataset)
+        setResult(Activity.RESULT_OK, reply)
+        finish()
+    }
+
+    companion object {
+        const val EXTRA_MODE = "mode"
+        const val MODE_UNLOCK_AND_FILL = "unlock_and_fill"
+        const val MODE_PICKER = "picker"
+    }
+}
+
+@Composable
+private fun AutofillAuthScreen(
+    activity: FragmentActivity,
+    parsed: ParsedForm,
+    mode: String,
+    onPickItem: (MatchedCredential) -> Unit,
+    onCancel: () -> Unit,
+) {
+    var unlocked by remember { mutableStateOf(App.unlocked && App.vault != null) }
+    var autoPicked by remember { mutableStateOf(false) }
+
+    LaunchedEffect(unlocked) {
+        if (unlocked && mode == AutofillAuthActivity.MODE_UNLOCK_AND_FILL && !autoPicked) {
+            val items = App.vault?.items.orEmpty()
+            val matches = AutofillMatcher.match(items, parsed.packageName, parsed.webDomain)
+            // 解锁后若恰好只有 1 条高置信度匹配，直接回填，减少一次点击
+            if (matches.size == 1 && matches[0].score >= 80) {
+                autoPicked = true
+                onPickItem(matches[0])
+            }
+        }
+    }
+
+    if (!unlocked) {
+        AutofillUnlockContent(
+            activity = activity,
+            onUnlocked = { unlocked = true },
+            onCancel = onCancel,
+        )
+    } else {
+        AutofillPickerContent(
+            parsed = parsed,
+            items = App.vault?.items.orEmpty(),
+            onPick = onPickItem,
+            onCancel = onCancel,
+        )
+    }
+}
+
+@Composable
+private fun AutofillUnlockContent(
+    activity: FragmentActivity,
+    onUnlocked: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    var pw by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    val bioAvailable = remember { App.canBiometricUnlock() }
+    var promptedBio by remember { mutableStateOf(false) }
+
+    LaunchedEffect(bioAvailable) {
+        if (bioAvailable && !promptedBio) {
+            promptedBio = true
+            App.biometricUnlock(activity) { err ->
+                if (err == null) onUnlocked() else msg = err
+            }
+        }
+    }
+
+    fun doUnlock() {
+        if (pw.isBlank() || loading) return
+        loading = true
+        msg = ""
+        App.unlockWithPassword(pw) { err ->
+            loading = false
+            if (err == null) onUnlocked() else msg = err
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = "解锁 PassVault",
+                navigationIcon = {
+                    TextButton(text = "取消", onClick = onCancel)
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .background(MiuixTheme.colorScheme.background)
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "解锁后将自动填充当前应用的账号和密码",
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.onBackgroundVariant,
+            )
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TextField(
+                        value = pw,
+                        onValueChange = { pw = it },
+                        label = "主密码",
+                        useLabelAsPlaceholder = true,
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        keyboardActions = KeyboardActions(onDone = { doUnlock() }),
+                    )
+                    if (bioAvailable) {
+                        TextButton(
+                            text = "生物识别解锁",
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                msg = ""
+                                App.biometricUnlock(activity) { err ->
+                                    if (err == null) onUnlocked() else msg = err
+                                }
+                            },
+                        )
+                    }
+                    Button(
+                        onClick = { doUnlock() },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !loading,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) {
+                        Text(if (loading) "解锁中…" else "解 锁")
+                    }
+                    if (msg.isNotBlank()) {
+                        Text(msg, fontSize = 13.sp, color = MiuixTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutofillPickerContent(
+    parsed: ParsedForm,
+    items: List<VaultItem>,
+    onPick: (MatchedCredential) -> Unit,
+    onCancel: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val matched = remember(items, parsed.packageName, parsed.webDomain) {
+        AutofillMatcher.match(items, parsed.packageName, parsed.webDomain)
+    }
+    val matchedIds = remember(matched) { matched.map { it.item.id }.toSet() }
+    val others = remember(items, matchedIds) {
+        AutofillMatcher.allFillable(items)
+            .filter { it.id !in matchedIds }
+            .sortedWith(
+                compareByDescending<VaultItem> { it.favorite }
+                    .thenByDescending { it.updatedAt },
+            )
+            .map { MatchedCredential(it, 0) }
+    }
+
+    val q = query.trim().lowercase()
+    val filteredMatched = remember(matched, q) {
+        if (q.isEmpty()) matched else matched.filter { matchesQuery(it, q) }
+    }
+    val filteredOthers = remember(others, q) {
+        if (q.isEmpty()) others else others.filter { matchesQuery(it, q) }
+    }
+
+    val targetLabel = parsed.webDomain ?: parsed.packageName ?: "当前应用"
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = "选择凭据填充",
+                navigationIcon = {
+                    TextButton(text = "取消", onClick = onCancel)
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .background(MiuixTheme.colorScheme.background),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "目标：$targetLabel",
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = "搜索名称 / 用户名 / 网址",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                )
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (filteredMatched.isNotEmpty()) {
+                    item(key = "header-matched") {
+                        SmallTitle(text = "匹配当前应用")
+                    }
+                    items(filteredMatched, key = { "m-${it.item.id}" }) { cred ->
+                        CredentialRow(cred = cred, onClick = { onPick(cred) })
+                    }
+                }
+                if (filteredOthers.isNotEmpty()) {
+                    item(key = "header-others") {
+                        SmallTitle(text = if (filteredMatched.isNotEmpty()) "全部密码" else "选择要填充的条目")
+                    }
+                    items(filteredOthers, key = { "o-${it.item.id}" }) { cred ->
+                        CredentialRow(cred = cred, onClick = { onPick(cred) })
+                    }
+                }
+                if (filteredMatched.isEmpty() && filteredOthers.isEmpty()) {
+                    item(key = "empty") {
+                        Text(
+                            text = if (q.isEmpty()) "保险库中暂无可填充的账号密码" else "未找到匹配的条目",
+                            fontSize = 13.sp,
+                            color = MiuixTheme.colorScheme.onBackgroundVariant,
+                            modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun matchesQuery(cred: MatchedCredential, q: String): Boolean =
+    cred.displayTitle.lowercase().contains(q) ||
+        cred.username.lowercase().contains(q) ||
+        cred.item.fields["url"].orEmpty().lowercase().contains(q)
+
+@Composable
+private fun CredentialRow(
+    cred: MatchedCredential,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = cred.displayTitle,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (cred.displaySubtitle.isNotBlank()) {
+                    Text(
+                        text = cred.displaySubtitle,
+                        fontSize = 12.5.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Text(
+                text = "填充",
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 12.dp),
+            )
+        }
+    }
+}
