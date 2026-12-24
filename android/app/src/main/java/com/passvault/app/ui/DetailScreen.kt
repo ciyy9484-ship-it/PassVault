@@ -54,10 +54,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 详情页行类型 */
-private enum class RowKind { TEXT, SECRET, URL, DATE }
+internal enum class RowKind { TEXT, SECRET, URL, DATE }
 
 /** 照「账号本子」：标签在上值在下，行序 账号→密码→网址→…→备注→动态密码→标签→最后修改日期 */
-private data class DetailRow(val label: String, val value: String, val kind: RowKind)
+internal data class DetailRow(val label: String, val value: String, val kind: RowKind)
 
 /**
  * 底部弹层详情（照「账号本子」）：列表压暗垫底，圆角面板从底部滑出。
@@ -168,18 +168,8 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
     }
 }
 
-@Composable
-private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete: () -> Unit) {
-    val dataVersion = App.dataVersion // 收藏切换后驱动 ❤️/🤍 刷新
-    val clipboard = LocalClipboardManager.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-
-    fun copy(text: String, sensitive: Boolean = false) {
-        if (sensitive) copySensitive(context, text) else clipboard.setText(AnnotatedString(text))
-        App.toast("已复制")
-    }
-
-    val rows: List<DetailRow> = buildList {
+internal fun detailRows(item: VaultItem): List<DetailRow> {
+    return buildList {
         val f = item.fields
         fun add(label: String, key: String, kind: RowKind = RowKind.TEXT) {
             val v = f[key] ?: return
@@ -187,6 +177,28 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
             add(DetailRow(label, v, kind))
         }
         if (item.type != "custom") {
+            when (item.type) {
+                "card" -> {
+                    add("发卡银行", "bank")
+                    add("卡号", "cardNumber", RowKind.SECRET)
+                    add("持卡人", "cardholder")
+                    add("有效期", "expiry")
+                    add("安全码（CVV）", "cvv", RowKind.SECRET)
+                    add("取款密码", "pin", RowKind.SECRET)
+                }
+                "bank" -> {
+                    add("银行", "bank")
+                    add("账户名称", "accountName")
+                    add("账号", "accountNumber", RowKind.SECRET)
+                    add("开户网点", "branch")
+                }
+                "identity" -> {
+                    add("证件类型", "documentType")
+                    add("姓名", "fullName")
+                    add("证件号码", "documentNumber", RowKind.SECRET)
+                    add("签发机构", "issuedBy")
+                }
+            }
             add("账号", "username")
             add("密码", "password", RowKind.SECRET)
             add("网址", "url", RowKind.URL)
@@ -205,6 +217,20 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
             add(DetailRow(it.key, it.value, if (it.secret) RowKind.SECRET else RowKind.TEXT))
         }
     }
+}
+
+@Composable
+private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete: () -> Unit) {
+    val dataVersion = App.dataVersion // 收藏切换后驱动 ❤️/🤍 刷新
+    val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    fun copy(text: String, sensitive: Boolean = false) {
+        if (sensitive) copySensitive(context, text) else clipboard.setText(AnnotatedString(text))
+        App.toast("已复制")
+    }
+
+    val rows = detailRows(item)
     val hasTotp = !item.fields["totpSecret"].isNullOrBlank()
     val dl = rows.firstOrNull { it.kind == RowKind.DATE && daysLeft(it.value) != null }?.let { daysLeft(it.value) }
 
@@ -465,9 +491,8 @@ private fun DetailLabel(text: String) {
 /** 普通字段行：标签在上、值在下；点值复制；网址行可打开浏览器 */
 @Composable
 private fun DetailFieldRow(itemId: String, row: DetailRow, onCopy: () -> Unit, onOpenUrl: () -> Unit) {
-    // 以条目 id + 标签为 key：切换详情时「显示密码」状态必须重置，
-    // 否则看完 A 的明文再打开 B，B 的密码行会直接明文显示
-    var revealed by remember(itemId, row.label) { mutableStateOf(false) }
+    // 切换条目或字段值变化时重新隐藏，不沿用先前的明文显示状态。
+    var revealed by remember(itemId, row.label, row.value) { mutableStateOf(false) }
     DetailLabel(row.label)
     Row(
         verticalAlignment = Alignment.CenterVertically,

@@ -1,6 +1,7 @@
 package com.passvault.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +28,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,10 +60,9 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.extra.SuperDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private enum class Kind { TEXT, MULTILINE, DATE, PASSWORD }
+private enum class Kind { TEXT, MULTILINE, DATE, PASSWORD, SECRET }
 
 private data class FieldDef(val key: String, val label: String, val kind: Kind)
 
@@ -70,6 +72,30 @@ private val typeFields: Map<String, List<FieldDef>> = mapOf(
         FieldDef("password", "密码", Kind.PASSWORD),
         FieldDef("totpSecret", "2FA 密钥（TOTP Base32，如 JBSWY3DPEHPK3PXP）", Kind.TEXT),
         FieldDef("url", "网址", Kind.TEXT),
+        FieldDef("notes", "备注", Kind.MULTILINE),
+    ),
+    "card" to listOf(
+        FieldDef("bank", "发卡银行", Kind.TEXT),
+        FieldDef("cardNumber", "卡号", Kind.SECRET),
+        FieldDef("cardholder", "持卡人", Kind.TEXT),
+        FieldDef("expiry", "有效期（MM/YY）", Kind.TEXT),
+        FieldDef("cvv", "安全码（CVV）", Kind.SECRET),
+        FieldDef("pin", "取款密码", Kind.SECRET),
+        FieldDef("notes", "备注", Kind.MULTILINE),
+    ),
+    "bank" to listOf(
+        FieldDef("bank", "银行", Kind.TEXT),
+        FieldDef("accountName", "账户名称", Kind.TEXT),
+        FieldDef("accountNumber", "账号", Kind.SECRET),
+        FieldDef("branch", "开户网点", Kind.TEXT),
+        FieldDef("notes", "备注", Kind.MULTILINE),
+    ),
+    "identity" to listOf(
+        FieldDef("documentType", "证件类型", Kind.TEXT),
+        FieldDef("fullName", "姓名", Kind.TEXT),
+        FieldDef("documentNumber", "证件号码", Kind.SECRET),
+        FieldDef("issuedBy", "签发机构", Kind.TEXT),
+        FieldDef("expiresAt", "有效期至", Kind.DATE),
         FieldDef("notes", "备注", Kind.MULTILINE),
     ),
     "panel" to listOf(
@@ -141,7 +167,7 @@ fun EditScreen() {
 
     var showGen by remember { mutableStateOf(false) }
     var genTarget by remember { mutableStateOf<String?>(null) }
-    var showTypeDialog by remember { mutableStateOf(false) }
+    var typePickerExpanded by remember { mutableStateOf(false) }
 
     // 扫码返回：并入草稿，用户点保存才写入条目
     LaunchedEffect(Unit) {
@@ -323,10 +349,13 @@ fun EditScreen() {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            // 类型选择胶囊（参照截图2顶部的数据库选择卡）
+            // 新建条目默认收起类型选项，点当前类型卡片后展开。
             Card(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = if (isNew) { { showTypeDialog = true } } else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = isNew, role = Role.Button) {
+                        typePickerExpanded = !typePickerExpanded
+                    },
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -345,14 +374,62 @@ fun EditScreen() {
                             color = MiuixTheme.colorScheme.onSurface,
                         )
                         Text(
-                            "PassVault · " + if (isNew) "点击切换类型" else "类型",
+                            if (isNew) "点击${if (typePickerExpanded) "收起" else "展开"}类型选择" else "类型",
                             fontSize = 11.5.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             modifier = Modifier.padding(top = 1.dp),
                         )
                     }
                     if (isNew) {
-                        Text("⇕", fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text(
+                            if (typePickerExpanded) "⌃" else "⌄",
+                            fontSize = 18.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+            }
+            if (isNew && typePickerExpanded) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TypeDefs.all.chunked(3).forEach { rowTypes ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowTypes.forEach { meta ->
+                                val selected = type == meta.type
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surface)
+                                        .clickable(role = Role.RadioButton) {
+                                            if (type != meta.type) {
+                                                type = meta.type
+                                                fields.clear()
+                                                content = TextFieldValue("")
+                                                mode = 0
+                                            }
+                                            typePickerExpanded = false
+                                        }
+                                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(meta.emoji, fontSize = 17.sp)
+                                    Text(
+                                        meta.label,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                            repeat(3 - rowTypes.size) { Box(Modifier.weight(1f)) }
+                        }
                     }
                 }
             }
@@ -459,6 +536,7 @@ fun EditScreen() {
             } else {
                 typeFields[type]?.forEach { def ->
                     val isPw = def.kind == Kind.PASSWORD
+                    val isSecret = isPw || def.kind == Kind.SECRET
                     Text(def.label, fontSize = 13.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, modifier = Modifier.padding(top = 10.dp))
                     TextField(
                         value = fields[def.key] ?: "",
@@ -467,9 +545,9 @@ fun EditScreen() {
                             .fillMaxWidth()
                             .padding(top = 4.dp),
                         singleLine = def.kind != Kind.MULTILINE,
-                        visualTransformation = if (isPw && isNew) PasswordVisualTransformation() else VisualTransformation.None,
+                        visualTransformation = if (isSecret && (isNew || def.kind == Kind.SECRET)) PasswordVisualTransformation() else VisualTransformation.None,
                         keyboardOptions = when {
-                            isPw -> KeyboardOptions(keyboardType = KeyboardType.Password)
+                            isSecret -> KeyboardOptions(keyboardType = KeyboardType.Password)
                             def.kind == Kind.DATE -> KeyboardOptions(keyboardType = KeyboardType.Number)
                             else -> KeyboardOptions.Default
                         },
@@ -561,41 +639,6 @@ fun EditScreen() {
         }
     }
 
-    // 类型切换
-    SuperDialog(show = showTypeDialog, title = "选择类型", onDismissRequest = { showTypeDialog = false }) {
-        Column {
-            TypeDefs.all.forEach { m ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            if (m.type != type) {
-                                type = m.type
-                                fields.clear()
-                                content = TextFieldValue("")
-                                mode = 0
-                            }
-                            showTypeDialog = false
-                        }
-                        .padding(vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(m.emoji, fontSize = 16.sp)
-                    Text(
-                        m.label,
-                        fontSize = 15.sp,
-                        color = if (type == m.type) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = 10.dp),
-                    )
-                    if (type == m.type) {
-                        Text(" ✓", color = MiuixTheme.colorScheme.primary, fontSize = 14.sp)
-                    }
-                }
-            }
-        }
-    }
 
     PasswordGeneratorSheet(
         show = showGen && genTarget != null,

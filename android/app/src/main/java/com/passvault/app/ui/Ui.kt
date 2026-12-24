@@ -31,6 +31,9 @@ data class TypeMeta(val type: String, val label: String, val emoji: String, val 
 object TypeDefs {
     val all = listOf(
         TypeMeta("password", "密码", "🔑", Color(0xFF3482FF)),
+        TypeMeta("card", "银行卡", "💳", Color(0xFF1677C8)),
+        TypeMeta("bank", "银行账户", "🏦", Color(0xFF1B8A70)),
+        TypeMeta("identity", "证件", "🪪", Color(0xFF8B5CF6)),
         TypeMeta("panel", "面板", "🖥️", Color(0xFF34C759)),
         TypeMeta("vps", "VPS", "🖧", Color(0xFFAF52DE)),
         TypeMeta("domain", "域名", "🌐", Color(0xFFFF9500)),
@@ -43,10 +46,22 @@ object TypeDefs {
         all.find { it.type == type } ?: all.last()
 }
 
+private fun maskedLastFour(value: String?): String? {
+    // 分隔符不算号码长度，避免短号码带空格时完整显示。
+    val number = value?.filter { it.isLetterOrDigit() }?.takeIf { it.isNotEmpty() } ?: return null
+    return if (number.length <= 4) "••••" else "•••• ${number.takeLast(4)}"
+}
+
 fun itemSummary(it: VaultItem): String {
     val f = it.fields
     return when (it.type) {
         "password" -> (f["username"] ?: "").ifBlank { f["url"] ?: "" }
+        "card" -> listOf(f["bank"], maskedLastFour(f["cardNumber"]))
+            .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+        "bank" -> listOf(f["bank"], f["accountName"])
+            .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+        "identity" -> listOf(f["documentType"], f["fullName"])
+            .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
         "panel" -> (f["url"] ?: "").ifBlank { f["username"] ?: "" }
         "vps" -> listOf(f["host"], f["provider"], f["expiresAt"]?.let { "到期 $it" })
             .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
@@ -74,6 +89,23 @@ fun previewLines(it: VaultItem): List<String> {
             // 列表卡片不展示密码明文：面板/密码卡片会出现在笔记页/列表中，明文等于把密码摊在屏幕上
             f["password"]?.takeIf { it.isNotBlank() }?.let { "密码: ••••••" },
             line("网址", f["url"]),
+        )
+        "card" -> listOfNotNull(
+            line("银行", f["bank"]),
+            line("卡号", maskedLastFour(f["cardNumber"])),
+            line("持卡人", f["cardholder"]),
+            line("有效期", f["expiry"]),
+        )
+        "bank" -> listOfNotNull(
+            line("银行", f["bank"]),
+            line("账户", f["accountName"]),
+            line("账号", maskedLastFour(f["accountNumber"])),
+        )
+        "identity" -> listOfNotNull(
+            line("证件", f["documentType"]),
+            line("姓名", f["fullName"]),
+            line("号码", maskedLastFour(f["documentNumber"])),
+            line("有效期", f["expiresAt"]),
         )
         "panel" -> listOfNotNull(
             line("网址", f["url"]),

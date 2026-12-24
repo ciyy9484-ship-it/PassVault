@@ -235,7 +235,9 @@ private fun PasswordsTab(
     // 读取 dataVersion：原地修改（删除/收藏/保存）后立即重算
     val dataVersion = App.dataVersion
     val vaultRef = App.vault
-    val allItems = vaultRef?.items?.filter { !it.deleted && it.type == "password" } ?: emptyList()
+    val allItems = vaultRef?.items?.filter {
+        !it.deleted && (it.type == "password" || it.type == "card" || it.type == "bank" || it.type == "identity")
+    } ?: emptyList()
     val twoFactorItems = vaultRef?.items?.filter {
         !it.deleted && !it.fields["totpSecret"].isNullOrBlank()
     } ?: emptyList()

@@ -61,6 +61,14 @@ object KdbxVault {
     const val IMAGE_BINARY_PREFIX = "img-"
     const val ATT_BINARY_PREFIX = "att-"
 
+    // 元数据仅记录内置敏感字段实际使用的 KDBX 键名，不保存值。
+    private const val PROTECTED_KEY_PREFIX = "PV_Protected_"
+    private val protectedTypeFields = mapOf(
+        "card" to listOf("cardNumber", "cvv", "pin"),
+        "bank" to listOf("accountNumber"),
+        "identity" to listOf("documentNumber"),
+    )
+
     private val reservedKeys = setOf(
         basicKey(BasicField.Title), basicKey(BasicField.UserName), basicKey(BasicField.Password),
         basicKey(BasicField.Url), basicKey(BasicField.Notes), FIELD_OTP, FIELD_TOTP,
@@ -149,13 +157,21 @@ object KdbxVault {
                 }
             }
             // 直接写入 KDBX String。旧库可能包含重名或保留名，分配后缀以免覆盖原值。
-            for (field in item.entries) {
-                val base = field.key.ifBlank { "自定义字段" }
+            fun putField(base: String, value: String, secret: Boolean): String {
                 var key = base
                 var suffix = 2
                 while (isReservedField(key) || key in fields) key = "$base (${suffix++})"
-                fields[key] = if (field.secret) EntryValue.Encrypted(EncryptedValue.fromString(field.value))
-                    else EntryValue.Plain(field.value)
+                fields[key] = if (secret) EntryValue.Encrypted(EncryptedValue.fromString(value))
+                    else EntryValue.Plain(value)
+                return key
+            }
+            for (field in item.entries) {
+                putField(field.key.ifBlank { "自定义字段" }, field.value, field.secret)
+            }
+            // 先保留同名自定义字段；内置值只写一次受保护字符串，不再放进 PV_Data。
+            for (key in protectedTypeFields[item.type].orEmpty()) {
+                val value = extra.remove(key) ?: continue
+                putMeta("$PROTECTED_KEY_PREFIX$key", putField(key, value, secret = true))
             }
             // PassVault 元数据全部放 entry customData（KDBX 4.1），不占自定义字段——
             // 其他 KeePass 客户端的「自定义字段」界面不会出现这些 PV_* 键。
@@ -206,7 +222,7 @@ object KdbxVault {
             name = ROOT_GROUP,
             icon = PredefinedIcon.Archive,
             groups = listOf(
-                groupOf("密码", PredefinedIcon.Key, listOf("password")),
+                groupOf("密码", PredefinedIcon.Key, listOf("password", "card", "bank", "identity")),
                 groupOf("笔记", PredefinedIcon.Note, listOf("note")),
                 groupOf("其他", PredefinedIcon.Package, listOf("panel", "vps", "domain", "cert", "custom")),
                 trash,
@@ -396,7 +412,12 @@ object KdbxVault {
         }
         item.noteOrder = dataExtra[DATA_NOTE_ORDER]?.toLongOrNull()
         // 外部客户端的字段和保护状态优先。旧版只在 PV_Data 内存放 _pvEntries。
-        val customKeys = entry.fields.keys.filterNot(::isReservedField)
+        val customKeys = entry.fields.keys.filterNot(::isReservedField).toMutableSet()
+        // 只还原带映射的内置字段；旧库 PV_Data 和第三方同名自定义字段仍走原逻辑。
+        for (key in protectedTypeFields[type].orEmpty()) {
+            val actualKey = entry.customData["$PROTECTED_KEY_PREFIX$key"]?.value ?: continue
+            if (customKeys.remove(actualKey)) fields[key] = text(actualKey)
+        }
         for (key in customKeys) {
             val value = entry.fields[key] ?: continue
             item.entries.add(FieldEntry(key, value.content, value is EntryValue.Encrypted))

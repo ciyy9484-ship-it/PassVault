@@ -75,6 +75,70 @@ class KdbxVaultTest {
     }
 
     @Test
+    fun `card bank and identity survive kdbx round trip without plaintext secrets`() {
+        fun sample(type: String, vararg values: Pair<String, String>) = VaultItem(
+            id = UUID.randomUUID().toString(), type = type, title = "合成$type",
+            favorite = true, tags = listOf("合成标签", type),
+            createdAt = 1700000000000, updatedAt = 1700000100123,
+            fields = mutableMapOf("notes" to "合成备注\n第二行", "extra" to "保留值", *values),
+            entries = mutableListOf(FieldEntry("说明", "测试"), FieldEntry("恢复码", "custom-secret", true)),
+        )
+        val active = listOf(
+            sample("card", "bank" to "合成银行", "cardNumber" to "0000 1122 3344 5566",
+                "cardholder" to "测试持卡人", "expiry" to "12/30", "cvv" to "073", "pin" to "09024"),
+            sample("bank", "bank" to "合成银行", "accountName" to "测试账户",
+                "accountNumber" to "000123456789", "branch" to "测试网点"),
+            sample("identity", "documentType" to "测试证件", "fullName" to "测试姓名",
+                "documentNumber" to "ID-987654321", "issuedBy" to "测试机构", "expiresAt" to "2030-12-31"),
+        )
+        val deleted = active.map { it.copy(id = UUID.randomUUID().toString(), deleted = true, favorite = false) }
+        val source = Vault(items = (active + deleted).toMutableList())
+        val bytes = KdbxVault.encode(source.snapshot(), fixturePassword)
+        val result = KdbxVault.decodeResult(bytes, fixturePassword)
+        assertTrue(result.skippedIds.isEmpty())
+        assertEquals(source.items.size, result.vault.items.size)
+        assertEquals(source.items.sortedBy { it.id }, result.vault.items.sortedBy { it.id })
+        val merged = App.mergeVaults(source, result.vault, App.baseHashes(source)).first
+        assertEquals(source.items.sortedBy { it.id }, merged.items.sortedBy { it.id })
+
+        val db = KeePassDatabase.decode(ByteArrayInputStream(bytes), fixtureCredentials)
+        val groups = db.content.group.groups
+        val trash = groups.single { it.uuid == db.content.meta.recycleBinUuid }
+        assertEquals(deleted.map { it.id }.toSet(), trash.entries.map { it.uuid.toString() }.toSet())
+        val exported = groups.flatMap { it.entries }
+        val secrets = setOf("cardNumber", "cvv", "pin", "accountNumber", "documentNumber")
+        for (item in source.items) {
+            val entry = exported.single { it.uuid.toString() == item.id }
+            val data = entry.customData.getValue(KdbxVault.FIELD_DATA).value
+            for ((key, value) in item.fields.filterKeys { it in secrets }) {
+                assertTrue(key, entry.fields[key] is EntryValue.Encrypted)
+                assertEquals(value, entry.fields[key]?.content)
+                assertEquals(1, entry.fields.keys.count { entry.fields[it]?.content == value })
+                assertFalse(key, data.contains(value))
+            }
+        }
+    }
+
+    @Test
+    fun `legacy type data and custom strings with matching names stay separate`() {
+        val root = Group(uuid = UUID.randomUUID(), name = "Legacy", entries = listOf(
+            fixtureEntry("合成卡", "PV_Type" to EntryValue.Plain("card"),
+                "PV_Data" to EntryValue.Plain("""{"pin":"01234","cardNumber":"00000001"}"""),
+                "pin" to EntryValue.Encrypted(EncryptedValue.fromString("自定义值")),
+                "pin (2)" to EntryValue.Plain("已占用"), "cvv" to EntryValue.Plain("同名非内置")),
+            fixtureEntry("外部登录", "pin" to EntryValue.Plain("普通字段")),
+        ))
+        val legacy = KdbxVault.decode(fixtureBytes(root = root), fixturePassword)
+        val card = legacy.items.single { it.type == "card" }
+        assertEquals(mapOf("pin" to "01234", "cardNumber" to "00000001"), card.fields)
+        assertEquals(listOf(FieldEntry("pin", "自定义值", true), FieldEntry("pin (2)", "已占用"),
+            FieldEntry("cvv", "同名非内置")), card.entries)
+        assertEquals(listOf(FieldEntry("pin", "普通字段")), legacy.items.single { it.type == "password" }.entries)
+        val back = KdbxVault.decode(KdbxVault.encode(legacy, fixturePassword), fixturePassword)
+        assertEquals(legacy.items.sortedBy { it.id }, back.items.sortedBy { it.id })
+    }
+
+    @Test
     fun `manual note order survives kdbx round trip`() {
         val src = sampleVault()
         val note = src.items.single { it.type == "note" }
