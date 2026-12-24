@@ -2,6 +2,8 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@color/pv_card"
+    android:minHeight="48dp"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingStart="12dp"
@@ -16,7 +18,7 @@
         android:layout_marginEnd="10dp"
         android:contentDescription="@null"
         android:src="@drawable/ic_autofill_key"
-        android:tint="#FF2563EB" />
+        android:tint="@color/pv_accent" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -30,7 +32,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#FF111827"
+            android:textColor="@color/pv_text"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -40,7 +42,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#FF6B7280"
+            android:textColor="@color/pv_muted"
             android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>

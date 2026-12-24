@@ -1,5 +1,6 @@
 package com.passvault.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,26 +23,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
 import com.passvault.app.Screen
-import com.passvault.app.bitwarden.BwCrypto
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.extra.SuperDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * Bitwarden 登录页（交互模型照抄 Monica BitwardenLoginScreen）：
@@ -115,25 +105,25 @@ fun BwLoginScreen() {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            VaultHeader(
                 title = "连接 Bitwarden",
                 navigationIcon = {
-                    top.yukonga.miuix.kmp.basic.IconButton(onClick = { goBack() }) { Text("←", fontSize = 20.sp) }
+                    VaultAction(VaultIcon.Back, "返回") { goBack() }
                 },
             )
         },
     ) { padding ->
         Column(
             modifier = Modifier
+                .fillMaxSize().background(vaultPalette().background)
                 .padding(padding)
-                .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .imePadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(16.dp))
-            Text("🛡️", fontSize = 56.sp)
+            VaultBadge(VaultIcon.Shield, size = 68.dp)
             Text(
                 "连接 Bitwarden 账户",
                 fontSize = 18.sp,
@@ -143,13 +133,13 @@ fun BwLoginScreen() {
             Text(
                 "主密码仅用于本次登录，不会保存；验证码登录后可随时免密重新拉取。",
                 fontSize = 12.5.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = vaultPalette().muted,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.padding(top = 6.dp),
             )
             Spacer(Modifier.height(20.dp))
 
-            TextField(
+            VaultTextField(
                 value = email,
                 onValueChange = { email = it },
                 modifier = Modifier.fillMaxWidth(),
@@ -158,7 +148,7 @@ fun BwLoginScreen() {
                 singleLine = true,
             )
             Spacer(Modifier.height(12.dp))
-            TextField(
+            VaultTextField(
                 value = masterPassword,
                 onValueChange = { masterPassword = it },
                 modifier = Modifier.fillMaxWidth(),
@@ -167,24 +157,22 @@ fun BwLoginScreen() {
                 singleLine = true,
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
-                    top.yukonga.miuix.kmp.basic.IconButton(onClick = { showPassword = !showPassword }) {
-                        Text(if (showPassword) "🙈" else "👁", fontSize = 15.sp)
-                    }
+                    VaultAction(VaultIcon.Eye, if (showPassword) "隐藏" else "显示") { showPassword = !showPassword }
                 },
             )
             Spacer(Modifier.height(12.dp))
             // 服务器入口（Monica: BitwardenSettingRow + ServerConfigurationDialog）
-            Card(modifier = Modifier.fillMaxWidth(), onClick = { /* server 输入对话框 */ showServerDialog = true }) {
+            VaultCard(modifier = Modifier.fillMaxWidth(), onClick = { /* server 输入对话框 */ showServerDialog = true }) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("☁️", fontSize = 16.sp)
+                    VaultBadge(VaultIcon.Cloud)
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        Text("服务器", fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurface)
-                        Text(server, fontSize = 11.5.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text("服务器", fontSize = 14.sp, color = vaultPalette().text)
+                        Text(server, fontSize = 11.5.sp, color = vaultPalette().muted)
                     }
-                    Text("›", fontSize = 16.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    VaultGlyph(VaultIcon.Next, vaultPalette().muted)
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -192,7 +180,7 @@ fun BwLoginScreen() {
                 onClick = { submitPrimary() },
                 enabled = !App.bwPulling && email.isNotBlank() && masterPassword.isNotBlank() && server.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                colors = ButtonDefaults.buttonColorsPrimary(),
+                colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
             ) {
                 Text(if (App.bwPulling) "登录中…" else "登录")
             }
@@ -200,7 +188,7 @@ fun BwLoginScreen() {
                 Text(
                     App.bwStatus,
                     fontSize = 12.5.sp,
-                    color = MiuixTheme.colorScheme.primary,
+                    color = vaultPalette().accent,
                     modifier = Modifier.padding(top = 12.dp),
                 )
             }
@@ -212,19 +200,19 @@ fun BwLoginScreen() {
                         twoFactorStatus = null
                     },
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                 ) { Text("输入两步验证码 →") }
             }
             Spacer(Modifier.height(16.dp))
-            Card(modifier = Modifier.fillMaxWidth()) {
+            VaultCard(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-                    Text("🔒", fontSize = 16.sp)
+                    VaultBadge(VaultIcon.Lock)
                     Column(Modifier.padding(start = 10.dp)) {
                         Text("端到端加密", fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                         Text(
                             "主密码在本地派生密钥解密 Bitwarden 数据，明文不出本机；拉取后条目并入 PassVault 保险库并经 WebDAV 同步。",
                             fontSize = 11.5.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            color = vaultPalette().muted,
                             modifier = Modifier.padding(top = 3.dp),
                         )
                     }
@@ -236,9 +224,9 @@ fun BwLoginScreen() {
         // 服务器地址编辑（Monica BitwardenServerConfigurationDialog 简化版）
         // 注意：SuperDialog 必须位于 Scaffold 组合内——对话框注册进本 Scaffold 的弹层列表、
         // 由 MiuixPopupHost 渲染；放在 Scaffold 外会注册进无人渲染的全局列表，永不显示。
-        SuperDialog(show = showServerDialog, title = "服务器地址", onDismissRequest = { showServerDialog = false }) {
+        VaultDialog(show = showServerDialog, title = "服务器地址", onDismissRequest = { showServerDialog = false }) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextField(
+                VaultTextField(
                     value = server,
                     onValueChange = { server = it },
                     modifier = Modifier.fillMaxWidth(),
@@ -251,14 +239,14 @@ fun BwLoginScreen() {
                     Button(
                         onClick = { showServerDialog = false },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                     ) { Text("确定") }
                 }
             }
         }
 
     // 两步验证对话框（Monica TwoFactorDialog：提示 + 发码按钮 + 验证码 + 提交）
-    SuperDialog(show = showTwoFactor, title = "两步验证（邮箱验证码）", onDismissRequest = {
+    VaultDialog(show = showTwoFactor, title = "两步验证（邮箱验证码）", onDismissRequest = {
         showTwoFactor = false
         twoFactorCode = ""
         twoFactorStatus = null
@@ -267,15 +255,15 @@ fun BwLoginScreen() {
                 Text(
                     "验证码已/将发送到 ${App.BwLogin.pendingTwoFactor?.email.orEmpty()}，请查收 Bitwarden 邮件。",
                     fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    color = vaultPalette().text,
                 )
-                TextButton(
+                VaultButton(
                     text = if (sendingEmail) "正在发送…" else "📧 发送验证码到邮箱",
                     enabled = !sendingEmail && !App.bwPulling,
                     onClick = { sendEmailCode() },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                TextField(
+                VaultTextField(
                     value = twoFactorCode,
                     onValueChange = { twoFactorCode = it.filter { c -> c.isDigit() }.take(6) },
                     modifier = Modifier.fillMaxWidth(),
@@ -284,7 +272,7 @@ fun BwLoginScreen() {
                     singleLine = true,
                 )
                 if (!twoFactorStatus.isNullOrBlank()) {
-                    Text(twoFactorStatus ?: "", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(twoFactorStatus ?: "", fontSize = 12.sp, color = vaultPalette().muted)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
@@ -299,7 +287,7 @@ fun BwLoginScreen() {
                         onClick = { submitTwoFactor() },
                         enabled = !App.bwPulling && twoFactorCode.isNotBlank(),
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                     ) { Text("验证") }
                 }
             }

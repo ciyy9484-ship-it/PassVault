@@ -1,5 +1,8 @@
 package com.passvault.app.ui
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,19 +50,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.extra.SuperArrow
-import top.yukonga.miuix.kmp.extra.SuperDialog
-import top.yukonga.miuix.kmp.extra.SuperDropdown
-import top.yukonga.miuix.kmp.extra.SuperSwitch
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -296,59 +287,82 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     BackHandler(enabled = settingsSub != null) { settingsSub = null }
 
     if (settingsSub == null) {
-        // ---------- 根菜单：五个分类入口 ----------
+        // ---------- 根菜单：分组入口 ----------
         Column(
             modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
+                .fillMaxSize().background(vaultPalette().background)
+                .padding(padding).consumeWindowInsets(padding).statusBarsPadding().imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
         ) {
-            SmallTitle(text = "通用")
-            Card(modifier = Modifier.fillMaxWidth()) {
-                SuperArrow(
-                    title = "🌐 同步与自动锁定",
+            Text("设置", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = vaultPalette().text,
+                modifier = Modifier.padding(top = 12.dp))
+            VaultSection(text = "通用")
+            VaultCard(modifier = Modifier.fillMaxWidth()) {
+                VaultArrow(
+                    icon = VaultIcon.Sync,
+                    tint = Color(0xFF3478F6),
+                    title = "同步与自动锁定",
                     summary = "WebDAV 账号、自动同步、自动锁定时间",
                     onClick = { settingsSub = "sync" }
                 )
-                SuperArrow(
-                    title = "🔒 安全",
+                VaultDivider()
+                VaultArrow(
+                    icon = VaultIcon.Lock,
+                    tint = Color(0xFF209763),
+                    title = "安全",
                     summary = "截图与录屏、生物识别解锁、修改主密码、清空数据",
                     onClick = { settingsSub = "security" }
                 )
-                SuperArrow(
-                    title = "🎨 外观与主题",
+                VaultDivider()
+                VaultArrow(
+                    icon = VaultIcon.Palette,
+                    tint = Color(0xFFA05BD7),
+                    title = "外观与主题",
                     summary = "颜色主题、深浅模式",
                     onClick = { settingsSub = "appearance" }
                 )
             }
-            SmallTitle(text = "数据")
-            Card(modifier = Modifier.fillMaxWidth()) {
-                SuperArrow(
-                    title = "🛡️ Bitwarden",
+            VaultSection(text = "数据")
+            VaultCard(modifier = Modifier.fillMaxWidth()) {
+                VaultArrow(
+                    icon = VaultIcon.Shield,
+                    tint = Color(0xFF3478F6),
+                    title = "Bitwarden",
                     summary = if (App.bwHasSession()) "已连接 · 可增量拉取" else "连接官方云端或 Vaultwarden",
                     onClick = { settingsSub = "bitwarden" }
                 )
-                SuperArrow(
-                    title = "💾 备份与导入导出",
+                VaultDivider()
+                VaultArrow(
+                    icon = VaultIcon.Box,
+                    tint = Color(0xFFEA8025),
+                    title = "备份与导入导出",
                     summary = "KDBX / Bitwarden JSON / CSV / .pvault",
                     onClick = { settingsSub = "backup" }
                 )
-                SuperArrow(
-                    title = "🗑️ 回收站",
+                VaultDivider()
+                VaultArrow(
+                    icon = VaultIcon.Trash,
+                    tint = Color(0xFFB0525C),
+                    title = "回收站",
                     summary = "已删除的条目，可恢复或清空",
                     onClick = { settingsSub = "trash" }
                 )
             }
-            SmallTitle(text = "其他")
-            Card(modifier = Modifier.fillMaxWidth()) {
-                SuperArrow(
-                    title = "🧾 日志",
+            VaultSection(text = "其他")
+            VaultCard(modifier = Modifier.fillMaxWidth()) {
+                VaultArrow(
+                    icon = VaultIcon.Note,
+                    tint = Color(0xFF637286),
+                    title = "日志",
                     summary = "同步记录、错误原因、崩溃排查",
                     onClick = { settingsSub = "logs" }
                 )
-                SuperArrow(
-                    title = "ℹ️ 关于",
+                VaultDivider()
+                VaultArrow(
+                    icon = VaultIcon.Info,
+                    tint = Color(0xFF3478F6),
+                    title = "关于",
                     summary = "版本与格式说明",
                     onClick = { settingsSub = "about" }
                 )
@@ -358,8 +372,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
         // ---------- 二级页 ----------
         Column(
             modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
+                .fillMaxSize().background(vaultPalette().background)
+                .padding(padding).consumeWindowInsets(padding).statusBarsPadding().imePadding()
         ) {
             // 二级页头部固定不动（不随内容滚动）；嵌套 Scaffold 的 TopAppBar 在 miuix 里不渲染，所以手写
             Row(
@@ -368,12 +382,12 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
             ) {
-                IconButton(onClick = { settingsSub = null }) { Text("←", fontSize = 20.sp) }
+                VaultAction(VaultIcon.Back, "返回设置") { settingsSub = null }
                 Text(
                     SETTINGS_SUBS[settingsSub] ?: "设置",
                     fontSize = 20.sp,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    color = vaultPalette().text,
                     modifier = Modifier.padding(start = 4.dp),
                 )
             }
@@ -386,13 +400,13 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
             ) {
                 when (settingsSub) {
                     "sync" -> {
-                        SmallTitle(text = "WebDAV")
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        VaultSection(text = "WebDAV")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                TextField(
+                                VaultTextField(
                                     modifier = Modifier.heightIn(min = 48.dp),
                                     value = davUrl,
                                     onValueChange = { davUrl = it },
@@ -400,7 +414,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     useLabelAsPlaceholder = true,
                                     singleLine = true,
                                 )
-                                TextField(
+                                VaultTextField(
                                     modifier = Modifier.heightIn(min = 48.dp),
                                     value = davUser,
                                     onValueChange = { davUser = it },
@@ -408,7 +422,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     useLabelAsPlaceholder = true,
                                     singleLine = true,
                                 )
-                                TextField(
+                                VaultTextField(
                                     modifier = Modifier.heightIn(min = 48.dp),
                                     value = davPass,
                                     onValueChange = { davPass = it },
@@ -417,7 +431,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     singleLine = true,
                                     visualTransformation = PasswordVisualTransformation(),
                                 )
-                                TextField(
+                                VaultTextField(
                                     modifier = Modifier.heightIn(min = 48.dp),
                                     value = davDir,
                                     onValueChange = { davDir = it },
@@ -425,7 +439,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     useLabelAsPlaceholder = true,
                                     singleLine = true,
                                 )
-                                TextField(
+                                VaultTextField(
                                     modifier = Modifier.heightIn(min = 48.dp),
                                     value = davSyncPw,
                                     onValueChange = { davSyncPw = it },
@@ -437,7 +451,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     singleLine = true,
                                     visualTransformation = PasswordVisualTransformation(),
                                 )
-                                TextButton(
+                                VaultButton(
                                     text = "保存同步库密码",
                                     modifier = Modifier.fillMaxWidth(),
                                     enabled = davSyncPw.isNotBlank() && davUrl.isNotBlank(),
@@ -455,16 +469,16 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 )
                                 Text(
                                     "支持坚果云（https://dav.jianguoyun.com/dav/）、Alist、Nextcloud、InfiniCloud 等。密码以 Android Keystore 加密保存。",
-                                    fontSize = 11.5.sp,
-                                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                                    fontSize = 13.sp,
+                                    color = vaultPalette().muted,
                                 )
                                 Text(
                                     "「同步库密码」用来加解密 WebDAV 上的 KDBX，和本机主密码是两回事；多台设备填同一个即可，主密码各自不同也没关系。",
-                                    fontSize = 11.5.sp,
-                                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                                    fontSize = 13.sp,
+                                    color = vaultPalette().muted,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    TextButton(
+                                    VaultButton(
                                         text = if (testing) "测试中…" else "测试连接",
                                         enabled = !testing,
                                         onClick = {
@@ -492,8 +506,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                             }
                                         }
                                     )
-                                    TextButton(
-                                        text = "⟳ 立即同步",
+                                    VaultButton(
+                                        text = "立即同步",
                                         enabled = !App.syncing && davUrl.isNotBlank(),
                                         onClick = {
                                             saveDav()
@@ -502,8 +516,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     )
                                 }
                             }
-                            TextButton(
-                                text = "⬇ 从 WebDAV 导入（需远端主密码）",
+                            VaultButton(
+                                text = "从 WebDAV 导入（需远端主密码）",
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = davUrl.isNotBlank(),
                                 onClick = {
@@ -513,11 +527,11 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 },
                             )
                         }
-                        Card(modifier = Modifier
+                        VaultCard(modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)
                         ) {
-                            SuperSwitch(
+                            VaultSwitch(
                                 title = "自动同步",
                                 summary = "修改数据后自动推送到 WebDAV",
                                 checked = autosync,
@@ -528,11 +542,11 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 },
                             )
                         }
-                        Card(modifier = Modifier
+                        VaultCard(modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)
                         ) {
-                            SuperDropdown(
+                            VaultDropdown(
                                 title = "自动锁定",
                                 summary = "无操作超过该时间后锁定保险库",
                                 items = lockOptions,
@@ -546,9 +560,9 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     }
 
                     "security" -> {
-                        SmallTitle(text = "屏幕保护")
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            SuperSwitch(
+                        VaultSection(text = "屏幕保护")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
+                            VaultSwitch(
                                 title = "禁止截图和录屏",
                                 summary = "关闭后，截图、录屏和最近任务预览可能显示密码",
                                 checked = blockCapture,
@@ -559,11 +573,11 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 }
                             )
                         }
-                        SmallTitle(text = "剪贴板")
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        VaultSection(text = "剪贴板")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
                             val clipOptions = Prefs.CLIP_CLEAR_OPTIONS
                             var clipSec by remember { mutableIntStateOf(Prefs.clipClearSec(ctx)) }
-                            SuperDropdown(
+                            VaultDropdown(
                                 title = "敏感内容自动清除",
                                 summary = "复制密码 / 验证码后，到时自动清空剪贴板",
                                 items = clipOptions.map { "$it 秒" },
@@ -574,9 +588,9 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 },
                             )
                         }
-                        SmallTitle(text = "解锁")
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            SuperSwitch(
+                        VaultSection(text = "解锁")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
+                            VaultSwitch(
                                 title = "生物识别解锁",
                                 summary = when {
                                     !biometric -> "开启后可用指纹 / 人脸解锁（需先解锁）"
@@ -608,7 +622,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     }
                                 },
                             )
-                            SuperSwitch(
+                            VaultSwitch(
                                 title = "在线网站图标",
                                 summary = "开启后会向第三方图标服务查询你保存的域名；默认关闭，只用本地缓存",
                                 checked = onlineIcons,
@@ -618,9 +632,10 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 },
                             )
                         }
-                        SmallTitle(text = "自动填充")
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            SuperArrow(
+                        VaultSection(text = "自动填充")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
+                            VaultArrow(
+                                icon = VaultIcon.Key,
                                 title = "系统自动填充服务",
                                 summary = if (isSystemAutofill) "已启用 PassVault 作为系统自动填充服务" else "点击前往系统设置启用 PassVault",
                                 onClick = {
@@ -635,7 +650,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     }
                                 },
                             )
-                            SuperSwitch(
+                            VaultSwitch(
                                 title = "启用自动填充",
                                 summary = "在其他应用的登录页响应自动填充请求",
                                 checked = autofillEnabled,
@@ -644,7 +659,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     Prefs.setAutofillEnabled(ctx, it)
                                 },
                             )
-                            SuperSwitch(
+                            VaultSwitch(
                                 title = "输入法内联建议",
                                 summary = "在 CJIME 等支持内联建议的输入法候选栏中显示填充卡片（Android 11+）",
                                 checked = autofillInline,
@@ -654,9 +669,10 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 },
                             )
                         }
-                        SmallTitle(text = "主密码")
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            SuperArrow(
+                        VaultSection(text = "主密码")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
+                            VaultArrow(
+                                icon = VaultIcon.Lock,
                                 title = "修改主密码",
                                 summary = "重新加密数据并同步，需重新开启生物识别",
                                 onClick = {
@@ -666,18 +682,21 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                             )
                         }
                         if (App.readCrashLog() != null) {
-                            SmallTitle(text = "诊断")
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                SuperArrow(
-                                    title = "🐛 查看崩溃日志",
+                            VaultSection(text = "诊断")
+                            VaultCard(modifier = Modifier.fillMaxWidth()) {
+                                VaultArrow(
+                                    icon = VaultIcon.Info,
+                                    title = "查看崩溃日志",
                                     summary = "上次闪退的堆栈，点开可复制发给开发者",
                                     onClick = { showCrashLog = true }
                                 )
                             }
                         }
-                        SmallTitle(text = "危险区")
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            SuperArrow(
+                        VaultSection(text = "危险区")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
+                            VaultArrow(
+                                icon = VaultIcon.Trash,
+                                destructive = true,
                                 title = "清空本机数据",
                                 summary = "删除本机缓存与设置，不影响 WebDAV 上的数据",
                                 onClick = { showWipe = true }
@@ -687,9 +706,9 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
 
                     "appearance" -> {
                         val modes = ThemeMode.entries
-                        SmallTitle(text = "深浅模式")
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            SuperDropdown(
+                        VaultSection(text = "深浅模式")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
+                            VaultDropdown(
                                 title = "深浅模式",
                                 summary = "「跟随系统」随手机的深色模式自动切换",
                                 items = modes.map { it.label },
@@ -697,8 +716,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 onSelectedIndexChange = { App.applyThemeMode(modes[it]) },
                             )
                         }
-                        SmallTitle(text = "颜色主题")
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        VaultSection(text = "颜色主题")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                             ) {
@@ -718,8 +737,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 }
                                 Text(
                                     "当前：${AppThemes.of(App.themeColor).name} · 点击色块立即生效",
-                                    fontSize = 11.5.sp,
-                                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                                    fontSize = 13.sp,
+                                    color = vaultPalette().muted,
                                     modifier = Modifier.padding(start = 6.dp, top = 8.dp),
                                 )
                             }
@@ -733,18 +752,18 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                             ?.filter { it.deleted }
                             ?.sortedByDescending { it.updatedAt }
                             ?: emptyList()
-                        SmallTitle(text = "已删除条目（${deleted.size}）")
+                        VaultSection(text = "已删除条目（${deleted.size}）")
                         if (deleted.isEmpty()) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            VaultCard(modifier = Modifier.fillMaxWidth()) {
                                 Text(
                                     "回收站是空的。删除的条目会先放到这里，可随时恢复。",
                                     fontSize = 13.sp,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    color = vaultPalette().muted,
                                     modifier = Modifier.padding(14.dp),
                                 )
                             }
                         } else {
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            VaultCard(modifier = Modifier.fillMaxWidth()) {
                                 Column {
                                     deleted.forEach { item ->
                                         Row(
@@ -753,30 +772,32 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                                 .fillMaxWidth()
                                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                                         ) {
-                                            TypeBadge(TypeDefs.of(item.type), size = 30.dp, fontSize = 13)
+                                            TypeBadge(TypeDefs.of(item.type), size = 30.dp)
                                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                                 Text(
                                                     item.title.ifBlank { "未命名" },
                                                     fontSize = 14.sp,
-                                                    color = MiuixTheme.colorScheme.onSurface,
+                                                    color = vaultPalette().text,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(
                                                     "${TypeDefs.of(item.type).label} · 删除于 ${App.fmtTime(item.updatedAt)}",
-                                                    fontSize = 11.5.sp,
-                                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                    fontSize = 13.sp,
+                                                    color = vaultPalette().muted,
                                                 )
                                             }
-                                            TextButton(text = "恢复", onClick = { App.restoreItem(item.id) })
+                                            VaultButton(text = "恢复", onClick = { App.restoreItem(item.id) })
                                         }
                                     }
                                 }
                             }
                         }
-                        SmallTitle(text = "管理")
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            SuperArrow(
+                        VaultSection(text = "管理")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
+                            VaultArrow(
+                                icon = VaultIcon.Trash,
+                                destructive = true,
                                 title = "清空回收站",
                                 summary = "永久删除回收站里的全部条目；删除会同步到其他设备",
                                 onClick = { showPurge = true }
@@ -789,17 +810,20 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         // 会话状态要在这里取成局部变量再传进 lambda：写在 Card 的 lambda 里会被跳过重组，退出后界面不刷新
                         App.dataVersion
                         val bwSession = App.bwHasSession()
-                        SmallTitle(text = "Bitwarden 导入")
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        VaultSection(text = "Bitwarden 导入")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
                             Column {
-                                SuperArrow(
+                                VaultArrow(
+                                    icon = VaultIcon.Shield,
                                     title = "连接 Bitwarden 账户",
                                     summary = "登录官方云端或 Vaultwarden，拉取条目并入保险库",
                                     onClick = { App.screen = com.passvault.app.Screen.BW_LOGIN },
                                 )
                                 if (bwSession) {
-                                    SuperArrow(
-                                        title = "⟳ 重新拉取",
+                                    VaultDivider()
+                                    VaultArrow(
+                                        icon = VaultIcon.Sync,
+                                        title = "重新拉取",
                                         summary = "用已保存会话免主密码增量更新",
                                         enabled = !App.bwPulling,
                                         onClick = {
@@ -809,7 +833,10 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                             }
                                         },
                                     )
-                                    SuperArrow(
+                                    VaultDivider()
+                                    VaultArrow(
+                                        icon = VaultIcon.Clear,
+                                        destructive = true,
                                         title = "退出 Bitwarden 登录",
                                         summary = "清除本机保存的会话（不影响 Bitwarden 云端）",
                                         onClick = {
@@ -820,7 +847,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 }
                             }
                         }
-                        Card(modifier = Modifier
+                        VaultCard(modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)
                         ) {
@@ -828,12 +855,12 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 Text(
                                     App.bwStatus,
                                     fontSize = 12.sp,
-                                    color = MiuixTheme.colorScheme.primary,
+                                    color = vaultPalette().accent,
                                 )
                                 Text(
                                     "按 Bitwarden 条目 id 增量合并（可重复执行）。会话经 Keystore 加密保存；主密码永不落盘。组织共享条目与回收站条目会跳过。Argon2id KDF 暂不支持。",
-                                    fontSize = 11.5.sp,
-                                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                                    fontSize = 13.sp,
+                                    color = vaultPalette().muted,
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
@@ -841,10 +868,11 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     }
 
                     "backup" -> {
-                        SmallTitle(text = "导出")
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        VaultSection(text = "导出")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
                             Column {
-                                SuperArrow(
+                                VaultArrow(
+                                    icon = VaultIcon.Shield,
                                     title = "导出 KDBX（KeePass）",
                                     summary = "通用加密格式，KeePass / Monica / Strongbox 可直接打开",
                                     onClick = {
@@ -853,17 +881,23 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                         exportKdbxLauncher.launch(name)
                                     }
                                 )
-                                SuperArrow(
+                                VaultDivider()
+                                VaultArrow(
+                                    icon = VaultIcon.Export,
                                     title = "导出 Bitwarden JSON",
                                     summary = "明文 JSON，可导入 Bitwarden / Vaultwarden",
                                     onClick = { pendingPlainExport = "json" }
                                 )
-                                SuperArrow(
+                                VaultDivider()
+                                VaultArrow(
+                                    icon = VaultIcon.Export,
                                     title = "导出 CSV",
                                     summary = "Bitwarden 列格式，兼容 Chrome / Edge 密码导入",
                                     onClick = { pendingPlainExport = "csv" }
                                 )
-                                SuperArrow(
+                                VaultDivider()
+                                VaultArrow(
+                                    icon = VaultIcon.Export,
                                     title = "导出 .pvault 文件",
                                     summary = "PassVault 加密备份，可导入本应用",
                                     onClick = {
@@ -874,14 +908,18 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 )
                             }
                         }
-                        SmallTitle(text = "导入")
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            SuperArrow(
+                        VaultSection(text = "导入")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
+                            VaultArrow(
+                                icon = VaultIcon.Import,
                                 title = "导入（自动识别格式）",
                                 summary = "支持 KDBX / Bitwarden JSON / CSV / .pvault，与当前数据合并",
                                 onClick = { importLauncher.launch(arrayOf("*/*")) }
                             )
-                            SuperArrow(
+                            VaultDivider()
+                            VaultArrow(
+                                icon = VaultIcon.Trash,
+                                destructive = true,
                                 title = "清空回收站",
                                 summary = "永久删除已标记删除的条目；下次同步会传播到其他设备",
                                 onClick = { showPurge = true }
@@ -891,8 +929,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
 
                     "logs" -> {
                         var logText by remember { mutableStateOf(AppLog.read()) }
-                        SmallTitle(text = "运行日志")
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        VaultSection(text = "运行日志")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -901,14 +939,14 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     logText,
                                     fontSize = 10.5.sp,
                                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                    color = MiuixTheme.colorScheme.onSurface,
+                                    color = vaultPalette().text,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(max = 420.dp)
                                         .verticalScroll(rememberScrollState()),
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    TextButton(
+                                    VaultButton(
                                         text = "复制全部",
                                         onClick = {
                                             val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -916,14 +954,14 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                             App.toast("日志已复制")
                                         },
                                     )
-                                    TextButton(
+                                    VaultButton(
                                         text = "刷新",
                                         onClick = {
                                             logText = AppLog.read()
                                             App.toast("已刷新")
                                         },
                                     )
-                                    TextButton(
+                                    VaultButton(
                                         text = "清空",
                                         onClick = {
                                             AppLog.clear()
@@ -934,9 +972,9 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 }
                             }
                         }
-                        SmallTitle(text = "崩溃日志")
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            TextButton(
+                        VaultSection(text = "崩溃日志")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
+                            VaultButton(
                                 text = "查看崩溃日志",
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = { showCrashLog = true },
@@ -944,19 +982,19 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         }
                         Text(
                             "同步失败时，这里会记录 HTTP 状态、耗时和错误原因；崩溃日志保留最近 5 次。",
-                            fontSize = 11.5.sp,
-                            color = MiuixTheme.colorScheme.onBackgroundVariant,
+                            fontSize = 13.sp,
+                            color = vaultPalette().muted,
                         )
                     }
                     "about" -> {
-                        SmallTitle(text = "关于")
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        VaultSection(text = "关于")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp)) {
                                 Text("PassVault v$appVersion", fontSize = 14.sp)
                                 Text(
                                     "本地优先的密码保险库 · Android 端 WebDAV 同步为标准 KDBX4（KeePass 兼容）\n本机缓存：AES-256-GCM + PBKDF2(310000) · 支持 TOTP 两步验证\n规范详见 docs/vault-format.md",
                                     fontSize = 12.sp,
-                                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                                    color = vaultPalette().muted,
                                     modifier = Modifier.padding(top = 6.dp),
                                 )
                             }
@@ -970,16 +1008,18 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                             aboutInfo != null -> "已是最新版本（v$appVersion）"
                             else -> "从 GitHub 获取最新版本"
                         }
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            SuperArrow(
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
+                            VaultArrow(
+                                icon = VaultIcon.Sync,
                                 title = "检查更新",
                                 summary = updateHint,
                                 onClick = { runUpdateCheck() },
                             )
                         }
-                        SmallTitle(text = "修改主密码")
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            SuperArrow(
+                        VaultSection(text = "修改主密码")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
+                            VaultArrow(
+                                icon = VaultIcon.Lock,
                                 title = "修改主密码",
                                 summary = "校验旧密码后用新密码重新加密本机缓存；WebDAV 上的 KDBX 由同步库密码加密，不受影响",
                                 onClick = {
@@ -988,10 +1028,10 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 }
                             )
                         }
-                        SmallTitle(text = "致谢")
-                        Card(modifier = Modifier.fillMaxWidth()) {
+                        VaultSection(text = "致谢")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp)) {
-                                Text("本项目站在这些开源项目的肩膀上：", fontSize = 12.sp, color = MiuixTheme.colorScheme.onBackgroundVariant)
+                                Text("本项目站在这些开源项目的肩膀上：", fontSize = 12.sp, color = vaultPalette().muted)
                                 Text(
                                     "miuix — Miuix 风格 Compose UI 框架\n" +
                                     "kotpass — KDBX4 格式读写\n" +
@@ -1001,7 +1041,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     "Keyguard — Bitwarden 客户端行为参考\n" +
                                     "kdbxweb + hash-wasm — KDBX 格式兼容性验证\n",
                                     fontSize = 12.sp,
-                                    color = MiuixTheme.colorScheme.onSurface,
+                                    color = vaultPalette().text,
                                     modifier = Modifier.padding(top = 8.dp),
                                 )
                             }
@@ -1013,14 +1053,14 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     }
 
     // 从 WebDAV 导入（远端主密码可能与本机不同）
-    SuperDialog(show = showDavImport, title = "从 WebDAV 导入", onDismissRequest = { if (!davImporting) showDavImport = false }) {
+    VaultDialog(show = showDavImport, title = "从 WebDAV 导入", onDismissRequest = { if (!davImporting) showDavImport = false }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 "输入 WebDAV 上那份保险库的密码（同步库密码，可能和你本机的主密码不一样）。导入后会合并到本机，用这个密码重新上传，并把它保存为本机的同步库密码。",
                 fontSize = 12.sp,
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                color = vaultPalette().muted,
             )
-            TextField(
+            VaultTextField(
                 davImportPw,
                 { davImportPw = it },
                 label = "远端保险库的主密码",
@@ -1054,18 +1094,18 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     },
                     modifier = Modifier.weight(1f),
                     enabled = !davImporting,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                 ) { Text(if (davImporting) "导入中…" else "导入") }
             }
         }
     }
 
     // 修改主密码
-    SuperDialog(show = showChangePw, title = "修改主密码", onDismissRequest = { showChangePw = false }) {
+    VaultDialog(show = showChangePw, title = "修改主密码", onDismissRequest = { showChangePw = false }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextField(oldPw, { oldPw = it }, label = "当前主密码", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
-            TextField(newPw, { newPw = it }, label = "新主密码（至少 6 位）", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
-            TextField(newPw2, { newPw2 = it }, label = "确认新主密码", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            VaultTextField(oldPw, { oldPw = it }, label = "当前主密码", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            VaultTextField(newPw, { newPw = it }, label = "新主密码（至少 6 位）", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            VaultTextField(newPw2, { newPw2 = it }, label = "确认新主密码", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { showChangePw = false }, modifier = Modifier.weight(1f)) { Text("取消") }
                 Button(
@@ -1092,21 +1132,21 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     },
                     modifier = Modifier.weight(1f),
                     enabled = !changingPw,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                 ) { Text(if (changingPw) "修改中…" else "修改") }
             }
         }
     }
 
     // 导入输入密码
-    SuperDialog(
+    VaultDialog(
         show = pendingImport != null,
         title = "导入备份",
         onDismissRequest = { pendingImport = null },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("自动识别 KDBX / Bitwarden JSON / CSV / .pvault。KDBX 与 .pvault 需要主密码，JSON / CSV 明文格式无需密码。")
-            TextField(importPw, { importPw = it }, label = "主密码（明文格式可留空）", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            VaultTextField(importPw, { importPw = it }, label = "主密码（明文格式可留空）", useLabelAsPlaceholder = true, singleLine = true, visualTransformation = PasswordVisualTransformation())
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { pendingImport = null }, modifier = Modifier.weight(1f)) { Text("取消") }
                 Button(
@@ -1126,7 +1166,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                 ) { Text("导入") }
             }
         }
@@ -1135,7 +1175,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     // 崩溃日志
     if (showCrashLog) {
         val trace = App.readCrashLog() ?: ""
-        SuperDialog(show = true, title = "崩溃日志", onDismissRequest = { showCrashLog = false }) {
+        VaultDialog(show = true, title = "崩溃日志", onDismissRequest = { showCrashLog = false }) {
             Column {
                 Text(
                     trace,
@@ -1143,12 +1183,12 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .heightIn(max = 360.dp),
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 12.dp)) {
-                    TextButton(
-                        text = "📋 复制",
+                    VaultButton(
+                        text = "复制",
                         onClick = {
                             com.passvault.app.ui.copySensitive(ctx, trace)
                             App.toast("已复制（${Prefs.clipClearSec(ctx)} 秒后自动清除）")
@@ -1168,7 +1208,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     if (showUpdate) {
         val info = updateInfo
         val hasNew = info != null && UpdateChecker.isNewer(info.version, appVersion)
-        SuperDialog(
+        VaultDialog(
             show = true,
             title = if (hasNew) "发现新版本" else "检查更新",
             onDismissRequest = { if (!updateChecking) showUpdate = false },
@@ -1185,7 +1225,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                             Button(
                                 onClick = { runUpdateCheck() },
                                 modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColorsPrimary(),
+                                colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                             ) { Text("重试") }
                         }
                     }
@@ -1193,8 +1233,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         Text("v${info.version}", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         Text(
                             "当前 v$appVersion" + (if (info.publishedAt.length >= 10) " · 发布于 ${info.publishedAt.take(10)}" else ""),
-                            fontSize = 11.5.sp,
-                            color = MiuixTheme.colorScheme.onBackgroundVariant,
+                            fontSize = 13.sp,
+                            color = vaultPalette().muted,
                         )
                         if (info.notes.isNotBlank()) {
                             Box(
@@ -1212,7 +1252,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     openVerifiedUrl(url, "无法打开下载链接")
                                 },
                                 modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColorsPrimary(),
+                                colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                             ) { Text(if (info.apkUrl != null) "下载安装包" else "打开 Release") }
                         }
                     }
@@ -1221,7 +1261,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         Text(
                             "当前 v$appVersion，GitHub 上最新正式版 v${info.version}",
                             fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onBackgroundVariant,
+                            color = vaultPalette().muted,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(onClick = { showUpdate = false }, modifier = Modifier.weight(1f)) { Text("关闭") }
@@ -1237,7 +1277,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     }
 
     // 清空回收站确认
-    SuperDialog(show = showPurge, title = "清空回收站", onDismissRequest = { showPurge = false }) {
+    VaultDialog(show = showPurge, title = "清空回收站", onDismissRequest = { showPurge = false }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("将永久删除所有已标记删除的条目。删除会在下次同步时传播到其他设备；若其他设备长时间离线，之后同步可能让旧条目重新出现。")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1248,14 +1288,14 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         App.purgeDeleted()
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(color = Color(0xFFFA5151), contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(color = vaultPalette().danger, contentColor = vaultContrastForeground(vaultPalette().danger)),
                 ) { Text("永久删除") }
             }
         }
     }
 
     // 明文导出确认
-    SuperDialog(
+    VaultDialog(
         show = pendingPlainExport != null,
         title = "明文导出确认",
         onDismissRequest = { pendingPlainExport = null },
@@ -1272,7 +1312,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     (if (notesWithMedia > 0) "（当前有 $notesWithMedia 条笔记含媒体，导出后会丢失）" else "") +
                     "。请勿保存到网盘或共享目录。",
                 fontSize = 12.sp,
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                color = vaultPalette().muted,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { pendingPlainExport = null }, modifier = Modifier.weight(1f)) { Text("取消") }
@@ -1285,14 +1325,14 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         else exportCsvLauncher.launch("passvault-$stamp.csv")
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                 ) { Text("仍要导出") }
             }
         }
     }
 
     // 清空确认
-    SuperDialog(show = showWipe, title = "清空本机数据", onDismissRequest = { showWipe = false }) {
+    VaultDialog(show = showWipe, title = "清空本机数据", onDismissRequest = { showWipe = false }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("将删除本机缓存与全部设置（WebDAV 数据不受影响）。清空后需用主密码重新拉取数据。")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1305,7 +1345,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         activity.applyCaptureProtection(Prefs.blockCapture(ctx))
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(color = Color(0xFFFA5151), contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(color = vaultPalette().danger, contentColor = vaultContrastForeground(vaultPalette().danger)),
                 ) { Text("清空") }
             }
         }
@@ -1333,7 +1373,7 @@ private fun ThemeOption(
                 .then(
                     if (selected) {
                         Modifier
-                            .border(2.dp, MiuixTheme.colorScheme.primary, CircleShape)
+                            .border(2.dp, vaultPalette().accent, CircleShape)
                             .padding(4.dp)
                     } else {
                         Modifier
@@ -1343,13 +1383,13 @@ private fun ThemeOption(
             contentAlignment = Alignment.Center,
         ) {
             if (selected) {
-                Text("✓", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                VaultGlyph(VaultIcon.Check, vaultContrastForeground(theme.swatch))
             }
         }
         Text(
             theme.name,
             fontSize = 12.sp,
-            color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+            color = if (selected) vaultPalette().accent else vaultPalette().text,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             modifier = Modifier.padding(top = 6.dp),
         )

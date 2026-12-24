@@ -1,6 +1,5 @@
 package com.passvault.app.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -68,15 +67,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.drawscope.Fill
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -113,76 +107,24 @@ import sh.calvin.reorderable.DragGestureDetector
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import sh.calvin.reorderable.rememberReorderableLazyStaggeredGridState
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.extra.SuperDialog
-import top.yukonga.miuix.kmp.extra.SuperSwitch
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-/** 共用 24 单位线稿，图标语义交给所属按钮或标签。 */
-private enum class HomeIcon(val path: String) {
-    Key("M9 11A6.5 6.5 0 1 1 13 15L11 17H8V20H5V21H2.5V17.5ZM16 7.5H16.5"),
-    Note("M14 2.5H7Q4.5 2.5 4.5 5V19Q4.5 21.5 7 21.5H17Q19.5 21.5 19.5 19V8L14 2.5V8H19M8.5 12H15.5M8.5 16H13"),
-    Gear("M10 2H14L14.7 4.5L17 5.8L19.5 5.2L21.5 8.7L19.7 10.6V13.4L21.5 15.3L19.5 18.8L17 18.2L14.7 19.5L14 22H10L9.3 19.5L7 18.2L4.5 18.8L2.5 15.3L4.3 13.4V10.6L2.5 8.7L4.5 5.2L7 5.8L9.3 4.5ZM15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12Z"),
-    Add("M4.5 12H19.5M12 4.5V19.5"),
-    Sync("M4 9A8.5 8.5 0 0 1 20 9M20 4V9H15M20 15A8.5 8.5 0 0 1 4 15M4 20V15H9"),
-    Search("M17.5 10.5A7 7 0 1 1 3.5 10.5A7 7 0 1 1 17.5 10.5ZM16 16L21 21"),
-    Clear("M6 6L18 18M6 18L18 6"),
-    Star("M12 2.3L15 8.6L22 9.6L17 14.5L18.2 21.3L12 18L5.8 21.3L7 14.5L2 9.6L9 8.6Z"),
-    Link("M10 13.8A4.5 4.5 0 0 1 10 7.5L13.5 4A4.5 4.5 0 0 1 20 10.4L18 12.4M14 10.2A4.5 4.5 0 0 1 14 16.5L10.5 20A4.5 4.5 0 0 1 4 13.6L6 11.6"),
-    Dice("M8 3H16Q21 3 21 8V16Q21 21 16 21H8Q3 21 3 16V8Q3 3 8 3ZM8 16H8.4M12 12H12.4M16 8H16.4"),
-    Shield("M12 2L20 5.5V10Q20 18 12 22Q4 18 4 10V5.5ZM8.5 11.5L11 14L15.5 9.5"),
-    Sort("M4 6H20M4 12H15M4 18H10"),
-    Filter("M3 5H21L14 13V19L10 21V13Z"),
-    More("M5 12H5.4M12 12H12.4M19 12H19.4"),
-}
+/** 首页与其它页面共享同一套线稿图标和调色板。 */
+private typealias HomeIcon = VaultIcon
+private typealias HomePalette = VaultPalette
 
 private val NAV_ITEMS = listOf(HomeIcon.Key to "密码", HomeIcon.Note to "笔记", HomeIcon.Gear to "设置")
 
 @Composable
 private fun HomeGlyph(icon: HomeIcon, tint: Color, modifier: Modifier = Modifier.size(22.dp), filled: Boolean = false) {
-    val path = remember(icon) { PathParser().parsePathString(icon.path).toPath() }
-    val width = if (icon == HomeIcon.More) 3f else 1.85f
-    Canvas(modifier) {
-        scale(size.minDimension / 24f, pivot = Offset.Zero) {
-            drawPath(path, tint, style = if (filled) Fill else Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-    }
-}
-
-// 按当前主题主色调整明度，避免亮色主题的胶囊文字对比度不足。
-private fun Color.legibleOn(background: Color): Color {
-    val base = background.luminance() + 0.05f
-    val target = if (base > 0.23f) Color.Black else Color.White
-    for (step in 0..10) {
-        val ink = target.copy(alpha = step / 10f).compositeOver(this)
-        val ratio = (ink.luminance() + 0.05f) / base
-        if (ratio >= 4.5f || ratio <= 1f / 4.5f) return ink
-    }
-    return target
-}
-
-private class HomePalette(primary: Color, val dark: Boolean) {
-    val background = if (dark) Color(0xFF101012) else Color(0xFFF5F5F7)
-    val card = if (dark) Color(0xFF1C1C1E) else Color.White
-    val text = if (dark) Color(0xFFF5F5F7) else Color(0xFF1C1C1E)
-    val muted = if (dark) Color(0xFFB4B4BE) else Color(0xFF62626D)
-    val soft = primary.copy(alpha = if (dark) 0.23f else 0.13f).compositeOver(card)
-    val accent = primary.legibleOn(soft)
-    val onAccent = if (dark) Color.Black else Color.White
+    VaultGlyph(icon, tint, modifier, filled)
 }
 
 @Composable
-private fun homePalette(): HomePalette {
-    val scheme = MiuixTheme.colorScheme
-    val primary = scheme.primary
-    val dark = scheme.background.luminance() < 0.5f
-    return remember(primary, dark) { HomePalette(primary, dark) }
-}
+private fun homePalette(): HomePalette = vaultPalette()
 
 @Composable
 private fun HomeAction(icon: HomeIcon, label: String, enabled: Boolean = true, onClick: () -> Unit) {
@@ -210,10 +152,6 @@ fun MainScreen() {
     var showGenerator by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         Scaffold(
-            topBar = {
-                // 设置保留原有标题栏；密码和笔记的新增入口各自在页头
-                if (tab == 2) TopAppBar(largeTitle = "", title = "设置")
-            },
             bottomBar = {
                 if (tab == 2 || WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
                     BottomNav(current = tab, onSelect = { App.tab = it })
@@ -357,7 +295,7 @@ private fun HomeTools(todo: Int, onGenerate: () -> Unit, onAudit: () -> Unit) {
 /** 长按标签后的操作面板行 */
 @Composable
 private fun TagMenuRow(text: String, danger: Boolean = false, onClick: () -> Unit) {
-    val color = if (danger) Color(0xFFE64A19) else MiuixTheme.colorScheme.onSurface
+    val color = if (danger) vaultPalette().danger else vaultPalette().text
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -374,7 +312,7 @@ private fun SyncLine() {
     Text(
         App.syncStatus,
         fontSize = 11.5.sp,
-        color = MiuixTheme.colorScheme.onBackgroundVariant,
+        color = vaultPalette().muted,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
@@ -632,12 +570,12 @@ private fun PasswordsTab(
     // 长按标签不拖动就松手：确认删除标签（只去掉标签，不删条目）
     val menuTag = tagMenu
     if (menuTag != null) {
-        SuperDialog(show = true, title = "删除标签「$menuTag」", onDismissRequest = { tagMenu = null }) {
+        VaultDialog(show = true, title = "删除标签「$menuTag」", onDismissRequest = { tagMenu = null }) {
             Column {
                 Text(
                     "只会把所有条目上的这个标签去掉（标签变为「无」），不会删除条目本身。",
                     fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = vaultPalette().muted,
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
                 TagMenuRow("删除标签", danger = true) { deleteTag(menuTag) }
@@ -648,7 +586,7 @@ private fun PasswordsTab(
 
     // 排序方式：按名称（带 A-Z 索引）/ 最近更新 / 收藏优先
     if (showSort) {
-        SuperDialog(show = true, title = "排序方式", onDismissRequest = { showSort = false }) {
+        VaultDialog(show = true, title = "排序方式", onDismissRequest = { showSort = false }) {
             Column {
                 PasswordSort.entries.forEach { option ->
                     Row(
@@ -665,10 +603,10 @@ private fun PasswordsTab(
                         Text(
                             option.label,
                             fontSize = 15.sp,
-                            color = if (sort == option) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                            color = if (sort == option) vaultPalette().accent else vaultPalette().text,
                             modifier = Modifier.weight(1f),
                         )
-                        if (sort == option) Text(" ✓", color = MiuixTheme.colorScheme.primary, fontSize = 14.sp)
+                        if (sort == option) Text(" ✓", color = vaultPalette().accent, fontSize = 14.sp)
                     }
                 }
             }
@@ -681,25 +619,25 @@ private fun PasswordsTab(
             showAudit = false
             App.detailId = item.id
         }
-        SuperDialog(show = true, title = "安全体检", onDismissRequest = { showAudit = false }) {
+        VaultDialog(show = true, title = "安全体检", onDismissRequest = { showAudit = false }) {
             Column(
                 modifier = Modifier
                     .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
                 if (audit.total == 0) {
-                    Text("还没有密码条目", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text("还没有密码条目", fontSize = 13.sp, color = vaultPalette().muted)
                 } else {
                     Text(
                         "共 ${audit.total} 条密码，全部在本机离线统计，不会联网。",
                         fontSize = 11.5.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = vaultPalette().muted,
                     )
                     if (audit.todoCount == 0) {
                         Text(
                             "未发现弱密码 / 重复密码 / 长期未修改的密码 ✓",
                             fontSize = 13.sp,
-                            color = MiuixTheme.colorScheme.primary,
+                            color = vaultPalette().accent,
                             modifier = Modifier.padding(top = 10.dp),
                         )
                     }
@@ -743,7 +681,7 @@ private fun AuditSection(
         title,
         fontSize = 13.sp,
         fontWeight = FontWeight.Bold,
-        color = MiuixTheme.colorScheme.onSurface,
+        color = vaultPalette().text,
         modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
     )
     rows.forEach { (item, reason) ->
@@ -757,7 +695,7 @@ private fun AuditSection(
             Text(
                 item.title,
                 fontSize = 14.sp,
-                color = MiuixTheme.colorScheme.onSurface,
+                color = vaultPalette().text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -765,7 +703,7 @@ private fun AuditSection(
             Text(
                 reason,
                 fontSize = 11.5.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = vaultPalette().muted,
                 modifier = Modifier.padding(start = 8.dp),
             )
         }
@@ -789,14 +727,14 @@ private fun TotpWindowBar() {
             .padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
             .height(3.dp)
             .clip(RoundedCornerShape(2.dp))
-            .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.15f)),
+            .background(vaultPalette().muted.copy(alpha = 0.15f)),
     ) {
         Box(
             Modifier
                 .fillMaxHeight()
                 .fillMaxWidth(frac.coerceIn(0f, 1f))
                 .clip(RoundedCornerShape(2.dp))
-                .background(MiuixTheme.colorScheme.primary),
+                .background(vaultPalette().accent),
         )
     }
 }
@@ -917,7 +855,7 @@ private fun SiteInitial(title: String, colors: HomePalette) {
     val letter = title.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
     val tint = siteTints[(title.hashCode() ushr 1) % siteTints.size]
     val bg = tint.copy(alpha = if (colors.dark) 0.24f else 0.12f).compositeOver(colors.card)
-    val ink = remember(tint, bg) { tint.legibleOn(bg) }
+    val ink = remember(tint, bg) { vaultLegibleOn(tint, bg) }
     Box(Modifier.size(42.dp).background(bg, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
         if (letter != null) Text(letter.toString(), fontWeight = FontWeight.Bold, fontSize = 19.sp, color = ink, maxLines = 1)
         else HomeGlyph(HomeIcon.Key, ink)
@@ -960,7 +898,7 @@ private fun AccountRow(item: VaultItem, dataVersion: Int) {
             }.semantics { contentDescription = if (favorite) "取消收藏" else "添加收藏" },
             contentAlignment = Alignment.Center,
         ) {
-            HomeGlyph(HomeIcon.Star, if (favorite) Color(0xFFEB9D22) else colors.muted, Modifier.size(21.dp), favorite)
+            HomeGlyph(HomeIcon.Star, if (favorite) colors.favorite else colors.muted, Modifier.size(21.dp), favorite)
         }
     }
 }
@@ -987,7 +925,7 @@ private fun TotpFlatCode(secret: String) {
             fontSize = 14.5.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
-            color = if (homePalette().dark) Color(0xFF70D79C) else Color(0xFF167847),
+            color = homePalette().success,
             maxLines = 1,
             modifier = Modifier
                 .padding(top = 4.dp)
@@ -1048,7 +986,7 @@ private fun NotesTab(padding: androidx.compose.foundation.layout.PaddingValues) 
     }
 
     // 分类筛选
-    SuperDialog(show = showFilterDialog, title = "筛选分类", onDismissRequest = { showFilterDialog = false }) {
+    VaultDialog(show = showFilterDialog, title = "筛选分类", onDismissRequest = { showFilterDialog = false }) {
         Column {
             val cats = listOf("all") + NOTES_TYPES
             cats.forEach { cat ->
@@ -1066,26 +1004,26 @@ private fun NotesTab(padding: androidx.compose.foundation.layout.PaddingValues) 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        if (cat == "all") "全部" else "${TypeDefs.of(cat).emoji} ${CAT_LABEL[cat]}",
+                        if (cat == "all") "全部" else CAT_LABEL[cat] ?: TypeDefs.of(cat).label,
                         fontSize = 15.sp,
-                        color = if (on) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                        color = if (on) vaultPalette().accent else vaultPalette().text,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
                         "$count",
                         fontSize = 13.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = vaultPalette().muted,
                     )
-                    if (on) Text(" ✓", color = MiuixTheme.colorScheme.primary, fontSize = 14.sp)
+                    if (on) Text(" ✓", color = vaultPalette().accent, fontSize = 14.sp)
                 }
             }
         }
     }
 
     // 更多（只看收藏 / 排序）
-    SuperDialog(show = showMoreDialog, title = "显示选项", onDismissRequest = { showMoreDialog = false }) {
+    VaultDialog(show = showMoreDialog, title = "显示选项", onDismissRequest = { showMoreDialog = false }) {
         Column {
-            SuperSwitch(
+            VaultSwitch(
                 title = "只看收藏",
                 summary = "仅显示带 ★ 的条目",
                 checked = onlyFav,
@@ -1094,7 +1032,7 @@ private fun NotesTab(padding: androidx.compose.foundation.layout.PaddingValues) 
             Text(
                 "排序方式",
                 fontSize = 12.5.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = vaultPalette().muted,
                 modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
             )
             NoteSort.entries.forEach { option ->
@@ -1111,10 +1049,10 @@ private fun NotesTab(padding: androidx.compose.foundation.layout.PaddingValues) 
                     Text(
                         option.label,
                         fontSize = 15.sp,
-                        color = if (sort == option) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                        color = if (sort == option) vaultPalette().accent else vaultPalette().text,
                         modifier = Modifier.weight(1f),
                     )
-                    if (sort == option) Text(" ✓", color = MiuixTheme.colorScheme.primary, fontSize = 14.sp)
+                    if (sort == option) Text(" ✓", color = vaultPalette().accent, fontSize = 14.sp)
                 }
             }
         }
@@ -1236,7 +1174,7 @@ private data class NoteDrag(
 @Composable
 private fun NoteCard(item: VaultItem, modifier: Modifier) {
     val meta = TypeDefs.of(item.type)
-    Card(
+    VaultCard(
         modifier = modifier.fillMaxWidth(),
         onClick = {
             App.detailId = item.id
@@ -1244,12 +1182,12 @@ private fun NoteCard(item: VaultItem, modifier: Modifier) {
     ) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TypeBadge(meta, size = 30.dp, fontSize = 13)
+                TypeBadge(meta, size = 30.dp)
                 Text(
                     item.title,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    color = vaultPalette().text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -1258,7 +1196,7 @@ private fun NoteCard(item: VaultItem, modifier: Modifier) {
                 )
                 // 已关联 Bitwarden（带 bwId）的笔记：标题旁标一个小链子（退出 Bitwarden 登录后不再显示）
                 if (!item.fields["bwId"].isNullOrBlank() && App.bwHasSession()) {
-                    Text("🔗", fontSize = 11.sp, modifier = Modifier.padding(start = 2.dp))
+                    VaultGlyph(VaultIcon.Link, vaultPalette().accent, Modifier.padding(start = 2.dp).size(15.dp))
                 }
             }
             val lines = previewLines(item)
@@ -1268,14 +1206,14 @@ private fun NoteCard(item: VaultItem, modifier: Modifier) {
                         Text(
                             ln,
                             fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            color = vaultPalette().muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 3.dp),
                         )
                     }
                     if (lines.size > 5) {
-                        Text("…", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text("…", fontSize = 12.sp, color = vaultPalette().muted)
                     }
                 }
             }
@@ -1289,11 +1227,11 @@ private fun NoteCard(item: VaultItem, modifier: Modifier) {
                     java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
                         .format(java.util.Date(item.updatedAt)),
                     fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = vaultPalette().muted,
                 )
                 Box(Modifier.weight(1f))
                 if (item.favorite) {
-                    Text("★", color = Color(0xFFF5A623), fontSize = 13.sp)
+                    VaultGlyph(VaultIcon.Star, vaultPalette().favorite, Modifier.size(15.dp), filled = true)
                 }
             }
         }

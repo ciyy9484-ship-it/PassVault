@@ -1,5 +1,9 @@
 package com.passvault.app.ui
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,17 +30,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
-import com.passvault.app.data.Prefs
 import com.passvault.app.rememberActivity
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.extra.SuperDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun LockScreen() {
@@ -103,30 +101,30 @@ fun LockScreen() {
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .background(MiuixTheme.colorScheme.background),
+                .background(vaultPalette().background).imePadding(),
             contentAlignment = Alignment.Center
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 28.dp),
+                    .widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("🔐", fontSize = 52.sp)
+                VaultBadge(VaultIcon.Lock, size = 70.dp)
                 Text(
                     "PassVault",
-                    fontSize = 22.sp,
-                    color = MiuixTheme.colorScheme.onBackground,
+                    fontSize = 30.sp, fontWeight = FontWeight.Bold,
+                    color = vaultPalette().text,
                     modifier = Modifier.padding(top = 8.dp)
                 )
                 Text(
-                    if (!creating) "密码 / 面板 / VPS / 域名证书，一个保险库全记住"
+                    if (!creating) "输入主密码以解锁保险库"
                     else "主密码用于加密全部数据，无法找回，请务必牢记",
-                    fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    fontSize = 14.sp, textAlign = TextAlign.Center,
+                    color = vaultPalette().muted,
                     modifier = Modifier.padding(top = 4.dp)
                 )
-                Card(modifier = Modifier
+                VaultCard(modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 22.dp)
                 ) {
@@ -135,7 +133,7 @@ fun LockScreen() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (!creating) {
-                            TextField(
+                            VaultTextField(
                                 value = pw,
                                 onValueChange = { pw = it },
                                 label = "主密码",
@@ -146,8 +144,8 @@ fun LockScreen() {
                                 keyboardActions = KeyboardActions(onDone = { doUnlock() }),
                             )
                             if (bioAvailable) {
-                                TextButton(
-                                    text = " 生物识别解锁",
+                                VaultButton(
+                                    text = "生物识别解锁",
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = {
                                         App.biometricUnlock(activity) { err ->
@@ -160,15 +158,15 @@ fun LockScreen() {
                                 onClick = { doUnlock() },
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = !loading,
-                                colors = ButtonDefaults.buttonColorsPrimary(),
+                                colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                             ) {
-                                Text(if (loading) "解锁中…" else "解 锁")
+                                Text(if (loading) "解锁中…" else "解锁")
                             }
                             if (msg.isNotBlank()) {
-                                Text(msg, fontSize = 13.sp, color = MiuixTheme.colorScheme.error)
+                                Text(msg, fontSize = 13.sp, color = vaultPalette().danger)
                             }
                             if (!hasCache) {
-                                TextButton(
+                                VaultButton(
                                     text = "从 WebDAV 恢复",
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = {
@@ -176,14 +174,14 @@ fun LockScreen() {
                                         showRestore = true
                                     }
                                 )
-                                TextButton(
+                                VaultButton(
                                     text = "首次使用？创建新保险库",
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = { creating = true; msg = "" }
                                 )
                             }
                         } else {
-                            TextField(
+                            VaultTextField(
                                 value = pw,
                                 onValueChange = { pw = it },
                                 label = "设置主密码",
@@ -192,7 +190,7 @@ fun LockScreen() {
                                 visualTransformation = PasswordVisualTransformation(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                             )
-                            TextField(
+                            VaultTextField(
                                 value = pw2,
                                 onValueChange = { pw2 = it },
                                 label = "确认主密码",
@@ -203,17 +201,17 @@ fun LockScreen() {
                                 keyboardActions = KeyboardActions(onDone = { doCreate() }),
                             )
                             if (msg.isNotBlank()) {
-                                Text(msg, fontSize = 13.sp, color = MiuixTheme.colorScheme.error)
+                                Text(msg, fontSize = 13.sp, color = vaultPalette().danger)
                             }
                             Button(
                                 onClick = { doCreate() },
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = !loading,
-                                colors = ButtonDefaults.buttonColorsPrimary(),
+                                colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                             ) {
                                 Text(if (loading) "创建中…" else "创建保险库")
                             }
-                            TextButton(
+                            VaultButton(
                                 text = "返回解锁",
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = { creating = false; msg = "" }
@@ -222,38 +220,35 @@ fun LockScreen() {
                     }
                 }
             }
-            SuperDialog(
+            VaultDialog(
                 show = showRestore,
                 title = "从 WebDAV 恢复",
                 onDismissRequest = { if (!restoring) showRestore = false },
             ) {
                 Column(
-                    modifier = Modifier
-                        .heightIn(max = 560.dp)
-                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
                         "用远端保险库的「同步库密码」解锁，再设置本机主密码。",
                         fontSize = 12.5.sp,
-                        color = MiuixTheme.colorScheme.onBackgroundVariant,
+                        color = vaultPalette().muted,
                     )
                     if (!davSet) {
-                        TextField(
+                        VaultTextField(
                             value = restoreUrl,
                             onValueChange = { restoreUrl = it },
                             label = "WebDAV 地址（如 https://dav.jianguoyun.com/dav/）",
                             useLabelAsPlaceholder = true,
                             singleLine = true,
                         )
-                        TextField(
+                        VaultTextField(
                             value = restoreUser,
                             onValueChange = { restoreUser = it },
                             label = "WebDAV 账号",
                             useLabelAsPlaceholder = true,
                             singleLine = true,
                         )
-                        TextField(
+                        VaultTextField(
                             value = restoreDavPass,
                             onValueChange = { restoreDavPass = it },
                             label = "WebDAV 密码 / 应用密码",
@@ -262,7 +257,7 @@ fun LockScreen() {
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         )
-                        TextField(
+                        VaultTextField(
                             value = restoreDir,
                             onValueChange = { restoreDir = it },
                             label = "目录名",
@@ -270,7 +265,7 @@ fun LockScreen() {
                             singleLine = true,
                         )
                     }
-                    TextField(
+                    VaultTextField(
                         value = restoreRemotePw,
                         onValueChange = { restoreRemotePw = it },
                         label = "同步库密码（远端）",
@@ -279,7 +274,7 @@ fun LockScreen() {
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     )
-                    TextField(
+                    VaultTextField(
                         value = restoreLocalPw,
                         onValueChange = { restoreLocalPw = it },
                         label = "本机主密码（至少 6 位）",
@@ -288,7 +283,7 @@ fun LockScreen() {
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     )
-                    TextField(
+                    VaultTextField(
                         value = restoreLocalPw2,
                         onValueChange = { restoreLocalPw2 = it },
                         label = "确认本机主密码",
@@ -298,7 +293,7 @@ fun LockScreen() {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     )
                     if (restoreMsg.isNotBlank()) {
-                        Text(restoreMsg, fontSize = 13.sp, color = MiuixTheme.colorScheme.error)
+                        Text(restoreMsg, fontSize = 13.sp, color = vaultPalette().danger)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
@@ -335,7 +330,7 @@ fun LockScreen() {
                             },
                             modifier = Modifier.weight(1f),
                             enabled = !restoring,
-                            colors = ButtonDefaults.buttonColorsPrimary(),
+                            colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                         ) { Text(if (restoring) "恢复中…" else "恢复") }
                     }
                 }

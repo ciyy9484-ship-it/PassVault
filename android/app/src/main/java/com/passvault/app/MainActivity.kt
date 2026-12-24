@@ -1,5 +1,7 @@
 package com.passvault.app
 
+import com.passvault.app.ui.vaultPalette
+import androidx.compose.foundation.background
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -74,7 +76,7 @@ fun PassVaultApp() {
         // 根层观察触摸事件，刷新「最后操作时间」；不消费事件，不影响子组件
         Box(
             Modifier
-                .fillMaxSize()
+                .fillMaxSize().background(vaultPalette().background)
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {

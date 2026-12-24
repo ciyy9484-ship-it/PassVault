@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
-import com.passvault.app.data.Vault
 import com.passvault.app.data.VaultItem
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -146,16 +145,22 @@ fun daysLeft(dateStr: String): Int? = try {
     null
 }
 
+internal fun typeGlyph(type: String): VaultIcon = when (type) {
+    "password" -> VaultIcon.Key
+    "card" -> VaultIcon.Card
+    "bank" -> VaultIcon.Bank
+    "identity" -> VaultIcon.Id
+    "panel" -> VaultIcon.Screen
+    "vps" -> VaultIcon.Server
+    "domain" -> VaultIcon.Globe
+    "cert" -> VaultIcon.Shield
+    "note" -> VaultIcon.Note
+    else -> VaultIcon.Box
+}
+
 @Composable
-fun TypeBadge(meta: TypeMeta, size: Dp = 42.dp, fontSize: Int = 17) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .background(meta.color, RoundedCornerShape(13.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(meta.emoji, fontSize = fontSize.sp)
-    }
+fun TypeBadge(meta: TypeMeta, size: Dp = 42.dp) {
+    VaultBadge(typeGlyph(meta.type), tint = meta.color, size = size)
 }
 
 @Composable
@@ -166,11 +171,11 @@ fun EmptyView(text: String) {
             .padding(vertical = 60.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("🗃️", fontSize = 44.sp)
+        VaultBadge(VaultIcon.Note, size = 58.dp)
         Text(
             text,
             fontSize = 14.sp,
-            color = MiuixTheme.colorScheme.onBackgroundVariant,
+            color = vaultPalette().muted,
             modifier = Modifier.padding(top = 12.dp)
         )
     }
@@ -232,7 +237,7 @@ fun TotpChip(secret: String, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("⏱", fontSize = 11.sp)
+            VaultGlyph(VaultIcon.Clock, vaultPalette().accent, Modifier.size(16.dp))
             Text(
                 codeState.value,
                 fontSize = 12.5.sp,

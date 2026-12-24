@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextRange
@@ -48,19 +47,11 @@ import com.passvault.app.data.KdbxVault
 import com.passvault.app.data.VaultItem
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private enum class Kind { TEXT, MULTILINE, DATE, PASSWORD, SECRET }
 
@@ -287,25 +278,20 @@ fun EditScreen() {
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
-            TopAppBar(
+            VaultHeader(
                 title = (if (isNew) "新建" else "编辑") + TypeDefs.of(type).label,
                 navigationIcon = {
-                    IconButton(onClick = { goBack() }) { Text("←", fontSize = 20.sp) }
+                    VaultAction(VaultIcon.Back, "返回") { goBack() }
                 },
                 actions = {
-                    IconButton(onClick = { fav = !fav }) {
-                        Text(
-                            if (fav) "♥" else "♡",
-                            fontSize = 20.sp,
-                            color = if (fav) Color(0xFFF5A623) else MiuixTheme.colorScheme.onSurfaceVariantActions,
-                        )
-                    }
+                    VaultAction(VaultIcon.Star, if (fav) "取消收藏" else "收藏", selected = fav) { fav = !fav }
+                    VaultButton(text = "保存", onClick = { save() })
                 },
             )
         },
         bottomBar = {
             if (type == "note" && mode == 0) {
-                Surface(color = MiuixTheme.colorScheme.surface) {
+                Surface(color = vaultPalette().card) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -314,16 +300,16 @@ fun EditScreen() {
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        TextButton(text = "≡ 列表", onClick = { insert("- ", "") })
-                        TextButton(text = "☑ 任务", onClick = { insert("- [ ] ", "") })
-                        TextButton(text = "B", onClick = { insert("**", "**") })
-                        TextButton(text = "I", onClick = { insert("*", "*") })
-                        TextButton(text = "S̶", onClick = { insert("~~", "~~") })
-                        TextButton(text = "` 代码", onClick = { insert("`", "`") })
-                        TextButton(text = "― 分隔", onClick = { insert("---\n", "") })
-                        TextButton(text = "🔗 链接", onClick = { insert("[文字](", "https://)") })
-                        TextButton(
-                            text = "📷 图片",
+                        VaultButton(text = "≡ 列表", onClick = { insert("- ", "") })
+                        VaultButton(text = "☑ 任务", onClick = { insert("- [ ] ", "") })
+                        VaultButton(text = "B", onClick = { insert("**", "**") })
+                        VaultButton(text = "I", onClick = { insert("*", "*") })
+                        VaultButton(text = "S̶", onClick = { insert("~~", "~~") })
+                        VaultButton(text = "` 代码", onClick = { insert("`", "`") })
+                        VaultButton(text = "― 分隔", onClick = { insert("---\n", "") })
+                        VaultButton(text = "链接", onClick = { insert("[文字](", "https://)") })
+                        VaultButton(
+                            text = "图片",
                             onClick = {
                                 imagePicker.launch(
                                     androidx.activity.result.PickVisualMediaRequest(
@@ -336,21 +322,16 @@ fun EditScreen() {
                 }
             }
         },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { save() }) {
-                Text("✓", color = MiuixTheme.colorScheme.onPrimary, fontSize = 20.sp)
-            }
-        },
     ) { padding ->
         Column(
             modifier = Modifier
+                .fillMaxSize().background(vaultPalette().background)
                 .padding(padding)
-                .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             // 新建条目默认收起类型选项，点当前类型卡片后展开。
-            Card(
+            VaultCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(enabled = isNew, role = Role.Button) {
@@ -361,7 +342,7 @@ fun EditScreen() {
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
-                    TypeBadge(TypeDefs.of(type), size = 36.dp, fontSize = 15)
+                    TypeBadge(TypeDefs.of(type), size = 36.dp)
                     Column(
                         Modifier
                             .weight(1f)
@@ -371,12 +352,12 @@ fun EditScreen() {
                             TypeDefs.of(type).label,
                             fontSize = 15.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                            color = MiuixTheme.colorScheme.onSurface,
+                            color = vaultPalette().text,
                         )
                         Text(
                             if (isNew) "点击${if (typePickerExpanded) "收起" else "展开"}类型选择" else "类型",
                             fontSize = 11.5.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            color = vaultPalette().muted,
                             modifier = Modifier.padding(top = 1.dp),
                         )
                     }
@@ -384,7 +365,7 @@ fun EditScreen() {
                         Text(
                             if (typePickerExpanded) "⌃" else "⌄",
                             fontSize = 18.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            color = vaultPalette().muted,
                         )
                     }
                 }
@@ -405,7 +386,7 @@ fun EditScreen() {
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surface)
+                                        .background(if (selected) vaultPalette().accent else vaultPalette().card)
                                         .clickable(role = Role.RadioButton) {
                                             if (type != meta.type) {
                                                 type = meta.type
@@ -419,12 +400,12 @@ fun EditScreen() {
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
-                                    Text(meta.emoji, fontSize = 17.sp)
+                                    VaultGlyph(typeGlyph(meta.type), if (selected) vaultPalette().onAccent else vaultPalette().accent)
                                     Text(
                                         meta.label,
                                         fontSize = 11.sp,
                                         maxLines = 1,
-                                        color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                                        color = if (selected) vaultPalette().onAccent else vaultPalette().text,
                                     )
                                 }
                             }
@@ -434,7 +415,7 @@ fun EditScreen() {
                 }
             }
 
-            TextField(
+            VaultTextField(
                 value = title,
                 onValueChange = { App.markActivity(); title = it },
                 modifier = Modifier
@@ -459,19 +440,19 @@ fun EditScreen() {
                         Surface(
                             onClick = { mode = m },
                             shape = RoundedCornerShape(50),
-                            color = if (on) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surface,
+                            color = if (on) vaultPalette().accent else vaultPalette().card,
                         ) {
                             Text(
                                 label,
                                 fontSize = 13.sp,
-                                color = if (on) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+                                color = if (on) vaultPalette().onAccent else vaultPalette().text,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
                             )
                         }
                     }
                 }
                 if (mode == 0) {
-                    TextField(
+                    VaultTextField(
                         value = content,
                         onValueChange = { App.markActivity(); content = it },
                         modifier = Modifier
@@ -483,7 +464,7 @@ fun EditScreen() {
                         singleLine = false,
                     )
                 } else {
-                    Card(modifier = Modifier
+                    VaultCard(modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 240.dp)
                         .padding(top = 8.dp)
@@ -492,7 +473,7 @@ fun EditScreen() {
                             Text(
                                 "暂无内容",
                                 fontSize = 13.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                color = vaultPalette().muted,
                                 modifier = Modifier.padding(14.dp),
                             )
                         } else {
@@ -513,84 +494,86 @@ fun EditScreen() {
                                 .fillMaxWidth()
                                 .padding(vertical = 3.dp),
                         ) {
-                            Text("📄", fontSize = 14.sp)
+                            VaultGlyph(VaultIcon.Attach, vaultPalette().accent)
                             Text(
                                 att.name,
                                 fontSize = 13.sp,
-                                color = MiuixTheme.colorScheme.onSurface,
+                                color = vaultPalette().text,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f).padding(start = 8.dp),
                             )
-                            IconButton(onClick = {
+                            VaultAction(VaultIcon.Clear, "移除附件", onClick = {
                                 fields["atts"] = App.removeNoteAttachment(att.id, fields["atts"])
-                            }) { Text("✕", fontSize = 14.sp) }
+                            })
                         }
                     }
                 }
-                TextButton(
-                    text = "📎 添加附件",
+                VaultButton(
+                    text = "添加附件",
                     onClick = { attPicker.launch("*/*") },
                     modifier = Modifier.padding(top = 6.dp),
                 )
             } else {
-                typeFields[type]?.forEach { def ->
-                    val isPw = def.kind == Kind.PASSWORD
-                    val isSecret = isPw || def.kind == Kind.SECRET
-                    Text(def.label, fontSize = 13.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, modifier = Modifier.padding(top = 10.dp))
-                    TextField(
-                        value = fields[def.key] ?: "",
-                        onValueChange = { App.markActivity(); fields[def.key] = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        singleLine = def.kind != Kind.MULTILINE,
-                        visualTransformation = if (isSecret && (isNew || def.kind == Kind.SECRET)) PasswordVisualTransformation() else VisualTransformation.None,
-                        keyboardOptions = when {
-                            isSecret -> KeyboardOptions(keyboardType = KeyboardType.Password)
-                            def.kind == Kind.DATE -> KeyboardOptions(keyboardType = KeyboardType.Number)
-                            else -> KeyboardOptions.Default
-                        },
-                        trailingIcon = when {
-                            isPw -> {
-                                {
-                                    IconButton(onClick = { showGen = true; genTarget = def.key }) {
-                                        Text("🎲", fontSize = 15.sp)
+                VaultCard(Modifier.padding(top = 12.dp)) {
+                    Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
+                        typeFields[type]?.forEach { def ->
+                            val isPw = def.kind == Kind.PASSWORD
+                            val isSecret = isPw || def.kind == Kind.SECRET
+                            Text(def.label, fontSize = 13.sp, color = vaultPalette().muted, modifier = Modifier.padding(top = 10.dp))
+                            VaultTextField(
+                                value = fields[def.key] ?: "",
+                                onValueChange = { App.markActivity(); fields[def.key] = it },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                                singleLine = def.kind != Kind.MULTILINE,
+                                visualTransformation = if (isSecret && (isNew || def.kind == Kind.SECRET)) PasswordVisualTransformation() else VisualTransformation.None,
+                                keyboardOptions = when {
+                                    isSecret -> KeyboardOptions(keyboardType = KeyboardType.Password)
+                                    def.kind == Kind.DATE -> KeyboardOptions(keyboardType = KeyboardType.Number)
+                                    else -> KeyboardOptions.Default
+                                },
+                                trailingIcon = when {
+                                    isPw -> {
+                                        {
+                                            VaultAction(VaultIcon.Dice, "密码生成器") { showGen = true; genTarget = def.key }
+                                        }
                                     }
-                                }
-                            }
-                            def.key == "totpSecret" -> {
-                                {
-                                    IconButton(onClick = {
-                                        // 扫码页会离开组合、所有 remember 状态丢失：
-                                        // 先把当前编辑完整暂存回 editingItem，扫码回来不丢
-                                        item.type = type
-                                        item.title = title
-                                        item.favorite = fav
-                                        item.tags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
-                                        item.fields.clear()
-                                        item.fields.putAll(fields)
-                                        if (type == "note") item.fields["content"] = content.text
-                                        App.screen = Screen.QR_SCAN
-                                    }) { Text("📷", fontSize = 15.sp) }
-                                }
-                            }
-                            else -> null
-                        },
-                    )
+                                    def.key == "totpSecret" -> {
+                                        {
+                                            IconButton(onClick = {
+                                                // 扫码页会离开组合、所有 remember 状态丢失：
+                                                // 先把当前编辑完整暂存回 editingItem，扫码回来不丢
+                                                item.type = type
+                                                item.title = title
+                                                item.favorite = fav
+                                                item.tags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
+                                                item.fields.clear()
+                                                item.fields.putAll(fields)
+                                                if (type == "note") item.fields["content"] = content.text
+                                                App.screen = Screen.QR_SCAN
+                                            }) { Text("📷", fontSize = 15.sp) }
+                                        }
+                                    }
+                                    else -> null
+                                },
+                            )
+                        }
+                    }
                 }
             }
 
             Text(
                 "自定义字段（勾选「密」后在详情页隐藏，导出为 KDBX 受保护字段）",
                 fontSize = 13.sp,
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                color = vaultPalette().muted,
                 modifier = Modifier.padding(top = 14.dp),
             )
             entries.forEachIndexed { i, _ ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
                     Column(Modifier.weight(1f)) {
-                        TextField(
+                        VaultTextField(
                             value = entries[i].key,
                             onValueChange = { App.markActivity(); entries[i] = entries[i].copy(key = it) },
                             modifier = Modifier.fillMaxWidth(),
@@ -598,7 +581,7 @@ fun EditScreen() {
                             useLabelAsPlaceholder = true,
                             singleLine = true,
                         )
-                        TextField(
+                        VaultTextField(
                             value = entries[i].value,
                             onValueChange = { App.markActivity(); entries[i] = entries[i].copy(value = it) },
                             modifier = Modifier.fillMaxWidth(),
@@ -610,23 +593,23 @@ fun EditScreen() {
                         )
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(start = 6.dp)) {
-                        Text("密", fontSize = 11.sp, color = MiuixTheme.colorScheme.onBackgroundVariant)
+                        Text("密", fontSize = 11.sp, color = vaultPalette().muted)
                         Checkbox(
                             state = ToggleableState(entries[i].secret),
                             onClick = { entries[i] = entries[i].copy(secret = !entries[i].secret) },
                         )
                     }
-                    IconButton(onClick = { entries.removeAt(i) }) { Text("✕", fontSize = 15.sp) }
+                    VaultAction(VaultIcon.Clear, "移除字段") { entries.removeAt(i) }
                 }
             }
-            TextButton(
+            VaultButton(
                 text = "＋ 添加自定义字段",
                 onClick = { entries.add(FieldEntry()) },
                 modifier = Modifier.padding(vertical = 4.dp),
             )
 
-            Text("标签（逗号分隔）", fontSize = 13.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, modifier = Modifier.padding(top = 12.dp))
-            TextField(
+            Text("标签（逗号分隔）", fontSize = 13.sp, color = vaultPalette().muted, modifier = Modifier.padding(top = 12.dp))
+            VaultTextField(
                 value = tags,
                 onValueChange = { App.markActivity(); tags = it },
                 modifier = Modifier

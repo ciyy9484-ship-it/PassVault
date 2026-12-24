@@ -46,10 +46,8 @@ import com.google.zxing.common.HybridBinarizer
 import com.passvault.app.App
 import com.passvault.app.Screen
 import com.passvault.app.data.KdbxVault
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.concurrent.Executors
 
 /**
@@ -178,11 +176,11 @@ fun QrScanScreen() {
                     .padding(bottom = 40.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Card(modifier = Modifier.padding(horizontal = 30.dp)) {
+                VaultCard(modifier = Modifier.padding(horizontal = 30.dp)) {
                     Text(
                         "对准 2FA 二维码\n（Bitwarden / Google Authenticator 导出的 otpauth 码均可）",
                         fontSize = 13.sp,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = vaultPalette().text,
                         modifier = Modifier.padding(12.dp),
                     )
                 }
@@ -193,7 +191,7 @@ fun QrScanScreen() {
                     .align(Alignment.TopStart)
                     .padding(top = 40.dp, start = 10.dp),
             ) {
-                IconButton(onClick = { App.screen = Screen.EDIT }) { Text("←", fontSize = 20.sp, color = androidx.compose.ui.graphics.Color.White) }
+                VaultAction(VaultIcon.Back, "返回编辑", tint = androidx.compose.ui.graphics.Color.White) { App.screen = Screen.EDIT }
             }
             Row(
                 modifier = Modifier
@@ -210,14 +208,14 @@ fun QrScanScreen() {
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("📷", fontSize = 40.sp)
+                VaultBadge(VaultIcon.Scan, size = 62.dp)
                 Text(
                     "需要相机权限才能扫码",
                     fontSize = 14.sp,
                     color = androidx.compose.ui.graphics.Color.White,
                     modifier = Modifier.padding(top = 10.dp),
                 )
-                Card(modifier = Modifier.padding(top = 16.dp)) {
+                VaultCard(modifier = Modifier.padding(top = 16.dp)) {
                     Text(
                         "授予权限",
                         fontSize = 14.sp,

@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="pv_bg">#F4F5F7</color>
+    <color name="pv_bg">#F5F5F7</color>
+    <color name="pv_card">#FFFFFF</color>
+    <color name="pv_text">#1C1C1E</color>
+    <color name="pv_muted">#62626D</color>
+    <color name="pv_accent">#195CC6</color>
     <color name="ic_launcher_background">#3482FF</color>
 </resources>

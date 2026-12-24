@@ -206,9 +206,9 @@ object Md {
 /** 笔记正文的 Markdown 展示 */
 @Composable
 fun MdText(markdown: String, modifier: Modifier = Modifier) {
-    val base = MiuixTheme.colorScheme.onSurface
-    val primary = MiuixTheme.colorScheme.primary
-    val sub = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val base = vaultPalette().text
+    val primary = vaultPalette().accent
+    val sub = vaultPalette().muted
     BasicText(
         text = Md.build(markdown, base, primary, sub),
         modifier = modifier,
@@ -256,7 +256,7 @@ private fun NoteImageBlock(imageId: String) {
     }
     val loaded = bmp
     if (loaded != null) {
-        Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        VaultCard(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             androidx.compose.foundation.Image(
                 bitmap = loaded,
                 contentDescription = null,
@@ -269,7 +269,7 @@ private fun NoteImageBlock(imageId: String) {
             // 文件确实不在时不要一直显示「加载中」
             if (missing) "🖼️ 图片文件不存在（可能还没同步到这台设备）" else "🖼️ 图片加载中…",
             fontSize = 12.5.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            color = vaultPalette().muted,
             modifier = Modifier.padding(vertical = 6.dp),
         )
     }

@@ -1,5 +1,8 @@
 package com.passvault.app.ui
 
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -17,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,8 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -43,8 +43,6 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.extra.SuperSwitch
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 随机密码生成器底部弹层（照「账号本子」）：
@@ -125,9 +123,9 @@ fun PasswordGeneratorSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                    .background(MiuixTheme.colorScheme.surface)
-                    .navigationBarsPadding(),
+                    .statusBarsPadding().clip(VaultStyle.sheet)
+                    .background(vaultPalette().card)
+                    .navigationBarsPadding().verticalScroll(rememberScrollState()),
             ) {
                 // 标题 + 刷新
                 Box(
@@ -139,13 +137,13 @@ fun PasswordGeneratorSheet(
                         "随机密码生成器",
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = vaultPalette().text,
                         modifier = Modifier.align(Alignment.Center),
                     )
                     Text(
                         "刷新",
                         fontSize = 14.sp,
-                        color = MiuixTheme.colorScheme.primary,
+                        color = vaultPalette().accent,
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .clickable(
@@ -163,7 +161,7 @@ fun PasswordGeneratorSheet(
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = 0.5.sp,
                     textAlign = TextAlign.Center,
-                    color = MiuixTheme.colorScheme.primary,
+                    color = vaultPalette().accent,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp, vertical = 14.dp),
@@ -181,7 +179,7 @@ fun PasswordGeneratorSheet(
                     Text(
                         "长度：$len",
                         fontSize = 14.sp,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = vaultPalette().text,
                     )
                     Slider(
                         value = len.toFloat(),
@@ -200,8 +198,8 @@ fun PasswordGeneratorSheet(
                 DividerLine()
 
                 // 字符集开关
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) {
-                    SuperSwitch(
+                Column(Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+                    VaultSwitch(
                         title = "大写字母（A → Z）",
                         checked = upper,
                         onCheckedChange = { v ->
@@ -213,7 +211,7 @@ fun PasswordGeneratorSheet(
                             }
                         },
                     )
-                    SuperSwitch(
+                    VaultSwitch(
                         title = "小写字母（a → z）",
                         checked = lower,
                         onCheckedChange = { v ->
@@ -225,7 +223,7 @@ fun PasswordGeneratorSheet(
                             }
                         },
                     )
-                    SuperSwitch(
+                    VaultSwitch(
                         title = "常用数字（2 → 9）",
                         checked = digits,
                         onCheckedChange = { v ->
@@ -237,7 +235,7 @@ fun PasswordGeneratorSheet(
                             }
                         },
                     )
-                    SuperSwitch(
+                    VaultSwitch(
                         title = "特殊符号（\$%&^*()[]@#_!）",
                         checked = symbols,
                         onCheckedChange = { v ->
@@ -249,7 +247,7 @@ fun PasswordGeneratorSheet(
                             }
                         },
                     )
-                    SuperSwitch(
+                    VaultSwitch(
                         title = "易混字符（10iollOL）",
                         checked = confusable,
                         onCheckedChange = { v ->
@@ -269,7 +267,7 @@ fun PasswordGeneratorSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 14.dp),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                 ) {
                     Text(if (onUse != null) "复制并填入" else "复制", fontSize = 16.sp)
                 }
@@ -285,6 +283,6 @@ private fun DividerLine() {
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
             .height(0.5.dp)
-            .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.16f)),
+            .background(vaultPalette().muted.copy(alpha = 0.16f)),
     )
 }

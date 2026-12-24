@@ -43,11 +43,8 @@ import com.passvault.app.App
 import com.passvault.app.data.VaultItem
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.extra.SuperDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -136,14 +133,14 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
                     modifier = Modifier
                         .padding(horizontal = 36.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(MiuixTheme.colorScheme.surface)
+                        .background(vaultPalette().card)
                         .padding(20.dp),
                 ) {
                     Text("删除条目", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text(
                         "确定删除「${item.title}」吗？删除会同步到其他设备。",
                         fontSize = 13.5.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = vaultPalette().muted,
                         modifier = Modifier.padding(top = 10.dp),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 16.dp)) {
@@ -159,7 +156,7 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
                                 App.toast("已删除")
                             },
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(color = Color(0xFFFA5151), contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(color = vaultPalette().danger, contentColor = vaultContrastForeground(vaultPalette().danger)),
                         ) { Text("删除") }
                     }
                 }
@@ -240,8 +237,8 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = maxSheetHeight)
-            .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-            .background(MiuixTheme.colorScheme.surface)
+            .clip(VaultStyle.sheet)
+            .background(vaultPalette().card)
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 8.dp),
@@ -251,7 +248,7 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
             modifier = Modifier
                 .padding(top = 8.dp, bottom = 4.dp)
                 .align(Alignment.CenterHorizontally)
-                .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.25f))
+                .background(vaultPalette().muted.copy(alpha = 0.25f))
                 .padding(horizontal = 18.dp, vertical = 2.dp)
                 .align(Alignment.CenterHorizontally),
         ) {}
@@ -264,12 +261,12 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                 item.title,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
-                color = MiuixTheme.colorScheme.onSurface,
+                color = vaultPalette().text,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = {
+            VaultAction(VaultIcon.Edit, "编辑条目", onClick = {
                 App.editingItem = item.copy(
                     fields = item.fields.toMutableMap(),
                     entries = item.entries.toMutableList(),
@@ -278,7 +275,7 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                 App.editingIsNew = false
                 App.beginNoteEdit(App.editingItem!!)
                 App.screen = com.passvault.app.Screen.EDIT
-            }) { Text("✏️", fontSize = 17.sp) }
+            })
             IconButton(onClick = {
                 App.toggleFavorite(item.id)
                 App.toast(if (item.favorite) "已收藏" else "已取消收藏")
@@ -288,7 +285,7 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                     fontSize = 16.sp,
                 )
             }
-            IconButton(onClick = onRequestDelete) { Text("🗑️", fontSize = 16.sp) }
+            VaultAction(VaultIcon.Trash, "删除条目", tint = vaultPalette().danger, onClick = onRequestDelete)
         }
         // 字段行
         rows.forEach { r ->
@@ -340,11 +337,11 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                         }
                         .padding(vertical = 6.dp),
                 ) {
-                    Text("📄", fontSize = 14.sp)
+                    VaultGlyph(VaultIcon.Attach, vaultPalette().accent)
                     Text(
                         att.name,
                         fontSize = 14.sp,
-                        color = MiuixTheme.colorScheme.primary,
+                        color = vaultPalette().accent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(start = 8.dp),
@@ -354,7 +351,7 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
         }
         if (item.type == "note" && !item.fields["content"].isNullOrBlank()) {
             DetailLabel("备注")
-            Card(
+            VaultCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp, bottom = 4.dp),
@@ -377,11 +374,11 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                     }
                     .padding(vertical = 6.dp),
             ) {
-                Text("📋", fontSize = 14.sp)
+                VaultGlyph(VaultIcon.Copy, vaultPalette().accent)
                 Text(
                     "复制全文",
                     fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.primary,
+                    color = vaultPalette().accent,
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }
@@ -399,7 +396,7 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
             Text(
                 item.tags.joinToString("  ") { "#$it" },
                 fontSize = 15.sp,
-                color = MiuixTheme.colorScheme.primary,
+                color = vaultPalette().accent,
                 modifier = Modifier.padding(top = 3.dp, bottom = 8.dp),
             )
         }
@@ -416,8 +413,8 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                 else -> "🔗 已关联 Bitwarden"
             },
             fontSize = 13.5.sp,
-            color = if (bwId.isNullOrBlank() || !bwSession) MiuixTheme.colorScheme.onSurfaceVariantSummary
-            else MiuixTheme.colorScheme.primary,
+            color = if (bwId.isNullOrBlank() || !bwSession) vaultPalette().muted
+            else vaultPalette().accent,
             modifier = Modifier.padding(top = 3.dp),
         )
         if (dl != null && dl <= 30) {
@@ -437,7 +434,7 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
                 .format(java.util.Date(item.updatedAt)),
             fontSize = 15.sp,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = vaultPalette().text,
             modifier = Modifier.padding(top = 3.dp),
         )
         // 改动历史（最近 8 条）
@@ -454,13 +451,13 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                             java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
                                 .format(java.util.Date(h.t)),
                             fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            color = vaultPalette().muted,
                             fontFamily = FontFamily.Monospace,
                         )
                         Text(
                             "  " + h.a + (h.old?.let { "（原：$it）" } ?: ""),
                             fontSize = 13.sp,
-                            color = MiuixTheme.colorScheme.onSurface,
+                            color = vaultPalette().text,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -483,7 +480,7 @@ private fun DetailLabel(text: String) {
     Text(
         text,
         fontSize = 12.sp,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = vaultPalette().muted,
         modifier = Modifier.padding(top = 14.dp),
     )
 }
@@ -513,18 +510,16 @@ private fun DetailFieldRow(itemId: String, row: DetailRow, onCopy: () -> Unit, o
             if (row.kind == RowKind.SECRET && !revealed) "••••••" else row.value,
             fontSize = 15.5.sp,
             fontFamily = if (row.kind == RowKind.SECRET) FontFamily.Monospace else FontFamily.Default,
-            color = if (row.kind == RowKind.URL) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+            color = if (row.kind == RowKind.URL) vaultPalette().accent else vaultPalette().text,
             maxLines = if (row.kind == RowKind.SECRET) 1 else 6,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(vertical = 4.dp),
         )
         if (row.kind == RowKind.SECRET) {
-            IconButton(onClick = { revealed = !revealed }) {
-                Text(if (revealed) "🙈" else "👁", fontSize = 14.sp)
-            }
+            VaultAction(VaultIcon.Eye, if (revealed) "隐藏" else "显示") { revealed = !revealed }
         }
         if (row.kind == RowKind.URL) {
-            IconButton(onClick = onCopy) { Text("📋", fontSize = 14.sp) }
+            VaultAction(VaultIcon.Copy, "复制", onClick = onCopy)
         }
     }
 }
@@ -562,7 +557,7 @@ private fun TotpDetailRow(secret: String, onCopy: (String) -> Unit) {
         Text(
             "${tick}s",
             fontSize = 12.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            color = vaultPalette().muted,
         )
     }
 }

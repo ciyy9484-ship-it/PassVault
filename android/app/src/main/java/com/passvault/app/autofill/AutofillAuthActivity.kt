@@ -1,5 +1,13 @@
 package com.passvault.app.autofill
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.passvault.app.ui.VaultIcon
+import com.passvault.app.ui.VaultBadge
+import com.passvault.app.ui.VaultSection
+import com.passvault.app.ui.vaultContrastForeground
+import com.passvault.app.ui.vaultPalette
 import android.app.Activity
 import android.app.assist.AssistStructure
 import android.content.Intent
@@ -43,15 +51,14 @@ import com.passvault.app.data.Prefs
 import com.passvault.app.data.VaultItem
 import com.passvault.app.ui.AppThemes
 import com.passvault.app.ui.ThemeMode
+import com.passvault.app.ui.VaultButton
+import com.passvault.app.ui.VaultCard
+import com.passvault.app.ui.VaultHeader
+import com.passvault.app.ui.VaultTextField
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -204,10 +211,10 @@ private fun AutofillUnlockContent(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            VaultHeader(
                 title = "解锁 PassVault",
                 navigationIcon = {
-                    TextButton(text = "取消", onClick = onCancel)
+                    VaultButton(text = "取消", onClick = onCancel)
                 },
             )
         },
@@ -216,23 +223,24 @@ private fun AutofillUnlockContent(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .background(MiuixTheme.colorScheme.background)
+                .background(vaultPalette().background)
+                .imePadding().verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 text = "解锁后将自动填充当前应用的账号和密码",
                 fontSize = 13.sp,
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                color = vaultPalette().muted,
             )
-            Card(modifier = Modifier.fillMaxWidth()) {
+            VaultCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    TextField(
+                    VaultTextField(
                         value = pw,
                         onValueChange = { pw = it },
                         label = "主密码",
@@ -243,7 +251,7 @@ private fun AutofillUnlockContent(
                         keyboardActions = KeyboardActions(onDone = { doUnlock() }),
                     )
                     if (bioAvailable) {
-                        TextButton(
+                        VaultButton(
                             text = "生物识别解锁",
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
@@ -258,12 +266,12 @@ private fun AutofillUnlockContent(
                         onClick = { doUnlock() },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !loading,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                     ) {
                         Text(if (loading) "解锁中…" else "解 锁")
                     }
                     if (msg.isNotBlank()) {
-                        Text(msg, fontSize = 13.sp, color = MiuixTheme.colorScheme.error)
+                        Text(msg, fontSize = 13.sp, color = vaultPalette().danger)
                     }
                 }
             }
@@ -305,10 +313,10 @@ private fun AutofillPickerContent(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            VaultHeader(
                 title = "选择凭据填充",
                 navigationIcon = {
-                    TextButton(text = "取消", onClick = onCancel)
+                    VaultButton(text = "取消", onClick = onCancel)
                 },
             )
         },
@@ -317,7 +325,7 @@ private fun AutofillPickerContent(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .background(MiuixTheme.colorScheme.background),
+                .background(vaultPalette().background),
         ) {
             Column(
                 modifier = Modifier
@@ -328,11 +336,11 @@ private fun AutofillPickerContent(
                 Text(
                     text = "目标：$targetLabel",
                     fontSize = 12.sp,
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    color = vaultPalette().muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                TextField(
+                VaultTextField(
                     value = query,
                     onValueChange = { query = it },
                     label = "搜索名称 / 用户名 / 网址",
@@ -348,7 +356,7 @@ private fun AutofillPickerContent(
             ) {
                 if (filteredMatched.isNotEmpty()) {
                     item(key = "header-matched") {
-                        SmallTitle(text = "匹配当前应用")
+                        VaultSection(text = "匹配当前应用")
                     }
                     items(filteredMatched, key = { "m-${it.item.id}" }) { cred ->
                         CredentialRow(cred = cred, onClick = { onPick(cred) })
@@ -356,7 +364,7 @@ private fun AutofillPickerContent(
                 }
                 if (filteredOthers.isNotEmpty()) {
                     item(key = "header-others") {
-                        SmallTitle(text = if (filteredMatched.isNotEmpty()) "全部密码" else "选择要填充的条目")
+                        VaultSection(text = if (filteredMatched.isNotEmpty()) "全部密码" else "选择要填充的条目")
                     }
                     items(filteredOthers, key = { "o-${it.item.id}" }) { cred ->
                         CredentialRow(cred = cred, onClick = { onPick(cred) })
@@ -367,7 +375,7 @@ private fun AutofillPickerContent(
                         Text(
                             text = if (q.isEmpty()) "保险库中暂无可填充的账号密码" else "未找到匹配的条目",
                             fontSize = 13.sp,
-                            color = MiuixTheme.colorScheme.onBackgroundVariant,
+                            color = vaultPalette().muted,
                             modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
                         )
                     }
@@ -387,7 +395,7 @@ private fun CredentialRow(
     cred: MatchedCredential,
     onClick: () -> Unit,
 ) {
-    Card(
+    VaultCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
@@ -399,12 +407,13 @@ private fun CredentialRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            VaultBadge(VaultIcon.Key, size = 34.dp)
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(
                     text = cred.displayTitle,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    color = vaultPalette().text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -412,7 +421,7 @@ private fun CredentialRow(
                     Text(
                         text = cred.displaySubtitle,
                         fontSize = 12.5.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = vaultPalette().muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -421,7 +430,7 @@ private fun CredentialRow(
             Text(
                 text = "填充",
                 fontSize = 13.sp,
-                color = MiuixTheme.colorScheme.primary,
+                color = vaultPalette().accent,
                 modifier = Modifier.padding(start = 12.dp),
             )
         }
