@@ -24,14 +24,4 @@ class TagOrderTest {
         assertEquals(listOf("a", "b"), TagOrder.ordered(listOf("a", " ", "b", "a"), emptyList()))
         assertEquals(listOf("a", "b"), TagOrder.ordered(listOf("a", "b"), listOf("a", "a", " ")))
     }
-
-    @Test
-    fun `moved swaps neighbours and ignores out-of-range moves`() {
-        val order = listOf("a", "b", "c")
-        assertEquals(listOf("b", "a", "c"), TagOrder.moved(order, "a", 1))
-        assertEquals(listOf("a", "c", "b"), TagOrder.moved(order, "b", 1))
-        assertEquals(order, TagOrder.moved(order, "a", -1))
-        assertEquals(order, TagOrder.moved(order, "c", 1))
-        assertEquals(order, TagOrder.moved(order, "zzz", 1))
-    }
 }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
@@ -76,6 +76,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.DragGestureDetector
 import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import sh.calvin.reorderable.rememberReorderableLazyStaggeredGridState
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -192,16 +193,12 @@ fun BottomNav(current: Int, onSelect: (Int) -> Unit) {
 
 /** 长按标签后的操作面板行 */
 @Composable
-private fun TagMenuRow(text: String, enabled: Boolean, danger: Boolean = false, onClick: () -> Unit) {
-    val color = when {
-        !enabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
-        danger -> Color(0xFFE64A19)
-        else -> MiuixTheme.colorScheme.onSurface
-    }
+private fun TagMenuRow(text: String, danger: Boolean = false, onClick: () -> Unit) {
+    val color = if (danger) Color(0xFFE64A19) else MiuixTheme.colorScheme.onSurface
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(onClick = onClick)
             .padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -231,7 +228,7 @@ private fun PasswordsTab(
     var sort by remember { mutableStateOf(Prefs.passwordSort(App.appContext)) }
     var showSort by remember { mutableStateOf(false) }
     var showAudit by remember { mutableStateOf(false) }
-    // 长按标签弹出的操作面板（上移 / 下移 / 删除）
+    // 长按标签不拖动就松手 → 确认删除标签
     var tagMenu by remember { mutableStateOf<String?>(null) }
     var tagOrderRev by remember { mutableIntStateOf(0) }
     val haptics = LocalHapticFeedback.current
@@ -242,22 +239,33 @@ private fun PasswordsTab(
     val twoFactorItems = vaultRef?.items?.filter {
         !it.deleted && !it.fields["totpSecret"].isNullOrBlank()
     } ?: emptyList()
-    // 标签顺序：自定义顺序优先，新标签按中文排在后面；长按移动后 tagOrderRev++ 触发重算
-    val tagList = remember(allItems, tagOrderRev) {
+    // 标签顺序：自定义顺序优先，新标签按中文排在后面；拖动排序后 tagOrderRev++ 触发重算。
+    // 必须带上 dataVersion：条目 tags 是原地改的，同一批 VaultItem 引用互相 equals，
+    // 只靠 allItems 比较会误判「没变」而不重算，删掉的标签会留在侧栏。
+    val tagList = remember(allItems, dataVersion, tagOrderRev) {
         TagOrder.ordered(allItems.flatMap { it.tags }, Prefs.tagOrder(App.appContext))
     }
-    val categories = buildList {
-        add(CAT_2FA to "动态密码")
-        add(CAT_ALL to "全部账号")
-        add(CAT_FAV to "我的收藏")
-        tagList.forEach { add("tag:$it" to it) }
-    }
-
-    fun moveTag(tag: String, delta: Int) {
-        val next = TagOrder.moved(tagList, tag, delta)
-        if (next == tagList) return
-        Prefs.setTagOrder(App.appContext, next)
-        tagOrderRev++
+    val fixedCategories = listOf(CAT_2FA to "动态密码", CAT_ALL to "全部账号", CAT_FAV to "我的收藏")
+    // 拖动中的临时顺序（松手后才保存）
+    var dragTags by remember { mutableStateOf<List<String>?>(null) }
+    var dragMoved by remember { mutableStateOf(false) }
+    var dragSource by remember { mutableStateOf<String?>(null) }
+    // 长按松手时 clickable 也会算一次单击：这次不要顺带切换筛选，只弹删除确认
+    var suppressClickTag by remember { mutableStateOf<String?>(null) }
+    val shownTags = dragTags ?: tagList
+    val tagListState = rememberLazyListState()
+    val tagReorderState = rememberReorderableLazyListState(tagListState) { from, to ->
+        val cur = dragTags ?: return@rememberReorderableLazyListState
+        val fromTag = (from.key as? String)?.takeIf { it.startsWith("tag:") }?.removePrefix("tag:")
+            ?: return@rememberReorderableLazyListState
+        val toTag = (to.key as? String)?.takeIf { it.startsWith("tag:") }?.removePrefix("tag:")
+            ?: return@rememberReorderableLazyListState
+        val fromIndex = cur.indexOf(fromTag)
+        val toIndex = cur.indexOf(toTag)
+        if (fromIndex >= 0 && toIndex >= 0 && fromIndex != toIndex) {
+            dragTags = cur.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+            dragMoved = true
+        }
     }
 
     fun deleteTag(tag: String) {
@@ -325,26 +333,12 @@ private fun PasswordsTab(
                 .fillMaxHeight()
                 .padding(start = 10.dp, top = 4.dp)
         ) {
-            Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState())
+            LazyColumn(
+                Modifier.weight(1f),
+                state = tagListState,
             ) {
-                categories.forEach { (id, label) ->
+                items(fixedCategories, key = { it.first }) { (id, label) ->
                     val selected = category == id
-                    val isTag = id.startsWith("tag:")
-                    val baseModifier = if (isTag) {
-                        // 标签：单击筛选，长按弹出上移 / 下移 / 删除
-                        Modifier.fillMaxWidth().pointerInput(id) {
-                            detectTapGestures(
-                                onTap = { category = id },
-                                onLongPress = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    tagMenu = id.removePrefix("tag:")
-                                },
-                            )
-                        }
-                    } else {
-                        Modifier.fillMaxWidth().clickable { category = id }
-                    }
                     Text(
                         label,
                         fontSize = if (selected) 15.5.sp else 14.sp,
@@ -352,8 +346,57 @@ private fun PasswordsTab(
                         color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = baseModifier.padding(vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { category = id }
+                            .padding(vertical = 10.dp),
                     )
+                }
+                // 标签：单击筛选；长按上下拖动排序，松手保存；长按不动松手 = 删除标签
+                items(shownTags, key = { "tag:$it" }) { tag ->
+                    ReorderableItem(tagReorderState, key = "tag:$tag") { isDragging ->
+                        val selected = category == "tag:$tag"
+                        Text(
+                            tag,
+                            fontSize = if (selected) 15.5.sp else 14.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .longPressDraggableHandle(
+                                    onDragStarted = {
+                                        dragTags = tagList
+                                        dragMoved = false
+                                        dragSource = tag
+                                        suppressClickTag = tag
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                    onDragStopped = {
+                                        val order = dragTags
+                                        val moved = dragMoved
+                                        val source = dragSource
+                                        dragTags = null
+                                        dragMoved = false
+                                        dragSource = null
+                                        if (moved) suppressClickTag = null
+                                        if (order != null && moved && order != tagList) {
+                                            Prefs.setTagOrder(App.appContext, order)
+                                            tagOrderRev++
+                                        } else if (!moved && source != null) {
+                                            tagMenu = source
+                                        }
+                                    },
+                                )
+                                .clickable {
+                                    // 长按松手后紧跟的这次单击只消费掉，不切换筛选
+                                    if (suppressClickTag == tag) suppressClickTag = null
+                                    else category = "tag:$tag"
+                                }
+                                .padding(vertical = 10.dp)
+                                .graphicsLayer { alpha = if (isDragging) 0.85f else 1f },                        )
+                    }
                 }
             }
             IconButton(onClick = { App.tab = 2 }) {
@@ -462,16 +505,19 @@ private fun PasswordsTab(
     }
 }
 
-    // 长按标签：上移 / 下移 / 删除（删除会从所有条目上移除这个标签）
+    // 长按标签不拖动就松手：确认删除标签（只去掉标签，不删条目）
     val menuTag = tagMenu
     if (menuTag != null) {
-        val idx = tagList.indexOf(menuTag)
-        SuperDialog(show = true, title = "标签「$menuTag」", onDismissRequest = { tagMenu = null }) {
+        SuperDialog(show = true, title = "删除标签「$menuTag」", onDismissRequest = { tagMenu = null }) {
             Column {
-                TagMenuRow("↑ 上移", enabled = idx > 0) { moveTag(menuTag, -1) }
-                TagMenuRow("↓ 下移", enabled = idx in 0 until tagList.lastIndex) { moveTag(menuTag, 1) }
-                TagMenuRow("删除标签（所有条目一并移除）", enabled = true, danger = true) { deleteTag(menuTag) }
-                TagMenuRow("取消", enabled = true) { tagMenu = null }
+                Text(
+                    "只会把所有条目上的这个标签去掉（标签变为「无」），不会删除条目本身。",
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                TagMenuRow("删除标签", danger = true) { deleteTag(menuTag) }
+                TagMenuRow("取消") { tagMenu = null }
             }
         }
     }
