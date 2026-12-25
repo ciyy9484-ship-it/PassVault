@@ -956,7 +956,6 @@ object App {
                         for ((itemId, cipherId) in result.pushedIds) {
                             v.items.find { it.id == itemId }?.let {
                                 it.fields["bwId"] = cipherId
-                                com.passvault.app.data.History.record(it.fields, com.passvault.app.bitwarden.BwMerge.PUSH_ACTION)
                             }
                         }
                         result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
@@ -965,7 +964,6 @@ object App {
                         e.result.pushedIds.forEach { (itemId, cipherId) ->
                             v.items.find { it.id == itemId }?.apply {
                                 fields["bwId"] = cipherId
-                                com.passvault.app.data.History.record(fields, com.passvault.app.bitwarden.BwMerge.PUSH_ACTION)
                             }
                         }
                         e.result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
@@ -1247,9 +1245,7 @@ object App {
                 entries = loser.entries.map { it.copy() }.toMutableList(),
             )
             copy.fields[CONFLICT_OF] = winnerId
-            copy.fields["history"] = com.passvault.app.data.History.encode(
-                listOf(com.passvault.app.data.HistoryEntry(System.currentTimeMillis(), "同步冲突副本"))
-            )
+            com.passvault.app.data.History.stripNonPassword(copy.fields)
             out += copy
         }
 

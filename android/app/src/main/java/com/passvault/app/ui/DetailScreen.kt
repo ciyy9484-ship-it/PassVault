@@ -437,10 +437,10 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
             color = vaultPalette().text,
             modifier = Modifier.padding(top = 3.dp),
         )
-        // 改动历史（最近 8 条）
+        // 密码修改历史（最近 8 条，只展示修改密码）
         val hist = com.passvault.app.data.History.parse(item.fields["history"])
         if (hist.isNotEmpty()) {
-            DetailLabel("改动历史")
+            DetailLabel("密码修改记录")
             Column(Modifier.padding(top = 3.dp)) {
                 hist.take(8).forEach { h ->
                     Row(

@@ -20,12 +20,30 @@ class HistoryTest {
     }
 
     @Test
-    fun `record without old value has null old`() {
+    fun `non password actions are never recorded and legacy noise is filtered out`() {
         val fields = mutableMapOf<String, String>()
         History.record(fields, "创建")
-        val list = History.parse(fields["history"])
-        assertEquals("创建", list[0].a)
-        assertNull(list[0].old)
+        History.record(fields, "Bitwarden 远端有更新，但本地修改更晚，已保留本地版本")
+        assertNull(fields["history"])
+
+        fields["history"] = History.encode(
+            listOf(
+                HistoryEntry(3L, "修改密码", "KeepOld"),
+                HistoryEntry(2L, "被 Bitwarden 更新覆盖", "noisy-old"),
+                HistoryEntry(1L, "同步冲突副本"),
+            )
+        )
+        val visible = History.parse(fields["history"])
+        assertEquals(1, visible.size)
+        assertEquals("修改密码", visible[0].a)
+        assertEquals("KeepOld", visible[0].old)
+
+        History.stripNonPassword(fields)
+        assertEquals(1, History.parse(fields["history"]).size)
+
+        fields["history"] = History.encode(listOf(HistoryEntry(1L, "从 Bitwarden 认领")))
+        History.stripNonPassword(fields)
+        assertNull(fields["history"])
     }
 
     @Test

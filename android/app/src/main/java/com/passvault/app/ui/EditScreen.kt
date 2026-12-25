@@ -207,12 +207,14 @@ fun EditScreen() {
             fields["content"] = content.text
         }
         item.fields.putAll(fields)
+        // 顺带清掉旧版本写入的同步/冲突类非密码历史，只保留密码修改
+        item.fields["history"]?.let { fields["history"] = it } ?: fields.remove("history")
         item.entries.clear()
         item.entries.addAll(filledEntries)
         item.tags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
         item.favorite = fav
         if (!isNew && pwChanged) {
-            com.passvault.app.data.History.record(item.fields, "修改密码", oldPassword)
+            com.passvault.app.data.History.record(item.fields, com.passvault.app.data.History.PASSWORD_ACTION, oldPassword)
         }
         App.saveItem(item, isNew)
         App.editDraft = null

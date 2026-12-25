@@ -235,8 +235,11 @@ class BwMergeTest {
         // 每按一次 ⟳ 都会生成一条「被 Bitwarden 更新覆盖」，再下一次又变成「本地修改更晚」。
         val item = local(updatedAt = 1_000)
         History.record(item.fields, "修改密码", "older-pw")
-        History.record(item.fields, BwMerge.PUSH_ACTION)
+        item.fields["history"] = History.encode(
+            History.parse(item.fields["history"]) + com.passvault.app.data.HistoryEntry(1_000L, "同步到 Bitwarden"),
+        )
         val before = History.parse(item.fields["history"]).size
+        assertEquals(1, before)
         val vault = Vault(items = mutableListOf(item))
         repeat(3) {
             val report = BwMerge.apply(vault, pull(remote(), revisions = mapOf(bwId to 5_000)))
@@ -258,8 +261,8 @@ class BwMergeTest {
         val got = vault.items.single()
         assertEquals("new-pw", got.fields["password"])
         val actions = History.parse(got.fields["history"]).map { it.a }
-        assertTrue(actions.contains("修改密码"))
-        assertTrue(actions.contains("被 Bitwarden 更新覆盖"))
+        assertEquals(listOf("修改密码"), actions)
+        assertTrue(History.parse(got.fields["history"]).none { it.a != "修改密码" })
     }
 
     @Test
@@ -282,7 +285,7 @@ class BwMergeTest {
 
     @Test
     fun `an untimed remote change still wins so nothing is silently dropped`() {
-        // 服务器没给 revisionDate 时无法比较新旧，按原行为采用远端（本地改动会体现为一条历史记录）
+        // 服务器没给 revisionDate 时无法比较新旧，按原行为采用远端
         val item = local(updatedAt = 9_000, password = "local-pw")
         val vault = Vault(items = mutableListOf(item))
         val report = BwMerge.apply(vault, pull(remote(password = "remote-pw")))

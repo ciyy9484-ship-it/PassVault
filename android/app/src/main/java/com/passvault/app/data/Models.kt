@@ -139,7 +139,7 @@ data class FieldEntry(
     var secret: Boolean = false,
 )
 
-/** 条目改动历史（存 fields["history"] JSON，随 KDBX PV_Data 同步） */
+/** 条目密码修改历史（存 fields["history"] JSON，随 KDBX PV_Data 同步）；只保留密码修改记录 */
 @Serializable
 data class HistoryEntry(
     val t: Long,
@@ -148,22 +148,34 @@ data class HistoryEntry(
 )
 
 object History {
+    const val PASSWORD_ACTION = "修改密码"
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
     const val MAX = 20
 
-    fun parse(raw: String?): List<HistoryEntry> = try {
-        if (raw.isNullOrBlank()) emptyList() else json.decodeFromString<List<HistoryEntry>>(raw)
-    } catch (_: Exception) {
-        emptyList()
+    /** 只返回密码修改记录：同步覆盖、冲突副本、推送记账等旧记录一律忽略，不再展示 */
+    fun parse(raw: String?): List<HistoryEntry> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            json.decodeFromString<List<HistoryEntry>>(raw).filter { it.a == PASSWORD_ACTION }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     fun encode(list: List<HistoryEntry>): String = json.encodeToString(list)
 
-    /** 追加一条记录（最新在前，最多保留 MAX 条），写回 fields["history"] */
+    /** 只追加密码修改记录（最新在前，最多保留 MAX 条）；其它动作直接忽略 */
     fun record(fields: MutableMap<String, String>, action: String, old: String? = null) {
+        if (action != PASSWORD_ACTION) return
         val list = parse(fields["history"]).toMutableList()
         list.add(0, HistoryEntry(System.currentTimeMillis(), action, old))
         fields["history"] = encode(list.take(MAX))
+    }
+
+    /** 把 fields["history"] 中遗留的非密码记录清掉，只留密码修改记录 */
+    fun stripNonPassword(fields: MutableMap<String, String>) {
+        val keep = parse(fields["history"])
+        if (keep.isEmpty()) fields.remove("history") else fields["history"] = encode(keep)
     }
 }
 

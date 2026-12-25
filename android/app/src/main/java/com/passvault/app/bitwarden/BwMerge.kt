@@ -15,9 +15,6 @@ import com.passvault.app.data.VaultItem
  */
 object BwMerge {
 
-    /** 推送成功时写进历史的动作名（判断「本地修改时间」时排除：它不代表用户改了内容） */
-    const val PUSH_ACTION = "同步到 Bitwarden"
-
     data class Report(
         val created: Int,
         val updated: Int,
@@ -64,13 +61,10 @@ object BwMerge {
 
     /**
      * 本地最后一次修改该条目内容的时间。
-     * updatedAt 覆盖所有本地编辑（改名、改备注、改标签、拖排序…）；历史上的「修改密码」再兜一层。
-     * Bitwarden 同步自己写下的记录（推送成功、被远端覆盖、保留本地）都不算本地修改。
+     * updatedAt 覆盖所有本地编辑（改名、改备注、改标签、拖排序…）；密码修改历史再兜一层。
      */
     private fun localEditedAt(item: VaultItem): Long = maxOf(
-        History.parse(item.fields["history"])
-            .filterNot { it.a.contains("Bitwarden") }
-            .maxOfOrNull { it.t } ?: 0L,
+        History.parse(item.fields["history"]).maxOfOrNull { it.t } ?: 0L,
         item.updatedAt,
     )
 
@@ -112,7 +106,6 @@ object BwMerge {
                     // 本地已有的值不覆盖。不能 touch()：那会把 updatedAt 刷成现在，
                     // 此后每次拉取都判「本地较新保留」，远端字段永远进不来。
                     mergeRemoteFieldsInto(twin, item)
-                    History.record(twin.fields, "从 Bitwarden 认领")
                     updated++
                 }
             } else if (cur == null) {
@@ -122,18 +115,17 @@ object BwMerge {
                 val remoteRev = item.fields["bwId"]?.let { result.revisions[it] }
                 if (remoteRev != null && localEditedAt(cur) > remoteRev + CLOCK_SKEW_TOLERANCE_MS) {
                     // 远端确实有更新，但本地在它之后也改过：保留本地，绝不静默覆盖
-                    History.record(cur.fields, "Bitwarden 远端有更新，但本地修改更晚，已保留本地版本")
                     skippedLocal++
                 } else {
                     // 整体替换实例，不原地 clear/putAll（同步编码线程可能正在读旧实例）
                     val idx = local.items.indexOfFirst { it.id == cur.id }
                     val replacement = item.copy(id = cur.id, createdAt = cur.createdAt)
                     replacement.updatedAt = maxOf(System.currentTimeMillis(), cur.updatedAt + 1)
-                    // 保留本地的修改历史（含旧密码），再追加一条「被覆盖」
+                    // 只保留本地已有的密码修改历史，不再记录同步覆盖/保留本地等动作
                     cur.fields["history"]?.let { replacement.fields["history"] = it }
+                    History.stripNonPassword(replacement.fields)
                     // Bitwarden 的「文件夹」只是一个标签位；远端没有文件夹时不拿空标签盖掉本地标签
                     if (item.tags.isEmpty()) replacement.tags = cur.tags
-                    History.record(replacement.fields, "被 Bitwarden 更新覆盖", cur.fields["password"])
                     diffReason(cur, item)?.let { replaced += "${cur.title}：$it" }
                     if (idx >= 0) local.items[idx] = replacement else local.items.add(0, replacement)
                     updated++
