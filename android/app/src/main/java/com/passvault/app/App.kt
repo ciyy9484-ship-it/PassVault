@@ -576,7 +576,7 @@ object App {
         val draft = noteDraftFiles ?: return com.passvault.app.data.NoteMediaCleanup(emptySet(), emptySet())
         val finalAttachments = saved?.let { com.passvault.app.data.NoteAtts.parse(it.fields["atts"]).map { att -> att.id }.toSet() } ?: emptySet()
         val finalImages = saved?.let { KdbxVault.extractImageIds(it.fields["content"].orEmpty()).toSet() } ?: emptySet()
-        val liveItems = vault?.items.orEmpty().filter { !it.deleted && it.type == "note" && it.id != saved?.id }
+        val liveItems = vault?.items.orEmpty().filter { it.type == "note" && it.id != saved?.id }
         val liveAttachments = liveItems.flatMap { com.passvault.app.data.NoteAtts.parse(it.fields["atts"]).map { att -> att.id } }.toSet()
         val liveImages = liveItems.flatMap { KdbxVault.extractImageIds(it.fields["content"].orEmpty()) }.toSet()
         val cleanup = draft.finish(commit, finalAttachments, finalImages, liveAttachments, liveImages)
@@ -727,7 +727,8 @@ object App {
     }
 
     /**
-     * notes 目录下可以删除的文件：没被任何未删除笔记引用的图片/附件。
+     * notes 目录下可以删除的文件：没被任何笔记（含回收站里的）引用的图片/附件。
+     * 回收站条目还要能「恢复」，所以在 purgeDeleted 真正删除条目前，它引用的媒体不能当成孤儿清掉。
      * 编辑中的笔记草稿里的媒体（刚插入还没点保存）必须一并保留——否则另一次保存或同步触发的清理
      * 会把草稿刚加的图片/附件直接删掉，保存后就成了坏图。
      */
@@ -739,7 +740,7 @@ object App {
     ): Set<String> {
         val images = HashSet<String>()
         val atts = HashSet<String>()
-        v.items.filter { !it.deleted && it.type == "note" }.forEach { item ->
+        v.items.filter { it.type == "note" }.forEach { item ->
             images += KdbxVault.extractImageIds(item.fields["content"].orEmpty())
             com.passvault.app.data.NoteAtts.parse(item.fields["atts"]).forEach { atts += it.id }
         }

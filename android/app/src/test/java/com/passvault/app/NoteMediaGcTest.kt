@@ -1,13 +1,19 @@
 package com.passvault.app
 
+import android.content.ContextWrapper
+import com.passvault.app.data.KdbxVault
+import com.passvault.app.data.NoteAtts
 import com.passvault.app.data.NoteDraftFiles
 import com.passvault.app.data.Vault
 import com.passvault.app.data.VaultItem
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Test
+import java.io.File
 
 /**
- * 笔记媒体清理：notes 目录下的图片/附件，被未删除的笔记或「正在编辑的草稿」引用时保留。
+ * 笔记媒体清理：notes 目录下的图片/附件，被任何笔记（含回收站墓碑）或「正在编辑的草稿」引用时保留。
  * 之前清理不认草稿：编辑笔记时另一次保存/同步会把刚插入、还没保存的图片直接删掉。
  */
 class NoteMediaGcTest {
@@ -27,6 +33,24 @@ class NoteMediaGcTest {
         "orphan.png", "att-orphan", // 没人引用
         ".nomedia", "readme.txt", // 不是媒体文件，永远不动
     )
+
+    private val tempDir: File = File(System.getProperty("java.io.tmpdir"), "pv-note-media-gc-${System.nanoTime()}")
+
+    @Before
+    fun setUp() {
+        // KdbxVault.encode 读取附件时直接取 App.appContext；单测给个指向临时目录的最小 Context。
+        val ctx = object : ContextWrapper(null) {
+            override fun getFilesDir(): File = tempDir
+        }
+        val field = App::class.java.getDeclaredField("appContext")
+        field.isAccessible = true
+        field.set(App, ctx)
+    }
+
+    @After
+    fun tearDown() {
+        tempDir.deleteRecursively()
+    }
 
     private fun orphans(item: VaultItem = saved, draft: NoteDraftFiles? = null): Set<String> =
         App.orphanNoteFiles(
@@ -62,8 +86,27 @@ class NoteMediaGcTest {
     }
 
     @Test
-    fun `deleted notes no longer keep their media`() {
-        val trashed = saved.copy(deleted = true)
-        assertEquals(setOf("kept.png", "att-kept", "draft.png", "att-draft", "orphan.png", "att-orphan"), orphans(trashed))
+    fun `deleted note media survives kdbx sync and restore until purge`() {
+        val trashed = saved.copy(deleted = true, updatedAt = 2_000)
+        val encoded = KdbxVault.encode(Vault(items = mutableListOf(trashed)), "fixture-key")
+        val remote = KdbxVault.decode(encoded, "fixture-key").items.single()
+
+        // 删除后同步：墓碑条目与图片/附件引用原样保留，媒体不能被 GC 当成孤儿。
+        assertEquals(true, remote.deleted)
+        assertEquals(saved.fields["content"], remote.fields["content"])
+        assertEquals(saved.fields["atts"], remote.fields["atts"])
+        assertEquals("kept", KdbxVault.extractImageIds(remote.fields["content"].orEmpty()).single())
+        assertEquals("kept", NoteAtts.parse(remote.fields["atts"]).single().id)
+        assertEquals(setOf("draft.png", "att-draft", "orphan.png", "att-orphan"), orphans(remote))
+
+        // 从回收站恢复：引用仍在，媒体继续保留。
+        val restored = remote.copy(deleted = false, updatedAt = 3_000)
+        assertEquals("kept", KdbxVault.extractImageIds(restored.fields["content"].orEmpty()).single())
+        assertEquals("kept", NoteAtts.parse(restored.fields["atts"]).single().id)
+        assertEquals(setOf("draft.png", "att-draft", "orphan.png", "att-orphan"), orphans(restored))
+
+        // purgeDeleted 移除 tombstone 后，下一轮 GC 才把它的媒体列为孤儿。
+        assertEquals(setOf("kept.png", "att-kept", "draft.png", "att-draft", "orphan.png", "att-orphan"),
+            App.orphanNoteFiles(Vault(), files))
     }
 }
