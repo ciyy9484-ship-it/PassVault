@@ -215,4 +215,113 @@ class SyncConflictTest {
         assertEquals(1, merged.items.size)
         assertTrue(merged.items.single().deleted)
     }
+    @Test
+    fun `412 retry does not create a false conflict after consecutive remote edits`() {
+        val base = item()
+        val local = item()
+        val r1 = item(updatedAt = 3000, username = "remote-1")
+        val r2 = item(updatedAt = 4000, username = "remote-2")
+        val session = App.SyncMergeSession(baseOf(base))
+        val first = session.merge(Vault(items = mutableListOf(local)), Vault(items = mutableListOf(r1)))
+        assertEquals(1, first.items.size)
+        assertEquals("remote-1", first.items.single().fields["username"])
+
+        val retried = session.merge(first, Vault(items = mutableListOf(r2)))
+        assertEquals(1, retried.items.size)
+        assertEquals(0, retried.items.count { it.fields[App.CONFLICT_OF] != null })
+        assertEquals("remote-2", retried.items.single().fields["username"])
+    }
+
+    @Test
+    fun `412 retry keeps locally added items that were never uploaded`() {
+        val base = item()
+        val localNew = item(updatedAt = 2000, password = "new-local").copy(
+            id = "33333333-3333-3333-3333-333333333333",
+            title = "本地新增",
+        )
+        val local = Vault(items = mutableListOf(item(), localNew))
+        val r1 = item(updatedAt = 3000, username = "remote-1")
+        val r2 = item(updatedAt = 4000, username = "remote-2")
+        val session = App.SyncMergeSession(baseOf(base))
+        val first = session.merge(local, Vault(items = mutableListOf(r1)))
+        assertTrue(first.items.any { it.id == localNew.id && it.fields["password"] == "new-local" })
+
+        val retried = session.merge(first, Vault(items = mutableListOf(r2)))
+        assertEquals(2, retried.items.size)
+        val kept = retried.items.single { it.id == localNew.id }
+        assertEquals("new-local", kept.fields["password"])
+        assertFalse(kept.deleted)
+    }
+
+    @Test
+    fun `412 retry applies a remote edit that changes back to the baseline value`() {
+        val base = item()
+        val local = item()
+        val r1 = item(updatedAt = 3000, username = "remote-1")
+        val r2 = item(updatedAt = 4000, username = "old-user")
+        val session = App.SyncMergeSession(baseOf(base))
+        val first = session.merge(Vault(items = mutableListOf(local)), Vault(items = mutableListOf(r1)))
+        assertEquals("remote-1", first.items.single().fields["username"])
+
+        val retried = session.merge(first, Vault(items = mutableListOf(r2)))
+        assertEquals(1, retried.items.size)
+        assertEquals(0, retried.items.count { it.fields[App.CONFLICT_OF] != null })
+        assertEquals("old-user", retried.items.single().fields["username"])
+    }
+
+    @Test
+    fun `412 retry still creates one conflict copy for a genuine both-sides edit`() {
+        val base = item()
+        val localEdited = item(updatedAt = 2000, password = "local-pass")
+        val r0 = item()
+        val r1 = item(updatedAt = 3000, username = "remote-user")
+        val session = App.SyncMergeSession(baseOf(base))
+        val first = session.merge(Vault(items = mutableListOf(localEdited)), Vault(items = mutableListOf(r0)))
+        assertEquals(1, first.items.size)
+        assertEquals("local-pass", first.items.single().fields["password"])
+
+        val retried = session.merge(first, Vault(items = mutableListOf(r1)))
+        assertEquals(2, retried.items.size)
+        assertEquals(1, retried.items.count { it.fields[App.CONFLICT_OF] != null })
+        val winner = retried.items.single { it.fields[App.CONFLICT_OF] == null }
+        assertEquals("remote-user", winner.fields["username"])
+        val copy = retried.items.single { it.fields[App.CONFLICT_OF] != null }
+        assertEquals("local-pass", copy.fields["password"])
+    }
+
+    @Test
+    fun `412 retry keeps an existing conflict copy without duplicating it`() {
+        val base = item()
+        val localEdited = item(updatedAt = 2000, password = "local-pass")
+        val remoteEdited = item(updatedAt = 3000, username = "remote-user")
+        val session = App.SyncMergeSession(baseOf(base))
+        val first = session.merge(
+            Vault(items = mutableListOf(localEdited)),
+            Vault(items = mutableListOf(remoteEdited)),
+        )
+        assertEquals(2, first.items.size)
+        assertEquals(1, first.items.count { it.fields[App.CONFLICT_OF] != null })
+
+        val retried = session.merge(first, Vault(items = mutableListOf(remoteEdited)))
+        assertEquals(2, retried.items.size)
+        assertEquals(1, retried.items.count { it.fields[App.CONFLICT_OF] != null })
+        assertEquals("local-pass", retried.items.single { it.fields[App.CONFLICT_OF] != null }.fields["password"])
+    }
+
+    @Test
+    fun `412 retry honors skipped remote ids when preserving local items`() {
+        val base = item()
+        val local = item(updatedAt = 2000, password = "keep-me")
+        val session = App.SyncMergeSession(baseOf(base))
+        // 远端两次解析都跳过该条目：不能把它当成远端删除
+        val first = session.merge(
+            Vault(items = mutableListOf(local)),
+            Vault(items = mutableListOf()),
+            skippedRemoteIds = setOf(id),
+        )
+        val retried = session.merge(first, Vault(items = mutableListOf()), skippedRemoteIds = setOf(id))
+        assertEquals(1, retried.items.size)
+        assertEquals("keep-me", retried.items.single().fields["password"])
+        assertFalse(retried.items.single().deleted)
+    }
 }

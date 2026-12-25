@@ -1067,8 +1067,8 @@ object App {
                 }
                 // 期间已锁定或换了会话：这次同步结果作废，不能写回内存/缓存
                 if (session != authGeneration) return@launch
-                val base = VaultStore.readBaseHashes(appContext)
-                var merged = if (remote != null) mergeVaults(vault ?: Vault(), remote, base, skippedRemoteIds = remoteSkippedIds).first else (vault ?: Vault())
+                val mergeSession = SyncMergeSession(VaultStore.readBaseHashes(appContext))
+                var merged = mergeSession.merge(vault ?: Vault(), remote, skippedRemoteIds = remoteSkippedIds)
                 if (remoteSkippedIds.isNotEmpty()) {
                     val kept = (vault?.items ?: emptyList()).count { it.id in remoteSkippedIds }
                     if (kept > 0) {
@@ -1114,7 +1114,9 @@ object App {
                         }
                         remoteSkippedIds = skipped
                         if (session != authGeneration) return@launch
-                        merged = if (remote != null) mergeVaults(vault ?: Vault(), remote, base, skippedRemoteIds = remoteSkippedIds).first else (vault ?: Vault())
+                        // 412 重试用上一轮已参与合并的远端快照作为临时基线（由会话维护）：
+                        // 不能把尚未上传的本地改动当共同祖先，也不能把刚重拉的远端新版本当基线。
+                        merged = mergeSession.merge(vault ?: Vault(), remote, skippedRemoteIds = remoteSkippedIds)
                         generation = ++stateGeneration
                         vault = merged
                         writeCache(pwChars, vaultJson.encodeToString(Vault.serializer(), merged), generation, session)
@@ -1201,6 +1203,26 @@ object App {
             fields = item.fields.filterKeys { it != CONFLICT_OF && it != "history" }.toMutableMap(),
         ),
     )
+
+    /**
+     * 同步合并会话：维护「上一轮已拉取并参与合并的远端快照」作为下一次 412 重试的临时基线。
+     * 首轮使用持久化基线；重试时不能把当前本地合并结果（含未上传本地修改/冲突副本）
+     * 当成共同祖先，也不能把刚重拉的远端新版本当基线，否则会误删本地新增或漏掉远端修改。
+     */
+    internal class SyncMergeSession(persistedBase: Map<String, String>) {
+        private var base: Map<String, String> = persistedBase
+
+        fun merge(local: Vault, remote: Vault?, skippedRemoteIds: Set<String> = emptySet()): Vault {
+            val merged = if (remote != null) {
+                App.mergeVaults(local, remote, base, skippedRemoteIds = skippedRemoteIds).first
+            } else {
+                local
+            }
+            // 下一轮重试的基线：本轮已拉取并参与合并的远端快照
+            if (remote != null) base = App.baseHashes(remote)
+            return merged
+        }
+    }
 
     /**
      * 三方合并：base 是上次成功同步时的条目指纹。
