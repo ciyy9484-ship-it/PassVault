@@ -94,9 +94,9 @@ internal object AutofillParser {
         if (structure == null) {
             return ParsedForm(null, null, emptyList(), emptyList(), emptyList(), null)
         }
+        // 只信任 Activity 组件自身的包名，不用 node.idPackage 兜底（WebView 节点可伪造）
         val packageName = runCatching { structure.activityComponent?.packageName }.getOrNull()
             ?.takeIf { it.isNotBlank() }
-        var detectedPackage = packageName
         var webDomain: String? = null
         val usernameIds = LinkedHashSet<AutofillId>()
         val passwordIds = LinkedHashSet<AutofillId>()
@@ -108,7 +108,6 @@ internal object AutofillParser {
             val root = structure.getWindowNodeAt(i).rootViewNode ?: continue
             traverse(
                 node = root,
-                onPackage = { pkg -> if (detectedPackage.isNullOrBlank()) detectedPackage = pkg },
                 onDomain = { domain -> if (webDomain.isNullOrBlank()) webDomain = domain },
                 onFocused = { id -> focusedId = id },
                 usernameIds = usernameIds,
@@ -123,8 +122,9 @@ internal object AutofillParser {
         usernameIds.removeAll(passwordIds)
 
         return ParsedForm(
-            packageName = detectedPackage,
-            webDomain = webDomain,
+            packageName = packageName,
+            // 非白名单浏览器（含空/未知包名）传来的 webDomain 不可信，直接清空
+            webDomain = effectiveWebDomain(packageName, webDomain),
             usernameIds = usernameIds.toList(),
             passwordIds = passwordIds.toList(),
             otpIds = otpIds.toList(),
@@ -132,19 +132,22 @@ internal object AutofillParser {
         )
     }
 
+    /** 纯 Kotlin 策略：只有完整包名命中浏览器白名单时才保留规范化后的 webDomain。 */
+    internal fun effectiveWebDomain(packageName: String?, webDomain: String?): String? =
+        if (AutofillMatcher.isBrowserPackage(packageName)) {
+            AutofillMatcher.normalizeDomain(webDomain)
+        } else {
+            null
+        }
+
     private fun traverse(
         node: AssistStructure.ViewNode,
-        onPackage: (String) -> Unit,
         onDomain: (String) -> Unit,
         onFocused: (AutofillId) -> Unit,
         usernameIds: MutableSet<AutofillId>,
         passwordIds: MutableSet<AutofillId>,
         otpIds: MutableSet<AutofillId>,
     ) {
-        val nodePkg = node.idPackage
-        if (!nodePkg.isNullOrBlank() && nodePkg != "android") {
-            onPackage(nodePkg)
-        }
         val domain = node.webDomain
         if (!domain.isNullOrBlank()) {
             AutofillMatcher.normalizeDomain(domain)?.let(onDomain)
@@ -199,7 +202,7 @@ internal object AutofillParser {
         val childCount = node.childCount
         for (i in 0 until childCount) {
             node.getChildAt(i)?.let { child ->
-                traverse(child, onPackage, onDomain, onFocused, usernameIds, passwordIds, otpIds)
+                traverse(child, onDomain, onFocused, usernameIds, passwordIds, otpIds)
             }
         }
     }

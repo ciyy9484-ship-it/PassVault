@@ -3,6 +3,7 @@ package com.passvault.app.autofill
 import com.passvault.app.data.FieldEntry
 import com.passvault.app.data.VaultItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -85,7 +86,7 @@ class AutofillLogicTest {
 
         val matches = AutofillMatcher.match(
             items = listOf(other, sub, exact, deleted, note),
-            packageName = "com.github.android",
+            packageName = "com.android.chrome",
             webDomain = "github.com",
         )
         assertEquals(listOf("1", "2"), matches.map { it.item.id })
@@ -105,21 +106,115 @@ class AutofillLogicTest {
         )
         assertEquals(
             listOf("cn1"),
-            AutofillMatcher.match(listOf(cnSub, cnOther), packageName = null, webDomain = "login.example.com.cn")
+            AutofillMatcher.match(listOf(cnSub, cnOther), packageName = "com.android.chrome", webDomain = "login.example.com.cn")
                 .map { it.item.id },
         )
     }
 
     @Test
+    fun matcher_ignoresWebDomainFromNonBrowserPackage() {
+        val github = item("1", "GitHub", url = "https://github.com")
+        // 非浏览器 App 的 WebView 也能提供 webDomain：不得凭它匹配到 GitHub 凭据
+        assertEquals(
+            emptyList<String>(),
+            AutofillMatcher.match(listOf(github), packageName = "com.evil.app", webDomain = "github.com")
+                .map { it.item.id },
+        )
+        // 浏览器包仍可按域名匹配
+        assertEquals(
+            listOf("1"),
+            AutofillMatcher.match(listOf(github), packageName = "com.android.chrome", webDomain = "github.com")
+                .map { it.item.id },
+        )
+    }
+
+    @Test
+    fun matcher_requiresExactBrowserPackageForWebDomain() {
+        val site = item("site", "Portal", url = "https://sso.example.com")
+        val unknown = listOf(null, "", " ", "com.android.chrome.extra", "other.com.android.chrome",
+            "com.android.Chrome", " com.android.chrome ")
+        for (pkg in unknown) {
+            assertTrue("packageName=$pkg", AutofillMatcher.match(listOf(site), pkg, "example.com").isEmpty())
+        }
+        assertEquals("site", AutofillMatcher.match(listOf(site), "org.mozilla.firefox", "example.com").single().item.id)
+    }
+
+    @Test
+    fun matcher_nonBrowserRequiresExplicitPackageBinding() {
+        val pkg = "com.example.reader"
+        val items = listOf(
+            item("site", "Portal", url = "https://example.com"),
+            item("title", "Reader"),
+            item("other", "Other", url = "androidapp://com.example.reader.beta"),
+            item("case", "Other case", url = "androidapp://com.example.Reader"),
+            item("uri", "Bound", url = "androidapp://$pkg", updatedAt = 2),
+            item("bare", "App", entries = listOf(FieldEntry(key = "package", value = pkg))),
+        )
+        for (domain in listOf(null, "example.com", "login.example.com")) {
+            val matches = AutofillMatcher.match(items, pkg, domain)
+            assertEquals(listOf("uri", "bare"), matches.map { it.item.id })
+        }
+    }
+
+    @Test
     fun matcher_matchesPackageTokenAgainstTitleAndRespectsFavorite() {
-        val fav = item("1", "GitHub Work", favorite = true, updatedAt = 1)
-        val nonFav = item("2", "GitHub Personal", favorite = false, updatedAt = 100)
+        val guessed = item("guess", "GitHub", favorite = true, updatedAt = 1)
+        assertTrue(AutofillMatcher.match(listOf(guessed), "com.github.android", null).isEmpty())
+    }
+
+    @Test
+    fun matcher_respectsFavoriteAmongExplicitPackageBindings() {
+        val fav = item("1", "GitHub Work", favorite = true, updatedAt = 1, url = "androidapp://com.github.android")
+        val nonFav = item("2", "GitHub Personal", favorite = false, updatedAt = 100, url = "androidapp://com.github.android")
         val matches = AutofillMatcher.match(
             items = listOf(nonFav, fav),
             packageName = "com.github.android",
             webDomain = null,
         )
         assertEquals(listOf("1", "2"), matches.map { it.item.id })
+        assertEquals(matches[0].score, matches[1].score)
+    }
+
+    @Test
+    fun parser_onlyKeepsWebDomainForExactBrowserPackage() {
+        assertEquals(
+            "github.com",
+            AutofillParser.effectiveWebDomain("com.android.chrome", "https://www.github.com/login"),
+        )
+        assertNull(AutofillParser.effectiveWebDomain("com.evil.app", "github.com"))
+        assertNull(AutofillParser.effectiveWebDomain("com.android.Chrome", "github.com"))
+        assertNull(AutofillParser.effectiveWebDomain("com.android.chrome.extra", "github.com"))
+        assertNull(AutofillParser.effectiveWebDomain(null, "github.com"))
+        assertNull(AutofillParser.effectiveWebDomain("", "github.com"))
+        assertNull(AutofillParser.effectiveWebDomain("com.android.chrome", null))
+    }
+
+    @Test
+    fun autoFill_onlyForWhitelistedBrowserWithValidDomainAndUniqueHighScoreMatch() {
+        val browser = "com.android.chrome"
+        val exact = MatchedCredential(item("1", "GitHub", url = "https://github.com"), 104)
+        val sub = MatchedCredential(item("2", "GitHub Auth", url = "https://auth.github.com"), 84)
+
+        assertTrue(AutofillMatcher.shouldAutoFill(browser, "github.com", listOf(exact)))
+        assertTrue(AutofillMatcher.shouldAutoFill(browser, "https://www.github.com/login", listOf(sub)))
+        // 多条匹配不自动回填，交给用户手选
+        assertFalse(AutofillMatcher.shouldAutoFill(browser, "github.com", listOf(exact, sub)))
+        // 缺少有效域名不自动回填
+        assertFalse(AutofillMatcher.shouldAutoFill(browser, null, listOf(exact)))
+        assertFalse(AutofillMatcher.shouldAutoFill(browser, "not-a-domain", listOf(exact)))
+        // 低分不自动回填
+        assertFalse(
+            AutofillMatcher.shouldAutoFill(
+                browser,
+                "github.com",
+                listOf(MatchedCredential(item("3", "Other", url = "https://other.com"), 50)),
+            ),
+        )
+        // 非浏览器即使唯一精确包绑定匹配也须手选
+        val bound = MatchedCredential(item("4", "Reader", url = "androidapp://com.example.reader"), 104)
+        assertFalse(AutofillMatcher.shouldAutoFill("com.example.reader", null, listOf(bound)))
+        assertFalse(AutofillMatcher.shouldAutoFill("com.example.reader", "example.com", listOf(bound)))
+        assertFalse(AutofillMatcher.shouldAutoFill("com.android.Chrome", "github.com", listOf(exact)))
     }
 
     @Test

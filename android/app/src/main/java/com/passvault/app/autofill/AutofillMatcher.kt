@@ -26,11 +26,23 @@ internal object AutofillMatcher {
 
     private val FILLABLE_TYPES = setOf("password", "panel", "vps")
 
-    private val GENERIC_PKG_SEGMENTS = setOf(
-        "com", "cn", "net", "org", "io", "app", "android", "mobile",
-        "client", "main", "ui", "www", "dev", "beta", "release", "lite", "pro",
-        "me", "co", "tv", "cc", "im", "hd", "pad", "phone", "activity", "login",
+    /**
+     * 只有浏览器提供的 webDomain 才可信：任意 App 的 WebView 也能把 webDomain 写进 AssistStructure。
+     * 不在白名单里的调用方只按 packageName / androidapp:// 匹配。
+     */
+    private val BROWSER_PACKAGES = setOf(
+        "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary",
+        "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.focus",
+        "com.microsoft.emmx", "com.brave.browser", "com.opera.browser",
+        "com.sec.android.app.sbrowser", "com.android.browser", "com.kiwibrowser.browser",
+        "com.vivaldi.browser", "com.duckduckgo.mobile.android", "com.ecosia.android",
+        "com.tencent.mtt", "com.ucmobile", "com.quark.browser",
+        "com.miui.browser", "com.huawei.browser", "com.heytap.browser",
     )
+
+    /** 完整包名精确匹配，区分大小写；空包名、带空白或前后缀都不在白名单内。 */
+    internal fun isBrowserPackage(pkg: String?): Boolean =
+        pkg != null && pkg in BROWSER_PACKAGES
 
     // 常见双段公共后缀，避免把 example.com.cn 的注册域误算成 com.cn
     private val MULTI_PART_TLDS = setOf(
@@ -58,16 +70,16 @@ internal object AutofillMatcher {
         webDomain: String?,
         maxResults: Int = Int.MAX_VALUE,
     ): List<MatchedCredential> {
-        val targetDomain = normalizeDomain(webDomain)
-        val targetPkg = packageName?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+        // match 入口独立过滤 webDomain：只有白名单浏览器提供的域名才参与匹配
+        val targetDomain = if (isBrowserPackage(packageName)) normalizeDomain(webDomain) else null
+        // 完整包名原样保留，不做 trim/lowercase，避免大小写或前后缀造成误匹配
+        val targetPkg = packageName?.takeIf { it.isNotBlank() && it.trim() == it }
         if (targetDomain == null && targetPkg == null) return emptyList()
-
-        val pkgTokens = targetPkg?.let(::extractPackageTokens).orEmpty()
 
         return items.asSequence()
             .filter { isFillable(it) }
             .mapNotNull { item ->
-                val score = scoreItem(item, targetPkg, targetDomain, pkgTokens)
+                val score = scoreItem(item, targetPkg, targetDomain)
                 if (score > 0) MatchedCredential(item, score) else null
             }
             .sortedWith(
@@ -80,12 +92,43 @@ internal object AutofillMatcher {
             .toList()
     }
 
+    /**
+     * 解锁后是否自动回填：仅白名单浏览器、有有效 webDomain、唯一高分匹配才自动填充。
+     * 非浏览器即使只有一条精确包绑定匹配，也必须由用户手动选择。
+     */
+    internal fun shouldAutoFill(
+        packageName: String?,
+        webDomain: String?,
+        matches: List<MatchedCredential>,
+    ): Boolean {
+        if (!isBrowserPackage(packageName)) return false
+        if (normalizeDomain(webDomain) == null) return false
+        val only = matches.singleOrNull() ?: return false
+        return only.score >= 80
+    }
+
     internal fun scoreItem(
         item: VaultItem,
         targetPkg: String?,
         targetDomain: String?,
-        pkgTokens: List<String> = targetPkg?.let(::extractPackageTokens).orEmpty(),
     ): Int {
+        // 非浏览器只允许显式完整包名 / androidapp:// 包名绑定，不按关键词猜网站或标题
+        if (targetDomain == null) {
+            if (targetPkg == null) return 0
+            val boundPackages = buildList {
+                item.fields["androidPackage"]?.let(::add)
+                item.fields["url"]?.let(::add)
+                item.entries.forEach { entry ->
+                    val key = entry.key.trim().lowercase(Locale.ROOT)
+                    if (key == "url" || key == "uri" || key == "package" || key == "androidpackage" || key == "包名") {
+                        add(entry.value)
+                    }
+                }
+            }
+            val typeBonus = if (item.type == "password") 4 else if (item.type == "panel") 2 else 0
+            val matched = boundPackages.any { boundPackageCandidate(it) == targetPkg }
+            return if (matched) 100 + typeBonus else 0
+        }
         var best = 0
         val typeBonus = when (item.type) {
             "password" -> 4
@@ -97,50 +140,39 @@ internal object AutofillMatcher {
         for (raw in urlCandidates) {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) continue
-            val lower = trimmed.lowercase(Locale.ROOT)
 
-            // androidapp://com.example.app 精确匹配
-            if (lower.startsWith("androidapp://") && targetPkg != null) {
-                val appPkg = lower.removePrefix("androidapp://").substringBefore('/').substringBefore('?').trim()
+            // androidapp://com.example.app 精确匹配（包名区分大小写）
+            if (trimmed.startsWith("androidapp://", ignoreCase = true) && targetPkg != null) {
+                val appPkg = trimmed.substring("androidapp://".length)
+                    .substringBefore('/').substringBefore('?')
                 if (appPkg == targetPkg) best = maxOf(best, 100 + typeBonus)
                 continue
             }
 
-            // 裸包名字段直接匹配
-            if (targetPkg != null && lower == targetPkg) {
+            // 裸包名字段直接匹配（区分大小写、完整包名）
+            if (targetPkg != null && trimmed == targetPkg) {
                 best = maxOf(best, 100 + typeBonus)
                 continue
             }
 
             val itemDomain = normalizeDomain(trimmed) ?: continue
-            if (targetDomain != null) {
-                if (itemDomain == targetDomain) {
-                    best = maxOf(best, 100 + typeBonus)
-                } else if (baseDomain(itemDomain) == baseDomain(targetDomain)) {
-                    best = maxOf(best, 80 + typeBonus)
-                }
-            }
-            if (pkgTokens.isNotEmpty()) {
-                val domainBase = baseDomain(itemDomain).substringBefore('.')
-                if (domainBase.length >= 3 && domainBase in pkgTokens) {
-                    best = maxOf(best, 60 + typeBonus)
-                }
-            }
-        }
-
-        // 标题与包名关键词启发式匹配（例如 com.github.android ↔ "GitHub"）
-        if (best == 0 && pkgTokens.isNotEmpty()) {
-            val titleLower = item.title.trim().lowercase(Locale.ROOT)
-            val titleCompact = titleLower.replace(Regex("[^a-z0-9\\u4e00-\\u9fff]"), "")
-            for (token in pkgTokens) {
-                if (token.length >= 4 && (titleCompact == token || titleLower.contains(token))) {
-                    best = maxOf(best, 50 + typeBonus)
-                    break
-                }
+            if (itemDomain == targetDomain) {
+                best = maxOf(best, 100 + typeBonus)
+            } else if (baseDomain(itemDomain) == baseDomain(targetDomain)) {
+                best = maxOf(best, 80 + typeBonus)
             }
         }
 
         return best
+    }
+
+    private fun boundPackageCandidate(raw: String): String? {
+        val text = raw.trim()
+        if (text.isEmpty()) return null
+        if (text.startsWith("androidapp://", ignoreCase = true)) {
+            return text.substring("androidapp://".length).substringBefore('/').substringBefore('?')
+        }
+        return text
     }
 
     private fun collectUrlCandidates(item: VaultItem): List<String> = buildList {
@@ -178,11 +210,4 @@ internal object AutofillMatcher {
             lastTwo
         }
     }
-
-    internal fun extractPackageTokens(packageName: String): List<String> =
-        packageName.lowercase(Locale.ROOT)
-            .split('.', '_', '-')
-            .map { it.trim() }
-            .filter { it.length >= 3 && it !in GENERIC_PKG_SEGMENTS }
-            .distinct()
 }

@@ -154,8 +154,8 @@ private fun AutofillAuthScreen(
         if (unlocked && mode == AutofillAuthActivity.MODE_UNLOCK_AND_FILL && !autoPicked) {
             val items = App.vault?.items.orEmpty()
             val matches = AutofillMatcher.match(items, parsed.packageName, parsed.webDomain)
-            // 解锁后若恰好只有 1 条高置信度匹配，直接回填，减少一次点击
-            if (matches.size == 1 && matches[0].score >= 80) {
+            // 解锁后仅白名单浏览器 + 有效域名 + 唯一高分匹配自动回填；非浏览器即使唯一精确匹配也须手选
+            if (AutofillMatcher.shouldAutoFill(parsed.packageName, parsed.webDomain, matches)) {
                 autoPicked = true
                 onPickItem(matches[0])
             }
@@ -309,7 +309,9 @@ private fun AutofillPickerContent(
         if (q.isEmpty()) others else others.filter { matchesQuery(it, q) }
     }
 
-    val targetLabel = parsed.webDomain ?: parsed.packageName ?: "当前应用"
+    // 非浏览器传来的 webDomain 不可信，目标标签只展示真实包名，避免把伪造域名当「目标」误导用户
+    val targetLabel = (if (AutofillMatcher.isBrowserPackage(parsed.packageName)) parsed.webDomain else null)
+        ?: parsed.packageName ?: "当前应用"
 
     Scaffold(
         topBar = {
