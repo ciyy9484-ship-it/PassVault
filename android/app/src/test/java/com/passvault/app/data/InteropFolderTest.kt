@@ -2,6 +2,7 @@ package com.passvault.app.data
 
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -252,5 +253,95 @@ class InteropFolderTest {
         val back = Interop.importCsv(csv).associateBy { it.title }
         assertTrue(back["A"]!!.favorite)
         assertTrue(!back["B"]!!.favorite)
+    }
+
+    @Test
+    fun `csv and json export round trip exact custom field characters`() {
+        val expected = listOf(
+            "plain" to "alpha",
+            "colon" to "alpha: beta",
+            "multiline" to "first\nsecond",
+            "both" to "head: value\nnext",
+            "crlf" to "one\r\ntwo",
+            "quoted, key" to "say \"hi\", 世界",
+            "unicode" to "雪だるま ☃️",
+            "edge key " to " value ",
+            "reserved" to "~PVCSV1~legacy-looking-value",
+        )
+        val item = VaultItem(id = "csv-roundtrip", title = "CSV round trip").apply {
+            entries += expected.map { (key, value) -> FieldEntry(key, value) }
+        }
+        val exported = Interop.exportCsv(Vault(items = mutableListOf(item)))
+        val imported = Interop.importCsv(exported).single()
+        assertEquals(expected, imported.entries.map { it.key to it.value })
+        assertTrue(exported.contains("plain: alpha"))
+        assertTrue(exported.contains("~PVCSV1~"))
+
+        val json = Interop.exportBitwardenJson(Vault(items = mutableListOf(item)))
+        val jsonImported = Interop.importBitwardenJson(json).single()
+        assertEquals(expected, jsonImported.entries.map { it.key to it.value })
+    }
+
+    @Test
+    fun `literal marker and malformed csv lines do not consume neighboring entries`() {
+        assertEquals(listOf("~PVCSV1~old" to "ok", "A: B" to "old", "end" to "yes"),
+            Interop.parseCsvFields("~PVCSV1~old: ok\n~PVCSV1~!\nA: B: old\n~PVCSV1~MjE0NzQ4MzY0Nzp4\nend: yes"))
+        val pairs = listOf("'=note" to "x", "组: 😀" to "  a: b\r\nc  ", "~PVCSV1~test" to "旧字段")
+        val item = VaultItem(id = "sample", title = "特殊字符").apply {
+            entries += pairs.map { (k, v) -> FieldEntry(k, v) }
+        }
+        val restored = Interop.importCsv(Interop.exportCsv(Vault(items = mutableListOf(item)))).single()
+        assertEquals(pairs, restored.entries.map { it.key to it.value })
+    }
+
+    @Test
+    fun `csv import keeps legacy custom field syntax`() {
+        assertEquals(
+            listOf("alpha" to "one", "beta" to "x:y"),
+            Interop.parseCsvFields("alpha: one\nbeta: x:y"),
+        )
+    }
+
+    @Test
+    fun `non-note business fields survive bitwarden json and csv export`() {
+        // 银行卡/证件/VPS 这类条目的业务字段以前只导出 username/password/url，卡号、CVV、私钥等全丢
+        val card = VaultItem(id = "c1", type = "card", title = "招行卡").apply {
+            fields["bank"] = "招商银行"
+            fields["cardNumber"] = "6225 8888 0000 0000"
+            fields["cvv"] = "123"
+            fields["pin"] = "654321"
+            fields["expiry"] = "12/29"
+            fields["notes"] = "备注"
+            fields["bwId"] = "should-not-export"
+            fields["history"] = "[]"
+        }
+        val json = Interop.exportBitwardenJson(Vault(items = mutableListOf(card)))
+        val exportedItem = kotlinx.serialization.json.Json.parseToJsonElement(json)
+            .jsonObject["items"]!!.jsonArray[0].jsonObject
+        val exportedFields = exportedItem["fields"]!!.jsonArray
+        val byKey = exportedFields.associate {
+            it.jsonObject["key"]!!.jsonPrimitive.content to it.jsonObject["value"]!!.jsonPrimitive.content
+        }
+        assertEquals("6225 8888 0000 0000", byKey["cardNumber"])
+        assertEquals("123", byKey["cvv"])
+        assertEquals("654321", byKey["pin"])
+        assertEquals("招商银行", byKey["bank"])
+        assertEquals("12/29", byKey["expiry"])
+        // 内部元数据不进导出
+        assertNull(byKey["bwId"])
+        assertNull(byKey["history"])
+        // 敏感业务字段标成 protected
+        val typeOf = exportedFields.associate {
+            it.jsonObject["key"]!!.jsonPrimitive.content to it.jsonObject["type"]!!.jsonPrimitive.content
+        }
+        assertEquals("1", typeOf["cardNumber"])
+        assertEquals("0", typeOf["bank"])
+
+        val csv = Interop.exportCsv(Vault(items = mutableListOf(card)))
+        assertTrue(csv.contains("cardNumber: 6225 8888 0000 0000"))
+        assertTrue(csv.contains("cvv: 123"))
+        // CSV 导回来这些字段也在
+        val back = Interop.importCsv(csv).single()
+        assertTrue(back.entries.any { it.key == "cardNumber" && it.value == "6225 8888 0000 0000" })
     }
 }

@@ -66,6 +66,25 @@ object Interop {
     @Serializable
     data class BwFieldEntry(val key: String, val value: String, val type: Int = 0)
 
+    /** 导出时已经单独映射到标准列的字段；其余业务字段（卡号/证件号/主机端口/到期日…）必须作为自定义字段带出去 */
+    private val BW_MAPPED_FIELDS = setOf(
+        "username", "password", "url", "notes", "content", "totpSecret",
+        // 内部元数据，不是用户数据，不进导出
+        "atts", "isMarkdown", "bwId", "bwDirty", "bwDeleted", "conflictOf", "history", "_pvNoteOrder",
+    )
+
+    /** 业务字段里按敏感处理的键：导出时标成 protected（type = 1） */
+    private val BW_SECRET_FIELDS = setOf("cardNumber", "cvv", "pin", "accountNumber", "documentNumber", "key")
+
+    /** 条目自带的 entries + 未映射的 fields：JSON / CSV 两种导出共用，避免非 note 类型的业务字段被静默丢掉 */
+    internal fun exportFieldEntries(item: VaultItem): List<FieldEntry> {
+        val extra = item.fields
+            .filterKeys { it !in BW_MAPPED_FIELDS }
+            .filterValues { it.isNotBlank() }
+            .map { (k, v) -> FieldEntry(k, v, secret = k in BW_SECRET_FIELDS) }
+        return item.entries + extra
+    }
+
     /** 导出 Bitwarden JSON（明文，encrypted=false 结构） */
     fun exportBitwardenJson(vault: Vault): String {
         fun iso(ms: Long): String? = if (ms > 0) java.time.Instant.ofEpochMilli(ms).toString() else null
@@ -82,7 +101,7 @@ object Interop {
                     favorite = item.favorite, folderId = folderId,
                     // Bitwarden 的 SecureNoteExport 需要 type（Generic = 0）
                     secureNote = JsonObject(mapOf("type" to JsonPrimitive(0))),
-                    fields = item.entries.takeIf { it.isNotEmpty() }?.map { entry ->
+                    fields = exportFieldEntries(item).takeIf { it.isNotEmpty() }?.map { entry ->
                         BwFieldEntry(key = entry.key, value = entry.value, type = if (entry.secret) 1 else 0)
                     },
                     creationDate = creation, revisionDate = revision,
@@ -95,7 +114,7 @@ object Interop {
                         totp = f["totpSecret"]?.let { KdbxVault.totpToOtpauth(it, item.title) },
                         uris = f["url"]?.takeIf { it.isNotBlank() }?.let { listOf(BwUri(uri = it)) },
                     ),
-                    fields = item.entries.takeIf { it.isNotEmpty() }?.map { fe ->
+                    fields = exportFieldEntries(item).takeIf { it.isNotEmpty() }?.map { fe ->
                         BwFieldEntry(key = fe.key, value = fe.value, type = if (fe.secret) 1 else 0)
                     },
                     creationDate = creation, revisionDate = revision,
@@ -241,7 +260,7 @@ object Interop {
         sb.appendLine(CSV_HEADER.joinToString(","))
         for (item in vault.items.filter { !it.deleted }) {
             val f = item.fields
-            val fieldsCol = encodeCsvFields(item.entries)
+            val fieldsCol = encodeCsvFields(exportFieldEntries(item))
             val row = when (item.type) {
                 "note" -> listOf(
                     item.tags.firstOrNull().orEmpty(), fav(item.favorite), "note", item.title, f["content"].orEmpty(), fieldsCol, "0", "", "", "", "",
@@ -257,21 +276,55 @@ object Interop {
         return sb.toString()
     }
 
+    /** Version marker for fields that cannot be represented unambiguously as `key: value`. */
+    private const val CSV_FIELD_MARKER = "~PVCSV1~"
+
     /**
-     * 自定义字段 → CSV 的 fields 列：每行一条「字段名: 值」（与 Bitwarden CSV 导入器的约定一致）。
-     * 字段值里的换行压成空格，避免把一条字段拆成两行。
+     * Keep Bitwarden's readable `key: value` form for simple fields. Encode fields with line
+     * breaks, delimiter ambiguity, edge whitespace, or the reserved marker so app round trips
+     * retain every character. Other CSV consumers will see the marker for those uncommon fields.
      */
     internal fun encodeCsvFields(entries: List<FieldEntry>): String =
-        entries.filter { it.key.isNotBlank() }.joinToString("\n") { e ->
-            val key = e.key.replace("\r", " ").replace("\n", " ").trim()
-            val value = e.value.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
-            "$key: $value"
+        entries.filter { it.key.isNotBlank() }.joinToString("\n") { entry ->
+            val key = entry.key
+            val value = entry.value
+            val ambiguous = unescapeFormula(key) != key || key != key.trim() || key.contains(": ") || key.contains('\r') || key.contains('\n') ||
+                value.contains(": ") || value.contains('\r') || value.contains('\n') ||
+                key.startsWith(CSV_FIELD_MARKER) || value.startsWith(CSV_FIELD_MARKER)
+            if (ambiguous) {
+                val payload = Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString("${key.length}:$key$value".toByteArray(Charsets.UTF_8))
+                CSV_FIELD_MARKER + payload
+            } else "$key: $value"
         }
 
-    /** CSV 的 fields 列 → 自定义字段列表（按最后一个 ": " 分隔字段名和值） */
+    /** \u4EC5\u8BC6\u522B\u672C\u5E94\u7528\u751F\u6210\u7684\u5B8C\u6574\u6807\u8BB0\u884C\u3002\u65E7\u683C\u5F0F\u5373\u4F7F\u5B57\u6BB5\u540D\u4EE5\u6807\u8BB0\u5F00\u5934\uFF0C\u4E5F\u6309\u666E\u901A\u5B57\u6BB5\u89E3\u6790\u3002 */
+    private fun decodeCsvField(line: String): Pair<String, String>? {
+        if (!line.startsWith(CSV_FIELD_MARKER) || ':' in line) return null
+        val payload = line.substring(CSV_FIELD_MARKER.length)
+        val bytes = try {
+            Base64.getUrlDecoder().decode(payload)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        val text = String(bytes, Charsets.UTF_8)
+        val sep = text.indexOf(':')
+        if (sep !in 1..10) return null
+        val length = text.substring(0, sep).toIntOrNull() ?: return null
+        val start = sep + 1
+        if (length !in 1..(text.length - start)) return null
+        val key = text.substring(start, start + length)
+        val value = text.substring(start + length)
+        if (key.isBlank() || encodeCsvFields(listOf(FieldEntry(key, value))) != line) return null
+        return key to value
+    }
+
+    /** CSV fields keep compatibility with the legacy `key: value` convention. */
     internal fun parseCsvFields(raw: String): List<Pair<String, String>> {
         if (raw.isBlank()) return emptyList()
         return raw.split("\n").mapNotNull { line ->
+            decodeCsvField(line)?.let { return@mapNotNull it }
+            // Preserve old literal fields that happen to begin with the reserved marker.
             val i = line.lastIndexOf(": ")
             if (i <= 0) return@mapNotNull null
             val key = line.substring(0, i).trim()

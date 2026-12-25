@@ -54,6 +54,13 @@ import java.util.Locale
 
 enum class Screen { LOCK, HOME, EDIT, BW_LOGIN, QR_SCAN }
 
+/** Shared session policy used by asynchronous Bitwarden responses and JVM regression tests. */
+internal fun bwResponseMayUpdateVault(requestGeneration: Long, currentGeneration: Long): Boolean =
+    requestGeneration == currentGeneration
+
+internal fun bwShouldPersistRefreshToken(saveSession: Boolean, refreshToken: String?): Boolean =
+    saveSession && !refreshToken.isNullOrBlank()
+
 /** 全局状态与业务逻辑（同步/合并/持久化） */
 object App {
 
@@ -470,8 +477,11 @@ object App {
 
     fun lock() {
         AppLog.log("app", "锁定保险库")
-        // 会话代次立即失效：在途的解锁/同步/写盘一律作废
+        // 会话代次立即失效：在途和排队中的 Bitwarden 操作也必须作废。
         authGeneration++
+        BwLogin.pendingTwoFactor?.masterKey?.fill(0)
+        BwLogin.pendingTwoFactor = null
+        bwPushPending = false
         discardNoteEdit()
         com.passvault.app.ui.clearSensitiveClipboard(appContext)
         clearMasterPassword()
@@ -838,7 +848,7 @@ object App {
         val v = vault ?: run { onDone?.invoke("未解锁"); return }
         // 同一时间只允许一个 Bitwarden 请求刷新 token（refresh token 用过即换，并发会互相顶掉）：
         // 拉取/登录/推送正在跑时先记一个待推送标记，等当前请求结束再补推
-        if (bwPulling || bwPushing) {
+        if (!bwRequestMutex.tryLock()) {
             bwPushPending = true
             onDone?.invoke(null)
             return
@@ -857,7 +867,8 @@ object App {
                 !it.fields["bwId"].isNullOrBlank() && !it.fields[BW_DIRTY].isNullOrBlank() && it.fields[BW_DELETED] != "1"
         }
         if (newItems.isEmpty() && deleteItems.isEmpty() && restoreItems.isEmpty() && updateItems.isEmpty()) {
-            bwPushPending = false
+            // 空推送也必须走统一释放，不能把排队的 Bitwarden 请求或待补推卡住
+            releaseBwRequest()
             onDone?.invoke(null)
             return
         }
@@ -948,6 +959,8 @@ object App {
                         val result = withContext(Dispatchers.IO) {
                             com.passvault.app.bitwarden.BwImport.pushNew(server, deviceId, key, refresh, newItems)
                         }
+                        // 刷新令牌已在服务端轮换：先落盘，再判会话。锁屏也不能丢，否则旧 token 已失效。
+                        result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
                         // 推送期间锁屏：远端已经写入，但本地不应再修改内存/状态；下次拉取会按内容认领
                         if (session != authGeneration) {
                             err = "已锁定，推送结果未写回本地"
@@ -959,7 +972,6 @@ object App {
                                 it.fields["bwId"] = cipherId
                             }
                         }
-                        result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
                         if (result.pushedIds.isNotEmpty()) doneParts += "已推送 ${result.pushedIds.size} 条"
                     } catch (e: com.passvault.app.bitwarden.BwImport.PartialPushException) {
                         e.result.pushedIds.forEach { (itemId, cipherId) ->
@@ -981,17 +993,17 @@ object App {
                     else -> bwStatus
                 }
                 persist()
+            } catch (e: CancellationException) {
+                err = e.message ?: "操作已取消"
+                throw e
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
                 bwStatus = "推送到 Bitwarden 失败：$err"
             } finally {
                 bwPushing = false
+                // 统一释放：有等待中的请求时由下一个持锁者释放后再补推，pending 不丢
+                releaseBwRequest()
                 onDone?.invoke(err)
-                // 推送期间又新增 / 删除 / 恢复了条目（或拉取刚结束）：把剩下的补推一次
-                if (bwPushPending) {
-                    bwPushPending = false
-                    bwPushChanges()
-                }
             }
         }
     }
@@ -1728,6 +1740,16 @@ object App {
     /** 推送进行中 / 推送期间又有新条目需要补推（Bitwarden 同一时间只能有一个请求在刷新 token） */
     private var bwPushing = false
     private var bwPushPending = false
+    /** Covers every operation that can refresh or use the Bitwarden session, including login. */
+    private val bwRequestMutex = Mutex()
+
+    private fun releaseBwRequest() {
+        bwRequestMutex.unlock()
+        if (bwPushPending && !bwRequestMutex.isLocked) {
+            bwPushPending = false
+            bwPushChanges()
+        }
+    }
 
     /** Bitwarden 登录状态机（仿 Monica LoginResult） */
     object BwLogin {
@@ -1776,7 +1798,6 @@ object App {
      * passwordHash 暂存内存，验证码回来时无需重输主密码。
      */
     fun bwLogin(server: String, email: String, password: String, onDone: (String?) -> Unit) {
-        if (bwPulling) { onDone("上一个请求还在处理中，请稍候"); return }
         if (server.isBlank() || email.isBlank() || password.isBlank()) {
             onDone("请填写服务器地址、邮箱和主密码")
             return
@@ -1785,14 +1806,21 @@ object App {
             onDone(it)
             return
         }
-        bwPulling = true
-        bwStatus = "登录 Bitwarden…"
         val session = authGeneration
         scope.launch {
             var err: String? = null
+            var locked = false
             try {
+                bwRequestMutex.lock()
+                locked = true
+                // 排队期间可能已锁屏 / 切换会话：获锁后重新确认，旧会话请求直接作废
+                if (session != authGeneration) {
+                    err = "已锁定，操作已取消"
+                    return@launch
+                }
+                bwPulling = true
+                bwStatus = "登录 Bitwarden…"
                 val ctx = appContext
-                Prefs.setBwAccount(ctx, server, email)
                 val deviceId = Prefs.bwDevice(ctx)
                 val client = com.passvault.app.bitwarden.BwClient(server)
                 val pre = withContext(Dispatchers.IO) { client.prelogin(email) }
@@ -1808,11 +1836,21 @@ object App {
                     val sync = withContext(Dispatchers.IO) { client.sync(token) }
                     val userKey = com.passvault.app.bitwarden.BwImport.unwrapUserKey(sync.profile.key, masterKey)
                     applyBwPull(sync, userKey, refresh, saveSession = true, session = session)
+                    if (bwResponseMayUpdateVault(session, authGeneration)) Prefs.setBwAccount(ctx, server, email)
                 } catch (e: com.passvault.app.bitwarden.BwClient.BwTwoFactorRequired) {
+                    // 网络期间已锁屏：不能把主密钥重新挂回内存
+                    if (session != authGeneration) {
+                        masterKey.fill(0)
+                        err = "已锁定，操作已取消"
+                        return@launch
+                    }
                     // 服务器接受主密码 → 进入两步验证状态（Monica 流程，masterKey 暂存内存）
                     BwLogin.pendingTwoFactor = PendingTwoFactor(server, email, hash, masterKey, pre.kdf, pre.kdfIterations, listOf(1))
                     bwStatus = "需要两步验证"
                 }
+            } catch (e: CancellationException) {
+                err = e.message ?: "操作已取消"
+                throw e
             } catch (e: com.passvault.app.bitwarden.BwClient.BwTwoFactorRequired) {
                 // 理论上不会走到（内层已捕获），防御性保留
                 bwStatus = "需要两步验证"
@@ -1820,7 +1858,10 @@ object App {
                 err = e.message ?: e.toString()
                 bwStatus = "失败：$err"
             } finally {
-                bwPulling = false
+                if (locked) {
+                    bwPulling = false
+                    releaseBwRequest()
+                }
                 onDone(err)
             }
         }
@@ -1828,24 +1869,45 @@ object App {
 
     /** 触发向邮箱发送两步验证码（Monica sendTwoFactorEmailLogin） */
     fun bwSendEmailCode(onDone: (String?) -> Unit) {
-        val pending = BwLogin.pendingTwoFactor ?: run { onDone("请先登录"); return }
-        if (bwPulling) { onDone("上一个请求还在处理中，请稍候"); return }
-        bwPulling = true
-        bwStatus = "正在发送邮箱验证码…"
+        if (BwLogin.pendingTwoFactor == null) {
+            onDone("请先登录")
+            return
+        }
+        val session = authGeneration
         scope.launch {
             var err: String? = null
+            var locked = false
             try {
+                bwRequestMutex.lock()
+                locked = true
+                if (session != authGeneration) {
+                    err = "已锁定，操作已取消"
+                    return@launch
+                }
+                // 排队期间可能已锁屏（pendingTwoFactor 被清空）或重新登录：获锁后取当前暂存
+                val pending = BwLogin.pendingTwoFactor ?: run {
+                    err = "请先登录"
+                    return@launch
+                }
+                bwPulling = true
+                bwStatus = "正在发送邮箱验证码…"
                 val deviceId = Prefs.bwDevice(appContext)
                 withContext(Dispatchers.IO) {
                     com.passvault.app.bitwarden.BwClient(pending.server)
                         .requestEmailTwoFactorCode(pending.email, pending.passwordHash, deviceId)
                 }
                 bwStatus = "已发送邮箱验证码"
+            } catch (e: CancellationException) {
+                err = e.message ?: "操作已取消"
+                throw e
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
                 bwStatus = "发送失败：$err"
             } finally {
-                bwPulling = false
+                if (locked) {
+                    bwPulling = false
+                    releaseBwRequest()
+                }
                 onDone(err)
             }
         }
@@ -1853,15 +1915,26 @@ object App {
 
     /** 第二步：提交两步验证码（Monica loginWithTwoFactor） */
     fun bwSubmitTwoFactor(code: String, onDone: (String?) -> Unit) {
-        val pending = BwLogin.pendingTwoFactor ?: run { onDone("请先登录"); return }
-        if (bwPulling) { onDone("上一个请求还在处理中，请稍候"); return }
+        if (BwLogin.pendingTwoFactor == null) { onDone("请先登录"); return }
         if (code.isBlank()) { onDone("请输入验证码"); return }
-        bwPulling = true
-        bwStatus = "正在验证…"
         val session = authGeneration
         scope.launch {
             var err: String? = null
+            var locked = false
             try {
+                bwRequestMutex.lock()
+                locked = true
+                if (session != authGeneration) {
+                    err = "已锁定，操作已取消"
+                    return@launch
+                }
+                // 排队期间可能已锁屏（pendingTwoFactor 被清空、主密钥被清零）：获锁后取当前暂存
+                val pending = BwLogin.pendingTwoFactor ?: run {
+                    err = "请先登录"
+                    return@launch
+                }
+                bwPulling = true
+                bwStatus = "正在验证…"
                 val deviceId = Prefs.bwDevice(appContext)
                 val client = com.passvault.app.bitwarden.BwClient(pending.server)
                 val (token, refresh) = withContext(Dispatchers.IO) {
@@ -1873,12 +1946,21 @@ object App {
                 val sync = withContext(Dispatchers.IO) { client.sync(token) }
                 val userKey = com.passvault.app.bitwarden.BwImport.unwrapUserKey(sync.profile.key, pending.masterKey)
                 applyBwPull(sync, userKey, refresh, saveSession = true, session = session)
+                if (bwResponseMayUpdateVault(session, authGeneration)) {
+                    Prefs.setBwAccount(appContext, pending.server, pending.email)
+                }
                 BwLogin.pendingTwoFactor = null
+            } catch (e: CancellationException) {
+                err = e.message ?: "操作已取消"
+                throw e
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
                 bwStatus = "验证失败：$err"
             } finally {
-                bwPulling = false
+                if (locked) {
+                    bwPulling = false
+                    releaseBwRequest()
+                }
                 onDone(err)
             }
         }
@@ -1886,7 +1968,6 @@ object App {
 
     /** 用已保存会话（Keystore 包裹的用户密钥 + refresh token）免密重新拉取 */
     fun bwPullAgain(onDone: (String?) -> Unit) {
-        if (bwPulling) { onDone("上一个请求还在处理中，请稍候"); return }
         val ctx = appContext
         val key = Prefs.bwUserKey(ctx)
         val refresh = Prefs.bwRefresh(ctx)
@@ -1895,17 +1976,37 @@ object App {
             onDone("没有已保存的会话，请先登录")
             return
         }
-        bwPulling = true
-        bwStatus = "正在从 Bitwarden 拉取…"
         val session = authGeneration
         scope.launch {
             var err: String? = null
+            var locked = false
             try {
+                bwRequestMutex.lock()
+                locked = true
+                if (session != authGeneration) {
+                    err = "已锁定，操作已取消"
+                    return@launch
+                }
+                // 排队期间前一个请求可能已把 refresh token 轮换掉：获锁后必须重读最新凭据
+                val currentKey = Prefs.bwUserKey(ctx)
+                val currentRefresh = Prefs.bwRefresh(ctx)
+                val currentServer = Prefs.bwServer(ctx)
+                if (currentKey == null || currentRefresh == null || currentServer.isBlank()) {
+                    err = "没有已保存的会话，请先登录"
+                    return@launch
+                }
+                bwPulling = true
+                bwStatus = "正在从 Bitwarden 拉取…"
                 val deviceId = Prefs.bwDevice(ctx)
                 val result = withContext(Dispatchers.IO) {
-                    BwImport.refreshPull(server, deviceId, key, refresh)
+                    BwImport.refreshPull(currentServer, deviceId, currentKey, currentRefresh)
                 }
+                // 刷新令牌已在服务端轮换：先落盘，再判会话（锁屏时 applyBwResult 会丢弃合并结果，但 token 不能丢）
+                result.refreshToken?.let { Prefs.setBwRefresh(ctx, it) }
                 applyBwResult(result, saveSession = true, session = session)
+            } catch (e: CancellationException) {
+                err = e.message ?: "操作已取消"
+                throw e
             } catch (e: Exception) {
                 err = e.message ?: e.toString()
                 bwStatus = if (err.contains("invalid_grant") || err.contains("过期") || err.contains("失效")) {
@@ -1914,13 +2015,11 @@ object App {
                     "失败：$err"
                 }
             } finally {
-                bwPulling = false
-                onDone(err)
-                // 拉取期间本来就攒着待推送的变更（例如刚新增的密码 / 笔记）：拉取结束立刻补推
-                if (bwPushPending && !bwPushing) {
-                    bwPushPending = false
-                    bwPushChanges()
+                if (locked) {
+                    bwPulling = false
+                    releaseBwRequest()
                 }
+                onDone(err)
             }
         }
     }
@@ -1948,9 +2047,17 @@ object App {
 
     /** 把拉取结果合并进保险库：规则见 [com.passvault.app.bitwarden.BwMerge]；这里只负责会话、界面和落盘 */
     private fun applyBwResult(result: com.passvault.app.bitwarden.BwImport.BwPullResult, saveSession: Boolean, session: Long) {
+        // 服务端已经把 refresh token 轮换掉了：哪怕这轮已锁屏，也必须把新 token 落盘。
+        // 否则本地还留着已作废的旧 token，下次拉取只会 invalid_grant，被误报成「会话已失效，请重新登录」。
+        if (bwShouldPersistRefreshToken(saveSession, result.refreshToken)) {
+            result.refreshToken?.let {
+                Prefs.setBwRefresh(appContext, it)
+                bwSessionCache = null
+            }
+        }
         // 网络往返期间可能已经锁屏：锁定等于清空内存明文，拉取结果必须丢弃，
         // 不能把整份解密保险库重新挂回 App.vault（bwLogin / 2FA / 重新拉取三条路径都经过这里）
-        if (session != authGeneration) {
+        if (!bwResponseMayUpdateVault(session, authGeneration)) {
             AppLog.log("bw", "拉取完成时会话已失效（锁定/切换），丢弃结果")
             bwStatus = "已锁定，拉取结果已丢弃"
             return

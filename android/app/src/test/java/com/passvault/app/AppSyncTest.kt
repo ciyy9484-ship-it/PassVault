@@ -43,6 +43,22 @@ class AppSyncTest {
     }
 
     @Test
+    fun `serialized response may update vault only for its active session`() {
+        assertEquals(true, bwResponseMayUpdateVault(7, 7))
+        // lock and account switch each advance generation; the late response cannot restore vault data
+        assertEquals(false, bwResponseMayUpdateVault(7, 8))
+        assertEquals(false, bwResponseMayUpdateVault(7, 9))
+    }
+
+    @Test
+    fun `rotated refresh token persists after lock but vault response does not`() {
+        assertEquals(true, bwShouldPersistRefreshToken(true, "rotated-token"))
+        assertEquals(false, bwShouldPersistRefreshToken(false, "rotated-token"))
+        assertEquals(false, bwShouldPersistRefreshToken(true, null))
+        assertEquals(false, bwResponseMayUpdateVault(12, 13))
+    }
+
+    @Test
     fun `equal timestamps converge regardless of merge direction`() {
         val local = Vault(items = mutableListOf(VaultItem(id = "x", title = "A", updatedAt = 100)))
         val remote = Vault(items = mutableListOf(VaultItem(id = "x", title = "B", updatedAt = 100)))
