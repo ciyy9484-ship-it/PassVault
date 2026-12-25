@@ -40,9 +40,11 @@ class PassVaultAutofillService : AutofillService() {
                 return
             }
 
-            val structure = request.fillContexts.lastOrNull()?.structure
-            val parsed = AutofillParser.parse(structure)
-            if (parsed.packageName == packageName || !parsed.hasFillableFields) {
+            val context = request.fillContexts.lastOrNull()
+            val options = browserSaveOptions(this)
+            val parsed = AutofillParser.parse(context?.structure, forBrowserSave = options.enabled)
+            val form = parsed.loginForm?.takeIf { worthOffering(it, App.vault?.items, options) }
+            if (context == null || parsed.packageName == packageName || (!parsed.hasFillableFields && form == null)) {
                 callback.onSuccess(null)
                 return
             }
@@ -57,6 +59,21 @@ class PassVaultAutofillService : AutofillService() {
                 InlinePresentationFactory.supportsInlineV1(inlineRequest)
 
             val responseBuilder = FillResponse.Builder()
+            if (form != null) {
+                BrowserSave.offer(responseBuilder, context, form)
+                AppLog.log("autofill", "offer save origin=${form.origin} create=${options.create} update=${options.update}")
+                if (!parsed.hasFillableFields) {
+                    callback.onSuccess(responseBuilder.build())
+                    return
+                }
+            } else if (options.enabled) {
+                // 只记数量和域名，不记输入内容；用于排查为什么某个页面没有保存提示
+                AppLog.log(
+                    "autofill",
+                    "save not offered: domain=${parsed.webDomain} user=${parsed.usernameIds.size} " +
+                        "pw=${parsed.passwordIds.size} otp=${parsed.otpIds.size} form=${parsed.loginForm != null}",
+                )
+            }
             val vault = App.vault
 
             if (!App.unlocked || vault == null) {
@@ -184,13 +201,52 @@ class PassVaultAutofillService : AutofillService() {
             )
             callback.onSuccess(responseBuilder.build())
         } catch (e: Exception) {
-            AppLog.log("autofill", "onFillRequest failed: ${e.javaClass.simpleName}: ${e.message}")
-            callback.onFailure(e.message ?: "自动填充失败")
+            AppLog.log("autofill", "onFillRequest failed: ${e.javaClass.simpleName}")
+            callback.onFailure("自动填充失败")
         }
     }
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
-        callback.onSuccess()
+        App.init(applicationContext)
+        val options = browserSaveOptions(this)
+        if (!options.enabled) {
+            callback.onSuccess()
+            return
+        }
+        val login = runCatching { BrowserSave.submitted(request) }.getOrNull()
+        if (login != null) {
+            val vault = App.vault
+            if (App.unlocked && vault != null && login.username.isNotEmpty()) {
+                val decision = login.decide(vault.items, login.username, options)
+                // 密码没变就没什么可存；其他情况都进核对页，让用户看到能不能存、为什么不能存
+                if (decision == LoginDecision.Unchanged) {
+                    AppLog.log("autofill", "save origin=${login.origin} result=Unchanged")
+                    login.clear()
+                    callback.onSuccess()
+                    return
+                }
+            }
+            AppLog.log("autofill", "save origin=${login.origin} result=review")
+        } else {
+            // 用户已经点过系统的「继续」：交给说明页交代原因，不能一声不响地关掉
+            AppLog.log("autofill", "save rejected: submitted form could not be verified")
+        }
+        val pending = PendingSave(login, if (login == null) PendingBrowserSave.UNVERIFIED else null)
+        val sender = runCatching { BrowserSaveActivity.intentSender(this, pending) }.getOrNull()
+        if (sender == null) {
+            PendingBrowserSave.clear()
+            AppLog.log("autofill", "save result=ActivityUnavailable")
+            callback.onFailure("无法打开 PassVault，请重新提交")
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            callback.onSuccess(sender)
+        } else {
+            // Android 8 没有带 IntentSender 的回调，仍然要走同一个确认页。
+            val opened = runCatching { sender.sendIntent(this, 0, null, null, null) }.isSuccess
+            if (opened) callback.onSuccess() else {
+                PendingBrowserSave.clear()
+                callback.onFailure("无法打开 PassVault，请重新提交")
+            }
+        }
     }
 
     companion object {

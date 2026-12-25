@@ -35,6 +35,8 @@ object Prefs {
     private const val K_BW_REFRESH = "bw_refresh" // Keystore wrap 后的 Base64
     private const val K_AUTOFILL_ENABLED = "autofill_enabled"
     private const val K_AUTOFILL_INLINE = "autofill_inline"
+    private const val K_BROWSER_SAVE = "browser_save"
+    private const val K_BROWSER_UPDATE = "browser_update"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
@@ -168,6 +170,12 @@ object Prefs {
     /** 是否向支持内联建议的输入法（Android 11+，如 CJIME）返回候选栏内联建议（默认开启） */
     fun autofillInline(ctx: Context) = sp(ctx).getBoolean(K_AUTOFILL_INLINE, true)
     fun setAutofillInline(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_AUTOFILL_INLINE, v).apply()
+
+    // 网页保存需要单独授权，升级后不改变原有自动填充行为。
+    fun browserSave(ctx: Context) = sp(ctx).getBoolean(K_BROWSER_SAVE, false)
+    fun setBrowserSave(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_BROWSER_SAVE, v).apply()
+    fun browserUpdate(ctx: Context) = sp(ctx).getBoolean(K_BROWSER_UPDATE, false)
+    fun setBrowserUpdate(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_BROWSER_UPDATE, v).apply()
 
     // ---------- 外观 ----------
 

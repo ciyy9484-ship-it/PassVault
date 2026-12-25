@@ -147,7 +147,7 @@ object App {
     /** 进入后台的时刻（单调时钟）；0 表示在前台 */
     private var backgroundAt = 0L
     /** 缓存代次：只有最新代次允许写盘，避免异步写回旧快照 */
-    private var stateGeneration = 0L
+    @Volatile private var stateGeneration = 0L
     @Volatile private var authGeneration = 0L
 
     fun init(ctx: Context) {
@@ -477,6 +477,7 @@ object App {
 
     fun lock() {
         AppLog.log("app", "锁定保险库")
+        com.passvault.app.autofill.PendingBrowserSave.clear()
         // 会话代次立即失效：在途和排队中的 Bitwarden 操作也必须作废。
         authGeneration++
         BwLogin.pendingTwoFactor?.masterKey?.fill(0)
@@ -606,8 +607,7 @@ object App {
             cleanup.imageIds.forEach { com.passvault.app.data.NoteImages.remove(it) }
         }
 
-    fun saveItem(item: VaultItem, isNew: Boolean) {
-        val v = vault ?: return
+    private fun putItem(v: Vault, item: VaultItem, isNew: Boolean): Boolean {
         item.touch()
         if (isNew) {
             v.items.add(0, item)
@@ -616,17 +616,58 @@ object App {
             val index = v.items.indexOfFirst { it.id == item.id }
             if (index >= 0) v.items[index] = item else v.items.add(0, item)
         }
-        // 笔记的附件/插图在保存后才真正提交，待新缓存落盘再删旧文件
-        val cleanup = if (item.type == "note") finishNoteEdit(item, commit = true) else null
         // 编辑已关联 Bitwarden 的登录 / 笔记：标成待更新（bwDirty 记的是这次修改的时间戳），随后 PUT 回 Bitwarden
         val bwLinked = !item.fields["bwId"].isNullOrBlank() && (item.type == "password" || item.type == "note")
         if (!isNew && bwLinked) item.fields[BW_DIRTY] = System.currentTimeMillis().toString()
         v.rev += 1
         v.updatedAt = System.currentTimeMillis()
+        return isNew || bwLinked
+    }
+
+    fun saveItem(item: VaultItem, isNew: Boolean) {
+        val v = vault ?: return
+        val push = putItem(v, item, isNew)
+        // 笔记的附件/插图在保存后才真正提交，待新缓存落盘再删旧文件
+        val cleanup = if (item.type == "note") finishNoteEdit(item, commit = true) else null
         dataVersion++
         persist(cleanup)
-        // 已登录 Bitwarden 时，新增 / 修改的密码、笔记推到云端
-        if (bwHasSession() && (isNew || bwLinked)) bwPushChanges()
+        if (push && bwHasSession()) bwPushChanges()
+    }
+
+    /** 浏览器确认页会立即退出，须等加密缓存真正提交再报告成功，写失败不改内存也不触发同步。 */
+    internal fun saveBrowserItem(item: VaultItem, isNew: Boolean, done: (Boolean) -> Unit) {
+        val current = vault
+        val pw = masterPassword
+        if (!unlocked || current == null || pw == null || item.type != "password" ||
+            (screen == Screen.EDIT && editingItem?.id == item.id) ||
+            current.items.any { it.id == item.id } == isNew) {
+            done(false)
+            return
+        }
+        val session = authGeneration
+        val generation = stateGeneration
+        val next = current.snapshot()
+        val push = putItem(next, item, isNew)
+        scope.launch {
+            val written = try {
+                val json = withContext(Dispatchers.IO) { vaultJson.encodeToString(Vault.serializer(), next) }
+                writeCache(pw, json, generation, session)
+            } catch (_: Exception) {
+                false
+            }
+            if (!written || session != authGeneration || generation != stateGeneration || vault !== current) {
+                done(false)
+                return@launch
+            }
+            stateGeneration++
+            if (isNew) current.items.add(0, item) else current.items[current.items.indexOfFirst { it.id == item.id }] = item
+            current.rev = next.rev
+            current.updatedAt = next.updatedAt
+            dataVersion++
+            scheduleSync()
+            if (push && bwHasSession()) bwPushChanges()
+            done(true)
+        }
     }
 
     fun deleteItem(id: String) {
@@ -726,11 +767,11 @@ object App {
         snapshot: String,
         generation: Long = stateGeneration,
         session: Long = authGeneration,
-    ): Unit = cacheWriteMutex.withLock {
+    ): Boolean = cacheWriteMutex.withLock {
         // 代次过期说明期间已有更新的数据（如刚合并完远端），旧快照不能覆盖新缓存；
         // 会话过期说明期间已锁定或换了会话，旧快照更不能落盘。
         val mayCommit = { generation == stateGeneration && session == authGeneration }
-        if (!mayCommit()) return@withLock
+        if (!mayCommit()) return@withLock false
         withContext(Dispatchers.IO) {
             VaultStore.writeCacheIf(appContext, VaultCrypto.encrypt(pw, snapshot), mayCommit)
         }

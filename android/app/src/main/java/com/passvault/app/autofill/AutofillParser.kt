@@ -21,6 +21,7 @@ internal data class ParsedForm(
     val passwordIds: List<AutofillId>,
     val otpIds: List<AutofillId>,
     val focusedId: AutofillId?,
+    val loginForm: BrowserForm<AutofillId>? = null,
 ) {
     val allFieldIds: Array<AutofillId>
         get() = (usernameIds + passwordIds + otpIds).distinct().toTypedArray()
@@ -90,13 +91,16 @@ internal object AutofillParser {
         "搜索", "查找", "筛选", "评论", "留言", "回复", "标题", "备注",
     )
 
-    fun parse(structure: AssistStructure?): ParsedForm {
+    fun parse(structure: AssistStructure?, forBrowserSave: Boolean = false): ParsedForm {
         if (structure == null) {
             return ParsedForm(null, null, emptyList(), emptyList(), emptyList(), null)
         }
         // 只信任 Activity 组件自身的包名，不用 node.idPackage 兜底（WebView 节点可伪造）
         val packageName = runCatching { structure.activityComponent?.packageName }.getOrNull()
             ?.takeIf { it.isNotBlank() }
+        val browserFields = if (forBrowserSave && AutofillMatcher.isBrowserPackage(packageName)) {
+            BrowserFields<AutofillId>()
+        } else null
         var webDomain: String? = null
         val usernameIds = LinkedHashSet<AutofillId>()
         val passwordIds = LinkedHashSet<AutofillId>()
@@ -108,6 +112,9 @@ internal object AutofillParser {
             val root = structure.getWindowNodeAt(i).rootViewNode ?: continue
             traverse(
                 node = root,
+                browserFields = browserFields,
+                formGroup = root,
+                inWebsite = false,
                 onDomain = { domain -> if (webDomain.isNullOrBlank()) webDomain = domain },
                 onFocused = { id -> focusedId = id },
                 usernameIds = usernameIds,
@@ -129,6 +136,7 @@ internal object AutofillParser {
             passwordIds = passwordIds.toList(),
             otpIds = otpIds.toList(),
             focusedId = focusedId,
+            loginForm = browserFields?.build(),
         )
     }
 
@@ -142,6 +150,9 @@ internal object AutofillParser {
 
     private fun traverse(
         node: AssistStructure.ViewNode,
+        browserFields: BrowserFields<AutofillId>?,
+        formGroup: AssistStructure.ViewNode,
+        inWebsite: Boolean,
         onDomain: (String) -> Unit,
         onFocused: (AutofillId) -> Unit,
         usernameIds: MutableSet<AutofillId>,
@@ -151,10 +162,13 @@ internal object AutofillParser {
         val domain = node.webDomain
         if (!domain.isNullOrBlank()) {
             AutofillMatcher.normalizeDomain(domain)?.let(onDomain)
+            browserFields?.site(domain, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) node.webScheme else null)
         }
 
         val id = node.autofillId
         val htmlTag = node.htmlInfo?.tag?.lowercase()
+        val group = if (htmlTag == "form") node else formGroup
+        val onWebPage = inWebsite || !domain.isNullOrBlank()
         val htmlAttrs = mutableMapOf<String, String>()
         node.htmlInfo?.attributes?.forEach { pair ->
             if (!pair.first.isNullOrBlank() && pair.second != null) {
@@ -173,8 +187,8 @@ internal object AutofillParser {
         if (id != null && isEditable && node.visibility == View.VISIBLE) {
             val isPasswordInputType = isPasswordVariation(node.inputType)
             val isEmailInputType = isEmailVariation(node.inputType)
-            val signals = buildList {
-                node.idEntry?.let(this::add)
+            // 网页语义信号不含 idEntry（Android 资源名里带包名，不能拿来判断新 / 旧密码）
+            val semantic = buildList {
                 node.hint?.let(this::add)
                 node.contentDescription?.toString()?.let(this::add)
                 htmlAttrs["name"]?.let(this::add)
@@ -183,27 +197,54 @@ internal object AutofillParser {
                 htmlAttrs["aria-label"]?.let(this::add)
                 htmlAttrs["autocomplete"]?.let(this::add)
             }
+            val signals = buildList {
+                node.idEntry?.let(this::add)
+                addAll(semantic)
+            }
+            val hints = node.autofillHints?.toList().orEmpty()
             val kind = classifyField(
-                autofillHints = node.autofillHints?.toList().orEmpty(),
+                autofillHints = hints,
                 htmlInputType = htmlAttrs["type"],
                 htmlAutocomplete = htmlAttrs["autocomplete"],
                 isPasswordInputType = isPasswordInputType,
                 isEmailInputType = isEmailInputType,
                 signals = signals,
             )
+            val role = passwordRole(hints + semantic)
             when (kind) {
                 AutofillFieldKind.OTP -> otpIds.add(id)
-                AutofillFieldKind.PASSWORD -> passwordIds.add(id)
+                AutofillFieldKind.PASSWORD -> {
+                    // 不把已存的登录密码填进注册、改密或确认框。
+                    if (role == PasswordRole.PASSWORD || role == PasswordRole.CURRENT) passwordIds.add(id)
+                }
                 AutofillFieldKind.USERNAME -> usernameIds.add(id)
                 null -> Unit
+            }
+            if (browserFields != null && onWebPage && htmlAttrs["type"]?.lowercase() != "hidden") {
+                if (kind == AutofillFieldKind.USERNAME) browserFields.add(id, null, group)
+                if (kind == AutofillFieldKind.PASSWORD && (isPasswordInputType ||
+                        htmlAttrs["type"].equals("password", true) || role != PasswordRole.PASSWORD ||
+                        hints.any { it.lowercase() in PASSWORD_HINTS })) {
+                    browserFields.add(id, role, group)
+                }
             }
         }
 
         val childCount = node.childCount
         for (i in 0 until childCount) {
             node.getChildAt(i)?.let { child ->
-                traverse(child, onDomain, onFocused, usernameIds, passwordIds, otpIds)
+                traverse(child, browserFields, group, onWebPage, onDomain, onFocused, usernameIds, passwordIds, otpIds)
             }
+        }
+    }
+
+    internal fun passwordRole(signals: List<String>): PasswordRole {
+        val text = signals.joinToString(" ").lowercase().replace("-", "").replace("_", "").replace(" ", "")
+        return when {
+            "confirm" in text || "repeat" in text || "确认" in text || "再次输入" in text -> PasswordRole.CONFIRM
+            "newpassword" in text || "newpwd" in text || "新密码" in text -> PasswordRole.NEW
+            "currentpassword" in text || "oldpassword" in text || "旧密码" in text || "原密码" in text -> PasswordRole.CURRENT
+            else -> PasswordRole.PASSWORD
         }
     }
 
@@ -215,6 +256,15 @@ internal object AutofillParser {
         isEmailInputType: Boolean = false,
         signals: List<String> = emptyList(),
     ): AutofillFieldKind? {
+        // 有些网站把一次性验证码和安全码也设成 password，必须在密码类型判断前排除。
+        val joined = signals.joinToString(" ").lowercase()
+        val declared = (autofillHints + htmlAutocomplete.orEmpty()).joinToString(" ").lowercase()
+        if (OTP_KEYWORDS.any { it in joined || it in declared } || "smscode" in joined || "sms-code" in joined) {
+            return AutofillFieldKind.OTP
+        }
+        if (listOf("cc-csc", "cc-number", "cvv", "cvc", "creditcard", "安全码", "支付密码").any {
+                it in joined || it in declared
+            }) return null
         // 1. 显式 autofillHints 最可靠
         for (raw in autofillHints) {
             val h = raw.trim().lowercase().replace(" ", "")
@@ -239,11 +289,9 @@ internal object AutofillParser {
         if (isPasswordInputType || htmlType == "password") return AutofillFieldKind.PASSWORD
         if (htmlType in setOf("search", "hidden", "submit", "button", "checkbox", "radio", "file")) return null
 
-        val joined = signals.joinToString(" ").lowercase()
         val hasExclude = EXCLUDE_KEYWORDS.any { joined.contains(it) }
 
         // 4. 明确关键词判断（避免把搜索框等误判为用户名）
-        if (OTP_KEYWORDS.any { joined.contains(it) }) return AutofillFieldKind.OTP
         if (PASSWORD_KEYWORDS.any { joined.contains(it) }) return AutofillFieldKind.PASSWORD
         if (isEmailInputType || htmlType == "email") return AutofillFieldKind.USERNAME
         if (!hasExclude && USERNAME_KEYWORDS.any { joined.contains(it) }) return AutofillFieldKind.USERNAME

@@ -85,6 +85,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     var onlineIcons by remember { mutableStateOf(Prefs.onlineIcons(ctx)) }
     var autofillEnabled by remember { mutableStateOf(Prefs.autofillEnabled(ctx)) }
     var autofillInline by remember { mutableStateOf(Prefs.autofillInline(ctx)) }
+    var browserSave by remember { mutableStateOf(Prefs.browserSave(ctx)) }
+    var browserUpdate by remember { mutableStateOf(Prefs.browserUpdate(ctx)) }
     var isSystemAutofill by remember {
         mutableStateOf(
             runCatching {
@@ -666,6 +668,26 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 onCheckedChange = {
                                     autofillInline = it
                                     Prefs.setAutofillInline(ctx, it)
+                                },
+                            )
+                            VaultSwitch(
+                                title = "网页登录后提示保存",
+                                summary = "在支持系统自动填充的浏览器中，确认后保存新账号",
+                                checked = browserSave,
+                                enabled = autofillEnabled,
+                                onCheckedChange = {
+                                    browserSave = it
+                                    Prefs.setBrowserSave(ctx, it)
+                                },
+                            )
+                            VaultSwitch(
+                                title = "密码变更时提示更新",
+                                summary = "仅更新同一网站的同名账号，原密码保留在修改记录中",
+                                checked = browserUpdate,
+                                enabled = autofillEnabled,
+                                onCheckedChange = {
+                                    browserUpdate = it
+                                    Prefs.setBrowserUpdate(ctx, it)
                                 },
                             )
                         }

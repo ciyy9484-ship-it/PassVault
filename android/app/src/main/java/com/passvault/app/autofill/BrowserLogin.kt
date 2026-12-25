@@ -1,0 +1,162 @@
+package com.passvault.app.autofill
+
+import com.passvault.app.data.History
+import com.passvault.app.data.UrlPolicy
+import com.passvault.app.data.VaultItem
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.nio.CharBuffer
+
+/** 保存比推荐填充更严格：保留 www、子域及显式端口，不拿主域、标题或浏览器包名猜更新对象。 */
+internal fun loginOrigin(raw: String?, scheme: String? = null, stored: Boolean = false): String? {
+    val text = raw?.trim()?.takeIf { it.isNotEmpty() && it.length <= 4096 } ?: return null
+    if (text.any { it.isISOControl() || it == '\\' }) return null
+    val protocol = scheme?.lowercase()?.takeIf { it.isNotEmpty() }
+    val url = (if ("://" in text) text else "${protocol ?: "https"}://$text").toHttpUrlOrNull() ?: return null
+    if (protocol != null && protocol != url.scheme) return null
+    if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+    if (!stored && (url.encodedPath != "/" || url.query != null || url.fragment != null)) return null
+    val host = url.host.trimEnd('.')
+    if (host.length !in 1..253 || ('.' !in host && host != "localhost")) return null
+    if (host.split('.').any { part ->
+            part.length !in 1..63 || part.startsWith('-') || part.endsWith('-') ||
+                part.any { it !in 'a'..'z' && it !in '0'..'9' && it != '-' }
+        }) return null
+    val origin = url.newBuilder().host(host).encodedPath("/").query(null).fragment(null).build().toString().removeSuffix("/")
+    return origin.takeIf { UrlPolicy.error(it) == null }
+}
+
+internal enum class PasswordRole { PASSWORD, CURRENT, NEW, CONFIRM }
+
+/** 只考虑一个表单的密码；新密码和确认框必须一致，绝不能拿旧密码兜底。 */
+internal fun <T> selectPasswordFields(fields: Map<T, PasswordRole>): List<T> {
+    val new = fields.filterValues { it == PasswordRole.NEW }.keys
+    val confirm = fields.filterValues { it == PasswordRole.CONFIRM }.keys
+    val current = fields.filterValues { it == PasswordRole.CURRENT }.keys
+    val plain = fields.filterValues { it == PasswordRole.PASSWORD }.keys
+    if (current.size > 1 || confirm.size > 1) return emptyList()
+    val selected = when {
+        new.isNotEmpty() -> new + confirm + plain
+        current.isNotEmpty() && fields.size == 1 -> current
+        current.isNotEmpty() -> return emptyList()
+        plain.isNotEmpty() -> plain + confirm
+        else -> return emptyList()
+    }
+    return if (selected.size in 1..2) selected.toList() else emptyList()
+}
+
+/** AutofillId 在单测里用普通字符串代替。没有唯一账号时，宁可让用户补填。 */
+internal data class BrowserForm<T>(val origin: String, val username: T?, val passwords: List<T>) {
+    fun read(value: (T) -> CharSequence?): BrowserLogin? =
+        BrowserLogin.from(origin, username?.let(value), passwords.map(value))
+}
+
+internal class BrowserFields<T> {
+    private val accounts = linkedSetOf<T>()
+    private val passwords = linkedMapOf<T, PasswordRole>()
+    private var origin: String? = null
+    private var invalid = false
+    private var form: Any? = null
+
+    fun site(domain: String, scheme: String?) {
+        val next = loginOrigin(domain, scheme)
+        if (next == null || (origin != null && origin != next)) invalid = true
+        origin = next
+    }
+
+    fun add(id: T, role: PasswordRole?, group: Any) {
+        if (form != null && form !== group) invalid = true
+        form = group
+        if (role == null) accounts.add(id) else passwords[id] = role
+    }
+
+    fun build(): BrowserForm<T>? {
+        val site = origin ?: return null
+        if (invalid || accounts.any { it in passwords }) return null
+        val selected = selectPasswordFields(passwords)
+        if (selected.isEmpty()) return null
+        return BrowserForm(site, accounts.singleOrNull(), selected)
+    }
+}
+
+internal data class BrowserSaveOptions(val create: Boolean, val update: Boolean) {
+    val enabled: Boolean get() = create || update
+}
+
+internal sealed interface LoginDecision {
+    data object Create : LoginDecision
+    data class Update(val id: String, val version: Long, val title: String) : LoginDecision
+    data object Unchanged : LoginDecision
+    data object Ambiguous : LoginDecision
+    data object MissingAccount : LoginDecision
+    /** 账号是新的，但用户没开「网页登录后提示保存」 */
+    data object CreateBlocked : LoginDecision
+    /** 密码变了，但用户没开「密码变更时提示更新」 */
+    data object UpdateBlocked : LoginDecision
+    data object Disabled : LoginDecision
+}
+
+/** 只开了「更新」时，网站上没有已存条目就不必让系统弹保存提示；保险库锁定时无法判断，照常提供。 */
+internal fun worthOffering(form: BrowserForm<*>, items: List<VaultItem>?, options: BrowserSaveOptions): Boolean =
+    options.create || items == null || items.any {
+        !it.deleted && it.type == "password" && loginOrigin(it.fields["url"], stored = true) == form.origin
+    }
+
+/** 只在用户接受系统保存提示后创建；不序列化、不参与日志，离开确认页即清除。 */
+internal class BrowserLogin private constructor(
+    val origin: String,
+    val username: String,
+    private val password: CharArray,
+) {
+    companion object {
+        fun from(origin: String, username: CharSequence?, passwords: List<CharSequence?>): BrowserLogin? {
+            val first = passwords.firstOrNull() ?: return null
+            if (passwords.size > 2 || first.length !in 1..4096 || first.isBlank()) return null
+            if (passwords.any { it == null || !first.contentEquals(it) }) return null
+            val account = username?.toString()?.trim().orEmpty()
+            return BrowserLogin(origin, account.takeIf(::validAccount).orEmpty(), CharArray(first.length) { first[it] })
+        }
+
+        private fun validAccount(text: String) = text.length in 1..320 && text.none { it.isISOControl() }
+    }
+
+    fun clear() = password.fill('\u0000')
+
+    fun decide(items: List<VaultItem>, account: String, options: BrowserSaveOptions): LoginDecision {
+        if (!options.enabled || password.all { it == '\u0000' }) return LoginDecision.Disabled
+        val name = account.trim()
+        if (!validAccount(name)) return LoginDecision.MissingAccount
+        val matches = items.asSequence().filter {
+            !it.deleted && it.type == "password" && it.fields["username"]?.trim() == name &&
+                loginOrigin(it.fields["url"], stored = true) == origin
+        }.take(2).toList()
+        if (matches.isEmpty()) return if (options.create) LoginDecision.Create else LoginDecision.CreateBlocked
+        val item = matches.singleOrNull() ?: return LoginDecision.Ambiguous
+        if (item.fields["password"].orEmpty().contentEquals(CharBuffer.wrap(password))) return LoginDecision.Unchanged
+        if (!options.update) return LoginDecision.UpdateBlocked
+        return LoginDecision.Update(item.id, item.updatedAt, item.title)
+    }
+
+    /** 提交时重算目标。确认期间发生删除、同步或关闭开关，都不能把更新降级成新增。 */
+    fun prepare(
+        items: List<VaultItem>, account: String, options: BrowserSaveOptions,
+        confirmed: LoginDecision, newItem: () -> VaultItem,
+    ): VaultItem? {
+        if (confirmed != decide(items, account, options)) return null
+        val item = when (confirmed) {
+            LoginDecision.Create -> newItem().apply {
+                title = origin.substringAfter("://")
+                fields["url"] = origin
+                fields["username"] = account.trim()
+            }
+            is LoginDecision.Update -> {
+                val old = items.singleOrNull { it.id == confirmed.id } ?: return null
+                old.copy(fields = LinkedHashMap(old.fields)).apply {
+                    History.record(fields, History.PASSWORD_ACTION, fields["password"])
+                }
+            }
+            else -> return null
+        }
+        item.fields["password"] = String(password)
+        return item
+    }
+}

@@ -1,0 +1,294 @@
+package com.passvault.app.autofill
+
+import com.passvault.app.data.History
+import com.passvault.app.data.VaultItem
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BrowserLoginTest {
+
+    private val both = BrowserSaveOptions(create = true, update = true)
+    private val createOnly = BrowserSaveOptions(create = true, update = false)
+    private val updateOnly = BrowserSaveOptions(create = false, update = true)
+
+    private fun item(
+        id: String,
+        url: String,
+        username: String = "alice@example.com",
+        password: String = "old-secret",
+        type: String = "password",
+        deleted: Boolean = false,
+        updatedAt: Long = 5L,
+    ) = VaultItem(
+        id = id, type = type, title = "Site $id", deleted = deleted, updatedAt = updatedAt,
+        fields = mutableMapOf("url" to url, "username" to username, "password" to password),
+    )
+
+    private fun login(
+        origin: String = "https://github.com",
+        password: String = "new-secret",
+        username: String? = "alice@example.com",
+    ): BrowserLogin = requireNotNull(BrowserLogin.from(origin, username, listOf(password, password))) { "测试登录数据不合法" }
+
+    @Test
+    fun origin_isExactAndNeverGuessesTheRegistrableDomain() {
+        assertEquals("https://github.com", loginOrigin("github.com"))
+        assertEquals("https://github.com", loginOrigin("GitHub.COM"))
+        assertEquals("https://github.com", loginOrigin("https://github.com/login", stored = true))
+        assertEquals("https://www.github.com", loginOrigin("www.github.com"))
+        assertEquals("https://login.github.com", loginOrigin("login.github.com"))
+        assertEquals("https://github.com:8443", loginOrigin("github.com:8443"))
+        assertEquals("https://github.com:8443", loginOrigin("https://github.com:8443", stored = true))
+        assertEquals("http://127.0.0.1", loginOrigin("127.0.0.1", scheme = "http"))
+        assertEquals("http://localhost", loginOrigin("localhost", scheme = "http"))
+        assertEquals("https://localhost", loginOrigin("localhost"))
+    }
+
+    @Test
+    fun origin_rejectsAmbiguousOrUnsafeInput() {
+        assertNull(loginOrigin(null))
+        assertNull(loginOrigin(""))
+        assertNull(loginOrigin("   "))
+        // 浏览器只提供域名；带路径或凭据的域名不可信
+        assertNull(loginOrigin("github.com/login"))
+        assertNull(loginOrigin("github.com?x=1"))
+        assertNull(loginOrigin("user:pass@github.com"))
+        assertNull(loginOrigin("github.com\u0000.evil.com"))
+        assertNull(loginOrigin("github.com\\@evil.com"))
+        // 协议与浏览器声明不一致
+        assertNull(loginOrigin("https://github.com", scheme = "http"))
+        // 明文网页只允许本机回环地址
+        assertNull(loginOrigin("example.com", scheme = "http"))
+        assertNull(loginOrigin("http://example.com", stored = true))
+        assertNull(loginOrigin("not a domain"))
+        assertNull(loginOrigin("github..com"))
+        assertNull(loginOrigin("-github.com"))
+        assertNull(loginOrigin("a".repeat(64) + ".com"))
+        assertNull(loginOrigin("a".repeat(5000)))
+    }
+
+    @Test
+    fun origin_keepsStoredPathAndQueryOutOfTheComparison() {
+        assertEquals("https://github.com", loginOrigin("https://github.com/login?next=%2F#top", stored = true))
+        assertEquals("https://github.com", loginOrigin("https://github.com/", stored = true))
+        assertNull(loginOrigin("https://user@github.com", stored = true))
+    }
+
+    @Test
+    fun passwordRoles_comeFromPageSemantics() {
+        assertEquals(PasswordRole.PASSWORD, AutofillParser.passwordRole(listOf("password")))
+        assertEquals(PasswordRole.NEW, AutofillParser.passwordRole(listOf("new-password")))
+        assertEquals(PasswordRole.NEW, AutofillParser.passwordRole(listOf("新密码")))
+        assertEquals(PasswordRole.NEW, AutofillParser.passwordRole(listOf("new_pwd")))
+        assertEquals(PasswordRole.CONFIRM, AutofillParser.passwordRole(listOf("confirm_password")))
+        assertEquals(PasswordRole.CONFIRM, AutofillParser.passwordRole(listOf("确认密码")))
+        assertEquals(PasswordRole.CONFIRM, AutofillParser.passwordRole(listOf("Repeat password")))
+        assertEquals(PasswordRole.CURRENT, AutofillParser.passwordRole(listOf("current-password")))
+        assertEquals(PasswordRole.CURRENT, AutofillParser.passwordRole(listOf("原密码")))
+        assertEquals(PasswordRole.PASSWORD, AutofillParser.passwordRole(emptyList()))
+    }
+
+    @Test
+    fun passwordSelection_requiresNewAndConfirmToPairUp() {
+        fun ids(vararg roles: PasswordRole) = roles.withIndex().associate { it.index.toString() to it.value }
+        assertEquals(listOf("0"), selectPasswordFields(ids(PasswordRole.PASSWORD)))
+        assertEquals(listOf("0"), selectPasswordFields(ids(PasswordRole.CURRENT)))
+        assertEquals(listOf("0", "1"), selectPasswordFields(ids(PasswordRole.NEW, PasswordRole.CONFIRM)))
+        // 改密表单：保存新密码，旧密码框不参与
+        assertEquals(listOf("1", "2"), selectPasswordFields(ids(PasswordRole.CURRENT, PasswordRole.NEW, PasswordRole.CONFIRM)))
+        assertEquals(listOf("0", "1"), selectPasswordFields(ids(PasswordRole.PASSWORD, PasswordRole.CONFIRM)))
+        assertEquals(listOf("0", "1"), selectPasswordFields(ids(PasswordRole.NEW, PasswordRole.NEW)))
+        // 旧密码 + 新密码混在一个表单却分不清哪个是要保存的，一律不存
+        assertTrue(selectPasswordFields(ids(PasswordRole.CURRENT, PasswordRole.PASSWORD)).isEmpty())
+        assertTrue(selectPasswordFields(ids(PasswordRole.CURRENT, PasswordRole.CURRENT)).isEmpty())
+        assertTrue(selectPasswordFields(ids(PasswordRole.CONFIRM, PasswordRole.CONFIRM)).isEmpty())
+        assertTrue(selectPasswordFields(ids(PasswordRole.NEW, PasswordRole.CONFIRM, PasswordRole.PASSWORD)).isEmpty())
+        assertTrue(selectPasswordFields(emptyMap<String, PasswordRole>()).isEmpty())
+    }
+
+    @Test
+    fun login_rejectsMismatchedOrMissingPasswords() {
+        assertNotNull(BrowserLogin.from("https://github.com", "alice", listOf("pw", "pw")))
+        assertNull(BrowserLogin.from("https://github.com", "alice", listOf("pw", "other")))
+        assertNull(BrowserLogin.from("https://github.com", "alice", listOf("pw", null)))
+        assertNull(BrowserLogin.from("https://github.com", "alice", listOf("pw", "pw", "pw")))
+        assertNull(BrowserLogin.from("https://github.com", "alice", emptyList()))
+        assertNull(BrowserLogin.from("https://github.com", "alice", listOf("", "")))
+        assertNull(BrowserLogin.from("https://github.com", "alice", listOf("   ", "   ")))
+        assertNull(BrowserLogin.from("https://github.com", "alice", listOf("x".repeat(4097), "x".repeat(4097))))
+        // 账号缺失时交给确认页让用户补填，而不是拒绝保存
+        assertEquals("", login(username = null).username)
+        assertEquals("", login(username = "   ").username)
+        assertEquals("", login(username = "a\u0000b").username)
+        assertEquals("alice", login(username = "  alice  ").username)
+    }
+
+    @Test
+    fun decision_createsOnlyForUnknownAccounts() {
+        val items = listOf(item("1", "https://github.com"))
+        assertEquals(LoginDecision.Create, login("https://gitlab.com").decide(items, "bob@example.com", both))
+        assertEquals(LoginDecision.Create, login("https://github.com").decide(items, "bob@example.com", both))
+        // 同一主域下的子域、www 与裸域都是不同网站
+        assertEquals(LoginDecision.Create, login("https://www.github.com").decide(items, "alice@example.com", both))
+        assertEquals(LoginDecision.Create, login("https://login.github.com").decide(items, "alice@example.com", both))
+        // 回收站里的条目不算已有账号
+        assertEquals(
+            LoginDecision.Create,
+            login("https://github.com").decide(listOf(item("1", "https://github.com", deleted = true)), "alice@example.com", both),
+        )
+        assertEquals(
+            LoginDecision.Create,
+            login("https://github.com").decide(listOf(item("1", "https://github.com", type = "panel")), "alice@example.com", both),
+        )
+    }
+
+    @Test
+    fun decision_updatesOnlyTheSameSiteAndAccountWithANewPassword() {
+        val items = listOf(item("1", "https://github.com/", password = "old-secret"))
+        assertEquals(LoginDecision.Update("1", 5L, "Site 1"), login("https://github.com").decide(items, "alice@example.com", both))
+        assertEquals(LoginDecision.Unchanged, login(password = "old-secret").decide(items, "alice@example.com", both))
+        assertEquals(LoginDecision.UpdateBlocked, login().decide(items, "alice@example.com", createOnly))
+        assertEquals(LoginDecision.CreateBlocked, login("https://gitlab.com").decide(items, "alice@example.com", updateOnly))
+    }
+
+    @Test
+    fun offering_onlyNeededWhenSomethingCouldBeSaved() {
+        fun form(origin: String) = BrowserForm<String>(origin, "user", listOf("pw"))
+        val items = listOf(item("1", "https://github.com"), item("2", "https://gitlab.com", deleted = true))
+        // 开了「新增」：任何登录表单都提供
+        assertTrue(worthOffering(form("https://example.com"), items, both))
+        // 只开「更新」：网站上没有可更新的条目就不打扰；锁定时无法判断，照常提供
+        assertTrue(worthOffering(form("https://github.com"), items, updateOnly))
+        assertFalse(worthOffering(form("https://www.github.com"), items, updateOnly))
+        assertFalse(worthOffering(form("https://gitlab.com"), items, updateOnly))
+        assertTrue(worthOffering(form("https://gitlab.com"), null, updateOnly))
+    }
+
+    @Test
+    fun decision_refusesToGuessBetweenAmbiguousEntries() {
+        val items = listOf(item("1", "https://github.com"), item("2", "https://github.com", password = "other"))
+        assertEquals(LoginDecision.Ambiguous, login().decide(items, "alice@example.com", both))
+        // 账号大小写、首尾空白都按原样精确比较，只做 trim
+        assertEquals(LoginDecision.Create, login().decide(items, "Alice@example.com", both))
+        assertEquals(LoginDecision.Create, login().decide(items, "bob@example.com", both))
+    }
+
+    @Test
+    fun decision_needsAnAccountAndEnabledOptions() {
+        val items = listOf(item("1", "https://github.com"))
+        assertEquals(LoginDecision.MissingAccount, login(username = null).decide(items, "", both))
+        assertEquals(LoginDecision.MissingAccount, login(username = null).decide(items, "a\u0000b", both))
+        assertEquals(LoginDecision.Disabled, login().decide(items, "alice@example.com", BrowserSaveOptions(false, false)))
+        val cleared = login()
+        cleared.clear()
+        assertEquals(LoginDecision.Disabled, cleared.decide(items, "alice@example.com", both))
+    }
+
+    @Test
+    fun prepare_createsACompleteLoginEntry() {
+        val login = login("https://github.com", "pw-new", "bob@example.com")
+        val decision = login.decide(emptyList(), "bob@example.com", both)
+        val item = login.prepare(emptyList(), "bob@example.com", both, decision) { VaultItem(id = "new", type = "password") }
+        assertNotNull(item)
+        assertEquals("github.com", item!!.title)
+        assertEquals("https://github.com", item.fields["url"])
+        assertEquals("bob@example.com", item.fields["username"])
+        assertEquals("pw-new", item.fields["password"])
+        assertNull(item.fields["history"])
+    }
+
+    @Test
+    fun prepare_updatesPasswordAndKeepsTheOldOneInHistoryWithoutTouchingTheOriginal() {
+        val original = item("1", "https://github.com", password = "old-secret")
+        original.fields["totpSecret"] = "JBSWY3DPEHPK3PXP"
+        val login = login("https://github.com", "pw-new")
+        val items = listOf(original)
+        val decision = login.decide(items, "alice@example.com", both)
+        val updated = login.prepare(items, "alice@example.com", both, decision) { error("must not create") }
+        assertNotNull(updated)
+        assertEquals("1", updated!!.id)
+        assertEquals("pw-new", updated.fields["password"])
+        assertEquals("JBSWY3DPEHPK3PXP", updated.fields["totpSecret"])
+        assertEquals("https://github.com", updated.fields["url"])
+        val history = History.parse(updated.fields["history"])
+        assertEquals(listOf(History.PASSWORD_ACTION), history.map { it.a })
+        assertEquals("old-secret", history.single().old)
+        // 原对象保持不变，确认页取消时不会留下半截修改
+        assertEquals("old-secret", original.fields["password"])
+        assertNull(original.fields["history"])
+    }
+
+    @Test
+    fun prepare_rejectsAConfirmationThatNoLongerMatchesTheVault() {
+        val original = item("1", "https://github.com", password = "old-secret")
+        val login = login("https://github.com", "pw-new")
+        val confirmed = login.decide(listOf(original), "alice@example.com", both)
+        // 确认期间条目被删、被改或开关被关：不能把「更新」降级成「新增」
+        assertNull(login.prepare(emptyList(), "alice@example.com", both, confirmed) { VaultItem(id = "x") })
+        assertNull(login.prepare(listOf(original), "alice@example.com", createOnly, confirmed) { VaultItem(id = "x") })
+        assertNull(login.prepare(listOf(original, item("2", "https://github.com")), "alice@example.com", both, confirmed) { VaultItem(id = "x") })
+        assertNull(login.prepare(listOf(original), "bob@example.com", both, confirmed) { VaultItem(id = "x") })
+        val create = login.decide(emptyList(), "alice@example.com", both)
+        assertNull(login.prepare(listOf(original), "alice@example.com", both, create) { VaultItem(id = "x") })
+    }
+
+    @Test
+    fun form_collectorRejectsMixedSitesAccountsAndForms() {
+        fun single(vararg domain: String): BrowserForm<String>? {
+            val f = BrowserFields<String>()
+            domain.forEach { f.site(it, "https") }
+            f.add("user", null, "form")
+            f.add("pw", PasswordRole.PASSWORD, "form")
+            return f.build()
+        }
+        val form = single("github.com", "github.com")
+        assertNotNull(form)
+        assertEquals("https://github.com", form!!.origin)
+        assertEquals("user", form.username)
+        assertEquals(listOf("pw"), form.passwords)
+        assertNull(single("github.com", "gitlab.com"))
+        assertNull(single("github.com", "bad domain"))
+
+        val twoAccounts = BrowserFields<String>().apply {
+            site("github.com", "https"); add("a", null, "f"); add("b", null, "f"); add("pw", PasswordRole.PASSWORD, "f")
+        }.build()
+        assertNull(twoAccounts!!.username)
+
+        val twoForms = BrowserFields<String>().apply {
+            site("github.com", "https"); add("a", null, "f1"); add("pw", PasswordRole.PASSWORD, "f2")
+        }.build()
+        assertNull(twoForms)
+
+        val overlap = BrowserFields<String>().apply {
+            site("github.com", "https"); add("a", null, "f"); add("a", PasswordRole.PASSWORD, "f")
+        }.build()
+        assertNull(overlap)
+
+        val change = BrowserFields<String>().apply {
+            site("github.com", "https")
+            add("cur", PasswordRole.CURRENT, "f"); add("n", PasswordRole.NEW, "f"); add("c", PasswordRole.CONFIRM, "f")
+        }.build()
+        assertEquals(listOf("n", "c"), change!!.passwords)
+
+        val mismatch = BrowserFields<String>().apply {
+            site("github.com", "https"); add("n", PasswordRole.NEW, "f"); add("c", PasswordRole.CONFIRM, "f")
+        }.build()
+        assertNull(mismatch!!.read(mapOf("n" to "one", "c" to "two")::get))
+        assertNotNull(mismatch.read(mapOf("n" to "one", "c" to "one")::get))
+    }
+
+    @Test
+    fun classifier_excludesOneTimeCodesAndPaymentSecrets() {
+        assertEquals(AutofillFieldKind.OTP, AutofillParser.classifyField(listOf("password"), htmlAutocomplete = "one-time-code"))
+        assertEquals(AutofillFieldKind.OTP, AutofillParser.classifyField(emptyList(), isPasswordInputType = true, signals = listOf("短信验证码")))
+        assertNull(AutofillParser.classifyField(listOf("password"), isPasswordInputType = true, htmlAutocomplete = "cc-csc"))
+        assertNull(AutofillParser.classifyField(emptyList(), isPasswordInputType = true, signals = listOf("支付密码")))
+        // 普通登录密码不受影响
+        assertEquals(AutofillFieldKind.PASSWORD, AutofillParser.classifyField(emptyList(), isPasswordInputType = true, signals = listOf("登录密码")))
+        assertEquals(PasswordRole.CONFIRM, AutofillParser.passwordRole(listOf("id", "password_confirm")))
+    }
+}

@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -38,6 +39,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -87,13 +90,7 @@ class AutofillAuthActivity : FragmentActivity() {
         }
 
         setContent {
-            val dark = when (App.themeMode) {
-                ThemeMode.Light -> false
-                ThemeMode.Dark -> true
-                ThemeMode.System -> isSystemInDarkTheme()
-            }
-            val theme = AppThemes.of(App.themeColor)
-            MiuixTheme(colors = if (dark) theme.dark else theme.light) {
+            AutofillTheme {
                 AutofillAuthScreen(
                     activity = this,
                     parsed = parsed,
@@ -140,6 +137,32 @@ class AutofillAuthActivity : FragmentActivity() {
 }
 
 @Composable
+internal fun AutofillTheme(content: @Composable () -> Unit) {
+    val dark = when (App.themeMode) {
+        ThemeMode.Light -> false
+        ThemeMode.Dark -> true
+        ThemeMode.System -> isSystemInDarkTheme()
+    }
+    val theme = AppThemes.of(App.themeColor)
+    MiuixTheme(colors = if (dark) theme.dark else theme.light) {
+        // 与主界面一致：根层监听触摸刷新「最后操作时间」，否则在核对页停留过久会被自动锁定打断。
+        // 不消费事件，不影响子组件点击。
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                            App.markActivity()
+                        }
+                    }
+                },
+        ) { content() }
+    }
+}
+
+@Composable
 private fun AutofillAuthScreen(
     activity: FragmentActivity,
     parsed: ParsedForm,
@@ -179,10 +202,11 @@ private fun AutofillAuthScreen(
 }
 
 @Composable
-private fun AutofillUnlockContent(
+internal fun AutofillUnlockContent(
     activity: FragmentActivity,
     onUnlocked: () -> Unit,
     onCancel: () -> Unit,
+    explanation: String = "解锁后将自动填充当前应用的账号和密码",
 ) {
     var pw by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf("") }
@@ -229,7 +253,7 @@ private fun AutofillUnlockContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "解锁后将自动填充当前应用的账号和密码",
+                text = explanation,
                 fontSize = 13.sp,
                 color = vaultPalette().muted,
             )
