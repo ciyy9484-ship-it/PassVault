@@ -18,12 +18,57 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 应用图标切换：每个 alias 是一个桌面入口，在「设置 → 外观与主题 → 应用图标」里切换（见 data.LauncherIcons） -->
+        <activity-alias
+            android:name=".LauncherCards"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_cards"
+            android:roundIcon="@mipmap/ic_launcher_cards"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherKeyAmber"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_key_amber"
+            android:roundIcon="@mipmap/ic_launcher_key_amber"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherPuzzle"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_puzzle"
+            android:roundIcon="@mipmap/ic_launcher_puzzle"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherBook"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_book"
+            android:roundIcon="@mipmap/ic_launcher_book"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".autofill.PassVaultAutofillService"

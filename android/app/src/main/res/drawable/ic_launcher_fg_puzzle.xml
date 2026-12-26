@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 三块深色底板组成 2×2 网格，缺右上角；左上那块伸出一个圆头，正好嵌进白块的凹口 -->
+    <path
+        android:pathData="M33.75,29.74 H49.57 A4.01,4.01 0 0 1 53.58,33.75 V49.57 A4.01,4.01 0 0 1 49.57,53.58 H33.75 A4.01,4.01 0 0 1 29.74,49.57 V33.75 A4.01,4.01 0 0 1 33.75,29.74 Z"
+        android:fillColor="#3F8509"
+        android:fillAlpha="0.55" />
+    <path
+        android:pathData="M54.42,36.18 A5.48,5.48 0 1 1 54.42,47.14 A5.48,5.48 0 1 1 54.42,36.18 Z"
+        android:fillColor="#3F8509"
+        android:fillAlpha="0.55" />
+    <path
+        android:pathData="M33.75,54.42 H49.57 A4.01,4.01 0 0 1 53.58,58.43 V74.25 A4.01,4.01 0 0 1 49.57,78.26 H33.75 A4.01,4.01 0 0 1 29.74,74.25 V58.43 A4.01,4.01 0 0 1 33.75,54.42 Z"
+        android:fillColor="#3F8509"
+        android:fillAlpha="0.55" />
+    <path
+        android:pathData="M58.43,54.42 H74.25 A4.01,4.01 0 0 1 78.26,58.43 V74.25 A4.01,4.01 0 0 1 74.25,78.26 H58.43 A4.01,4.01 0 0 1 54.42,74.25 V58.43 A4.01,4.01 0 0 1 58.43,54.42 Z"
+        android:fillColor="#3F8509"
+        android:fillAlpha="0.55" />
+    <!-- 白块：右上角圆角方块，左缘一个向内凹的半圆，下缘一个向外凸的半圆 -->
+    <group android:translateY="1.7">
+    <path
+        android:pathData="M58.43,29.74 H74.25 Q78.26,29.74 78.26,33.75 V49.57 Q78.26,53.58 74.25,53.58 H54.42 V47.14 A5.48,5.48 0 0 0 54.42,36.18 V33.75 Q54.42,29.74 58.43,29.74 Z"
+        android:fillColor="#2F6A06"
+        android:fillAlpha="0.3" />
+    <path
+        android:pathData="M66.34,48.09 A5.48,5.48 0 1 1 66.34,59.06 A5.48,5.48 0 1 1 66.34,48.09 Z"
+        android:fillColor="#2F6A06"
+        android:fillAlpha="0.3" />
+    </group>
+        <path
+            android:pathData="M58.43,29.74 H74.25 Q78.26,29.74 78.26,33.75 V49.57 Q78.26,53.58 74.25,53.58 H54.42 V47.14 A5.48,5.48 0 0 0 54.42,36.18 V33.75 Q54.42,29.74 58.43,29.74 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="54"
+                    android:startY="29.74"
+                    android:endX="54"
+                    android:endY="53.58"
+                    android:startColor="#FFFFFF" android:endColor="#EDF7DE" />
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M66.34,48.09 A5.48,5.48 0 1 1 66.34,59.06 A5.48,5.48 0 1 1 66.34,48.09 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="54"
+                    android:startY="29.74"
+                    android:endX="54"
+                    android:endY="53.58"
+                    android:startColor="#FFFFFF" android:endColor="#EDF7DE" />
+            </aapt:attr>
+        </path>
+    <!-- 白块里的钥匙孔 -->
+    <path
+        android:pathData="M64.95,41.55 A2.47,2.47 0 1 1 67.73,41.55 L68.79,45.43 Q69.03,46.29 68.11,46.29 H64.56 Q63.65,46.29 63.89,45.43 Z"
+        android:fillColor="#5FAF1C"
+        android:fillAlpha="0.85" />
+</vector>

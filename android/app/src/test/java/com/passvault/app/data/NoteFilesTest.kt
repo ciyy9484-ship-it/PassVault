@@ -3,6 +3,7 @@ package com.passvault.app.data
 import java.io.ByteArrayInputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,6 +37,18 @@ class NoteFilesTest {
     fun `empty and tiny streams are fine`() {
         assertEquals(0, NoteFiles.readUpTo(ByteArrayInputStream(ByteArray(0)), 10).size)
         assertEquals(3, NoteFiles.readUpTo(ByteArrayInputStream(byteArrayOf(1, 2, 3)), 10).size)
+    }
+
+    @Test
+    fun `image attachments are detected by extension`() {
+        assertTrue(NoteFiles.isImage("photo.png"))
+        assertTrue(NoteFiles.isImage("PHOTO.JPG"))
+        assertTrue(NoteFiles.isImage("scan.jpeg"))
+        assertTrue(NoteFiles.isImage("shot.webp"))
+        assertFalse(NoteFiles.isImage("report.pdf"))
+        assertFalse(NoteFiles.isImage("notes.txt"))
+        assertFalse(NoteFiles.isImage("archive.zip"))
+        assertFalse(NoteFiles.isImage("noext"))
     }
 
     @Test

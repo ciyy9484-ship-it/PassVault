@@ -6,8 +6,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,13 +26,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.AnnotatedString
@@ -67,6 +75,7 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var previewAtt by remember { mutableStateOf<com.passvault.app.data.NoteAtts.Att?>(null) }
     LaunchedEffect(Unit) { shown = true }
     fun close() {
         if (!closing) {
@@ -115,6 +124,7 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
                     item = item,
                     onDismiss = { close() },
                     onRequestDelete = { showDelete = true },
+                    onPreviewImage = { previewAtt = it },
                 )
             }
         }
@@ -160,6 +170,85 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
                         ) { Text("删除") }
                     }
                 }
+            }
+        }
+        // 图片附件：应用内全屏查看，不跳外部应用
+        previewAtt?.let { att ->
+            NoteAttachmentViewer(att = att, onDismiss = { previewAtt = null })
+        }
+    }
+}
+
+/** 笔记图片附件的应用内查看器：全屏黑底，支持双指缩放/拖动，点关闭或返回键退出 */
+@Composable
+private fun NoteAttachmentViewer(att: com.passvault.app.data.NoteAtts.Att, onDismiss: () -> Unit) {
+    var bmp by remember(att.id) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var failed by remember(att.id) { mutableStateOf(false) }
+    var scale by remember(att.id) { mutableFloatStateOf(1f) }
+    var offset by remember(att.id) { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(att.id) {
+        val loaded = withContext(Dispatchers.IO) {
+            com.passvault.app.data.NoteFiles.read(App.appContext, att.id)?.let { bytes ->
+                runCatching {
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                }.getOrNull()
+            }
+        }
+        bmp = loaded
+        failed = loaded == null
+    }
+    BackHandler { onDismiss() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xF2000000))
+            .pointerInput(att.id) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    scale = (scale * zoom).coerceIn(1f, 5f)
+                    offset = if (scale > 1f) offset + pan else Offset.Zero
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        val loaded = bmp
+        if (loaded != null) {
+            Image(
+                bitmap = loaded,
+                contentDescription = att.name,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    },
+                contentScale = ContentScale.Fit,
+            )
+        } else {
+            Text(
+                if (failed) "无法打开这张图片" else "图片加载中…",
+                color = Color.White,
+                fontSize = 14.sp,
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(16.dp),
+        ) {
+            Text(
+                att.name,
+                color = Color.White,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onDismiss) {
+                VaultGlyph(VaultIcon.Clear, Color.White)
             }
         }
     }
@@ -217,7 +306,12 @@ internal fun detailRows(item: VaultItem): List<DetailRow> {
 }
 
 @Composable
-private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete: () -> Unit) {
+private fun SheetContent(
+    item: VaultItem,
+    onDismiss: () -> Unit,
+    onRequestDelete: () -> Unit,
+    onPreviewImage: (com.passvault.app.data.NoteAtts.Att) -> Unit,
+) {
     val dataVersion = App.dataVersion // 收藏切换后驱动 ❤️/🤍 刷新
     val clipboard = LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -317,22 +411,27 @@ private fun SheetContent(item: VaultItem, onDismiss: () -> Unit, onRequestDelete
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            // 解密要读整个附件：放 IO 线程，大文件不会卡住点击
-                            App.scope.launch {
-                                val intent = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                                            setDataAndType(
-                                                com.passvault.app.data.NoteFiles.providerUri(App.appContext, att.id, att.name),
-                                                com.passvault.app.data.NoteFiles.mimeOf(att.name),
-                                            )
-                                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                    }.getOrNull()
+                            if (com.passvault.app.data.NoteFiles.isImage(att.name)) {
+                                // 图片附件在应用内全屏查看，不跳外部应用
+                                onPreviewImage(att)
+                            } else {
+                                // 解密要读整个附件：放 IO 线程，大文件不会卡住点击
+                                App.scope.launch {
+                                    val intent = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                                                setDataAndType(
+                                                    com.passvault.app.data.NoteFiles.providerUri(App.appContext, att.id, att.name),
+                                                    com.passvault.app.data.NoteFiles.mimeOf(att.name),
+                                                )
+                                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                        }.getOrNull()
+                                    }
+                                    val opened = intent != null && runCatching { App.appContext.startActivity(intent) }.isSuccess
+                                    if (!opened) App.toast("无法打开此附件")
                                 }
-                                val opened = intent != null && runCatching { App.appContext.startActivity(intent) }.isSuccess
-                                if (!opened) App.toast("无法打开此附件")
                             }
                         }
                         .padding(vertical = 6.dp),

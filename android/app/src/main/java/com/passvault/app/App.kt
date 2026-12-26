@@ -21,6 +21,7 @@ import com.passvault.app.data.DavException
 import com.passvault.app.data.Interop
 import com.passvault.app.data.KdbxVault
 import com.passvault.app.data.KeystoreBox
+import com.passvault.app.data.LauncherIcons
 import com.passvault.app.data.NOTES_TYPES
 import com.passvault.app.data.NoteSort
 import com.passvault.app.data.Prefs
@@ -106,6 +107,9 @@ object App {
     var themeColor by mutableStateOf(AppThemes.default.id)
     var themeMode by mutableStateOf(ThemeMode.System)
 
+    /** 应用图标 id（见 data.LauncherIcons）；切换时同步启用对应的 activity-alias */
+    var appIcon by mutableStateOf(LauncherIcons.default.id)
+
     /** 切换颜色主题：未知 id 回退默认，并持久化到 Prefs */
     fun applyThemeColor(id: String) {
         val valid = AppThemes.of(id).id
@@ -117,6 +121,14 @@ object App {
     fun applyThemeMode(mode: ThemeMode) {
         themeMode = mode
         Prefs.setThemeMode(appContext, mode.id)
+    }
+
+    /** 切换应用图标：未知 id 回退默认，持久化到 Prefs 并切换桌面入口 alias */
+    fun applyAppIcon(id: String) {
+        val valid = LauncherIcons.of(id).id
+        appIcon = valid
+        Prefs.setAppIcon(appContext, valid)
+        LauncherIcons.apply(appContext, valid)
     }
 
     /** 原地修改 items（删除/收藏/保存）后自增，驱动依赖它的列表立即刷新 */
@@ -158,6 +170,9 @@ object App {
         // 恢复外观设置：未知/未设置的主题 id 回退到默认主题
         themeColor = AppThemes.of(Prefs.themeColor(appContext)).id
         themeMode = ThemeMode.of(Prefs.themeMode(appContext))
+        // 恢复应用图标：把桌面入口 alias 同步到已保存的选择（默认状态下不会改动任何组件）
+        appIcon = LauncherIcons.of(Prefs.appIcon(appContext)).id
+        LauncherIcons.apply(appContext, appIcon)
         clearShareCache()
         // 全应用唯一的 TOTP 秒级心跳（列表 chip 共享，避免每秒 N 个协程）
         com.passvault.app.ui.TotpTicker.start(scope)
@@ -1763,6 +1778,8 @@ object App {
         // 设置已清空：内存里的外观状态也回到默认，界面和 Prefs 保持一致
         themeColor = AppThemes.default.id
         themeMode = ThemeMode.System
+        appIcon = LauncherIcons.default.id
+        LauncherIcons.apply(appContext, appIcon)
         KeystoreBox.wipe()
         // 笔记图片/附件、运行日志、图标缓存也属于本机数据，一并清理
         AppLog.clear()

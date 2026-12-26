@@ -24,6 +24,7 @@ object Prefs {
     private const val K_ONLINE_ICONS = "online_icons"
     private const val K_THEME_COLOR = "theme_color"
     private const val K_THEME_MODE = "theme_mode"
+    private const val K_APP_ICON = "app_icon"
     private const val K_PASSWORD_SORT = "password_sort"
     private const val K_TAG_ORDER = "tag_order"
     private const val K_CLIP_CLEAR_SEC = "clip_clear_sec"
@@ -188,6 +189,11 @@ object Prefs {
     fun themeMode(ctx: Context) = sp(ctx).getString(K_THEME_MODE, "") ?: ""
 
     fun setThemeMode(ctx: Context, mode: String) = sp(ctx).edit().putString(K_THEME_MODE, mode).apply()
+
+    /** 应用图标 id（取值见 LauncherIcons）；空/未知时回退默认图标 */
+    fun appIcon(ctx: Context) = sp(ctx).getString(K_APP_ICON, "") ?: ""
+
+    fun setAppIcon(ctx: Context, id: String) = sp(ctx).edit().putString(K_APP_ICON, id).apply()
 
     // ---------- Bitwarden 会话 ----------
     // 只保存服务器/邮箱/设备号与经 Keystore 包裹的会话材料；主密码永不落盘。

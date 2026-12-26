@@ -108,6 +108,9 @@ object NoteFiles {
         return out.toByteArray()
     }
 
+    /** 按扩展名判断附件是否为图片（与 mimeOf 的图片分支一致） */
+    fun isImage(name: String): Boolean = mimeOf(name).startsWith("image/")
+
     fun mimeOf(name: String): String = when {
         name.endsWith(".pdf", true) -> "application/pdf"
         name.endsWith(".txt", true) -> "text/plain"

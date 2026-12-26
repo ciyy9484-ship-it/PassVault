@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 书壳：左侧书脊 + 右侧页 -->
+    <group android:translateY="2.1">
+    <path
+        android:pathData="M35.02,30.16 H72.98 A4.85,4.85 0 0 1 77.84,35.02 V72.98 A4.85,4.85 0 0 1 72.98,77.84 H35.02 A4.85,4.85 0 0 1 30.16,72.98 V35.02 A4.85,4.85 0 0 1 35.02,30.16 Z"
+        android:fillColor="#5C3A1B"
+        android:fillAlpha="0.35" />
+    </group>
+        <path
+            android:pathData="M35.02,30.16 H72.98 A4.85,4.85 0 0 1 77.84,35.02 V72.98 A4.85,4.85 0 0 1 72.98,77.84 H35.02 A4.85,4.85 0 0 1 30.16,72.98 V35.02 A4.85,4.85 0 0 1 35.02,30.16 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="54"
+                    android:startY="30.59"
+                    android:endX="54"
+                    android:endY="79.1"
+                    android:startColor="#FFFFFF" android:endColor="#F3EADF" />
+            </aapt:attr>
+        </path>
+    <path
+        android:pathData="M34.59,30.16 H34.8 A4.43,4.43 0 0 1 39.23,34.59 V73.41 A4.43,4.43 0 0 1 34.8,77.84 H34.59 A4.43,4.43 0 0 1 30.16,73.41 V34.59 A4.43,4.43 0 0 1 34.59,30.16 Z"
+        android:fillColor="#855C33"
+        android:fillAlpha="0.5" />
+    <!-- 书页横线：只在上半部，避开右下锁扣 -->
+    <path
+        android:pathData="M43.24,37.55 H72.35"
+        android:strokeColor="#855C33"
+        android:strokeWidth="0.95"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M43.24,43.24 H72.35"
+        android:strokeColor="#855C33"
+        android:strokeWidth="0.95"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M43.24,48.94 H72.35"
+        android:strokeColor="#855C33"
+        android:strokeWidth="0.95"
+        android:strokeLineCap="round" />
+    <!-- 锁扣：右侧偏下一块方形 + 中心钥匙孔 -->
+    <group android:translateY="1.7">
+    <path
+        android:pathData="M61.8,56.95 H76.15 A4.22,4.22 0 0 1 80.37,61.17 V71.3 A4.22,4.22 0 0 1 76.15,75.52 H61.8 A4.22,4.22 0 0 1 57.59,71.3 V61.17 A4.22,4.22 0 0 1 61.8,56.95 Z"
+        android:fillColor="#5C3A1B"
+        android:fillAlpha="0.35" />
+    </group>
+        <path
+            android:pathData="M61.8,56.95 H76.15 A4.22,4.22 0 0 1 80.37,61.17 V71.3 A4.22,4.22 0 0 1 76.15,75.52 H61.8 A4.22,4.22 0 0 1 57.59,71.3 V61.17 A4.22,4.22 0 0 1 61.8,56.95 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="54"
+                    android:startY="30.59"
+                    android:endX="54"
+                    android:endY="79.1"
+                    android:startColor="#FFFFFF" android:endColor="#F3EADF" />
+            </aapt:attr>
+        </path>
+    <path
+        android:pathData="M68.98,60.96 A3.16,3.16 0 1 1 68.98,67.29 A3.16,3.16 0 1 1 68.98,60.96 Z"
+        android:fillColor="#855C33"
+        android:fillAlpha="0.75" />
+    <path
+        android:pathData="M68.98,66.66 H68.98 A1.27,1.27 0 0 1 70.24,67.92 V70.66 A1.27,1.27 0 0 1 68.98,71.93 H68.98 A1.27,1.27 0 0 1 67.71,70.66 V67.92 A1.27,1.27 0 0 1 68.98,66.66 Z"
+        android:fillColor="#855C33"
+        android:fillAlpha="0.75" />
+</vector>

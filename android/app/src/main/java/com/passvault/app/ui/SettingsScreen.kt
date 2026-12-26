@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,13 +33,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
+import com.passvault.app.R
+import com.passvault.app.data.LauncherIcons
 import com.passvault.app.applyCaptureProtection
 import com.passvault.app.rememberActivity
 import com.passvault.app.data.Prefs
@@ -765,6 +772,32 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 )
                             }
                         }
+                        VaultSection(text = "应用图标")
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            ) {
+                                LauncherIcons.all.chunked(4).forEach { row ->
+                                    Row(Modifier.fillMaxWidth()) {
+                                        row.forEach { option ->
+                                            IconOption(
+                                                option = option,
+                                                selected = App.appIcon == option.id,
+                                                modifier = Modifier.weight(1f),
+                                                onClick = { App.applyAppIcon(option.id) },
+                                            )
+                                        }
+                                        repeat(4 - row.size) { Box(Modifier.weight(1f)) }
+                                    }
+                                }
+                                Text(
+                                    "当前：${LauncherIcons.of(App.appIcon).name} · 点击立即切换，桌面图标会短暂刷新",
+                                    fontSize = 13.sp,
+                                    color = vaultPalette().muted,
+                                    modifier = Modifier.padding(start = 6.dp, top = 8.dp),
+                                )
+                            }
+                        }
                     }
 
                     "trash" -> {
@@ -1416,4 +1449,77 @@ private fun ThemeOption(
             modifier = Modifier.padding(top = 6.dp),
         )
     }
+}
+
+/** 设置页里的单个应用图标选项：图标预览 + 名称，选中时外圈描边并显示对勾 */
+@Composable
+private fun IconOption(
+    option: LauncherIcons.Option,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val preview = remember(option.id) {
+        runCatching {
+            ContextCompat.getDrawable(ctx, launcherIconRes(option.id))?.toBitmap(96, 96)?.asImageBitmap()
+        }.getOrNull()
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .then(
+                    if (selected) {
+                        Modifier
+                            .border(2.dp, vaultPalette().accent, RoundedCornerShape(14.dp))
+                            .padding(3.dp)
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (preview != null) {
+                Image(
+                    bitmap = preview,
+                    contentDescription = option.name,
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(18.dp)
+                        .background(vaultPalette().accent, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VaultGlyph(VaultIcon.Check, vaultContrastForeground(vaultPalette().accent))
+                }
+            }
+        }
+        Text(
+            option.name,
+            fontSize = 12.sp,
+            color = if (selected) vaultPalette().accent else vaultPalette().text,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+
+/** 应用图标选项对应的 mipmap 资源（自适应图标） */
+private fun launcherIconRes(id: String): Int = when (id) {
+    "key_amber" -> R.mipmap.ic_launcher_key_amber
+    "puzzle" -> R.mipmap.ic_launcher_puzzle
+    "book" -> R.mipmap.ic_launcher_book
+    else -> R.mipmap.ic_launcher_cards
 }
