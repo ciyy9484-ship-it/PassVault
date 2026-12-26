@@ -140,6 +140,22 @@ class AutofillLogicTest {
     }
 
     @Test
+    fun matcher_recognizesAospChromiumAndUcMobileCaseSensitive() {
+        val site = item("site", "Portal", url = "https://5sim.net/login")
+        // AOSP / 系统内置 Chromium 浏览器必须按网页域名匹配（真实站点不弹候选的直接根因）
+        for (browser in listOf("com.android.chromium", "com.android.webview", "com.google.android.webview")) {
+            assertEquals(
+                "browser=$browser",
+                listOf("site"),
+                AutofillMatcher.match(listOf(site), browser, "5sim.net").map { it.item.id },
+            )
+        }
+        // UC 浏览器真实包名是 com.UCMobile（大小写敏感）；com.ucmobile 是历史拼写，两者都要认
+        assertEquals(listOf("site"), AutofillMatcher.match(listOf(site), "com.UCMobile", "5sim.net").map { it.item.id })
+        assertEquals(listOf("site"), AutofillMatcher.match(listOf(site), "com.ucmobile", "5sim.net").map { it.item.id })
+    }
+
+    @Test
     fun matcher_nonBrowserRequiresExplicitPackageBinding() {
         val pkg = "com.example.reader"
         val items = listOf(

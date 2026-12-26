@@ -36,8 +36,12 @@ internal object AutofillMatcher {
         "com.microsoft.emmx", "com.brave.browser", "com.opera.browser",
         "com.sec.android.app.sbrowser", "com.android.browser", "com.kiwibrowser.browser",
         "com.vivaldi.browser", "com.duckduckgo.mobile.android", "com.ecosia.android",
-        "com.tencent.mtt", "com.ucmobile", "com.quark.browser",
+        "com.tencent.mtt", "com.ucmobile", "com.UCMobile", "com.quark.browser",
         "com.miui.browser", "com.huawei.browser", "com.heytap.browser",
+        // AOSP / 系统内置 Chromium 浏览器（模拟器、原生系统、部分定制 ROM 的默认浏览器）
+        "com.android.chromium",
+        // 系统 WebView 壳（部分设备上以独立 Activity 形式提供浏览入口）
+        "com.android.webview", "com.google.android.webview",
     )
 
     /** 完整包名精确匹配，区分大小写；空包名、带空白或前后缀都不在白名单内。 */
