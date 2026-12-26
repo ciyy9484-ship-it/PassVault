@@ -292,8 +292,11 @@ fun copySensitive(context: android.content.Context, text: String): Boolean = try
     val cm = context.getSystemService(android.content.ClipboardManager::class.java)
     if (cm == null) false else {
         val clip = android.content.ClipData.newPlainText(CLIP_LABEL, text)
-        clip.description.extras = android.os.PersistableBundle().apply {
-            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        // 敏感标记只影响系统剪贴板预览；个别 ROM 上写 extras 会抛异常，不能因此让整次复制失败
+        runCatching {
+            clip.description.extras = android.os.PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
         }
         cm.setPrimaryClip(clip)
         clipClearTask?.let { clipHandler.removeCallbacks(it) }

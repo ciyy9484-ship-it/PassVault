@@ -323,8 +323,10 @@ private fun SheetContent(
     val context = androidx.compose.ui.platform.LocalContext.current
 
     fun copy(text: String, sensitive: Boolean = false) {
-        if (sensitive) copySensitive(context, text) else clipboard.setText(AnnotatedString(text))
-        App.toast("已复制")
+        val ok = if (sensitive) copySensitive(context, text) else {
+            runCatching { clipboard.setText(AnnotatedString(text)) }.isSuccess
+        }
+        App.toast(if (ok) "已复制" else "复制失败，请重试")
     }
 
     val rows = detailRows(item)
@@ -474,8 +476,11 @@ private fun SheetContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        copySensitive(context, item.fields["content"]!!)
-                        App.toast("全文已复制（${com.passvault.app.data.Prefs.clipClearSec(context)} 秒后自动清除）")
+                        val ok = copySensitive(context, item.fields["content"]!!)
+                        App.toast(
+                            if (ok) "全文已复制（${com.passvault.app.data.Prefs.clipClearSec(context)} 秒后自动清除）"
+                            else "复制失败，请重试"
+                        )
                     }
                     .padding(vertical = 6.dp),
             ) {
