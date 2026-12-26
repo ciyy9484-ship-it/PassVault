@@ -58,6 +58,6 @@ internal object BrowserSave {
             for (i in 0 until node.childCount) collect(node.getChildAt(i))
         }
         for (i in 0 until structure.windowNodeCount) collect(structure.getWindowNodeAt(i).rootViewNode)
-        return form.read(values::get)
+        return form.read(values::get, browserTag(state.getString("browser")))
     }
 }

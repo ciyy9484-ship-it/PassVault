@@ -25,6 +25,33 @@ internal fun loginOrigin(raw: String?, scheme: String? = null, stored: Boolean =
     return origin.takeIf { UrlPolicy.error(it) == null }
 }
 
+/** 浏览器包名 → 标签名；未知包名直接用包名，至少能看出是哪个应用保存的 */
+internal fun browserTag(packageName: String?): String? {
+    val pkg = packageName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return when (pkg) {
+        "com.brave.browser", "com.brave.browser_beta", "com.brave.browser_nightly" -> "Brave"
+        "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix", "org.mozilla.focus" -> "Firefox"
+        "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary" -> "Chrome"
+        "com.microsoft.emmx" -> "Edge"
+        "com.sec.android.app.sbrowser", "com.sec.android.app.sbrowser.beta" -> "Samsung Internet"
+        "com.kiwibrowser.browser", "com.kiwi.browser" -> "Kiwi"
+        "com.vivaldi.browser" -> "Vivaldi"
+        "org.chromium.chrome" -> "Chromium"
+        "com.opera.browser", "com.opera.browser.beta", "com.opera.mini.native" -> "Opera"
+        "com.duckduckgo.mobile.android" -> "DuckDuckGo"
+        "com.ecosia.android" -> "Ecosia"
+        "com.qwant.liberty" -> "Qwant"
+        "com.miui.browser", "com.mi.globalbrowser" -> "小米浏览器"
+        "com.huawei.browser" -> "华为浏览器"
+        "com.heytap.browser" -> "OPPO 浏览器"
+        "com.tencent.mtt" -> "QQ 浏览器"
+        "com.ucmobile", "com.UCMobile", "com.uc.browser.en" -> "UC 浏览器"
+        "com.quark.browser" -> "夸克"
+        "com.android.browser" -> "浏览器"
+        else -> pkg
+    }
+}
+
 internal enum class PasswordRole { PASSWORD, CURRENT, NEW, CONFIRM }
 
 /** 只考虑一个表单的密码；新密码和确认框必须一致，绝不能拿旧密码兜底。 */
@@ -46,8 +73,8 @@ internal fun <T> selectPasswordFields(fields: Map<T, PasswordRole>): List<T> {
 
 /** AutofillId 在单测里用普通字符串代替。没有唯一账号时，宁可让用户补填。 */
 internal data class BrowserForm<T>(val origin: String, val username: T?, val passwords: List<T>) {
-    fun read(value: (T) -> CharSequence?): BrowserLogin? =
-        BrowserLogin.from(origin, username?.let(value), passwords.map(value))
+    fun read(value: (T) -> CharSequence?, browser: String? = null): BrowserLogin? =
+        BrowserLogin.from(origin, username?.let(value), passwords.map(value), browser)
 }
 
 internal class BrowserFields<T> {
@@ -106,14 +133,19 @@ internal class BrowserLogin private constructor(
     val origin: String,
     val username: String,
     private val password: CharArray,
+    val browser: String? = null,
 ) {
     companion object {
-        fun from(origin: String, username: CharSequence?, passwords: List<CharSequence?>): BrowserLogin? {
+        fun from(
+            origin: String, username: CharSequence?, passwords: List<CharSequence?>, browser: String? = null,
+        ): BrowserLogin? {
             val first = passwords.firstOrNull() ?: return null
             if (passwords.size > 2 || first.length !in 1..4096 || first.isBlank()) return null
             if (passwords.any { it == null || !first.contentEquals(it) }) return null
             val account = username?.toString()?.trim().orEmpty()
-            return BrowserLogin(origin, account.takeIf(::validAccount).orEmpty(), CharArray(first.length) { first[it] })
+            return BrowserLogin(
+                origin, account.takeIf(::validAccount).orEmpty(), CharArray(first.length) { first[it] }, browser,
+            )
         }
 
         private fun validAccount(text: String) = text.length in 1..320 && text.none { it.isISOControl() }
@@ -147,11 +179,13 @@ internal class BrowserLogin private constructor(
                 title = origin.substringAfter("://")
                 fields["url"] = origin
                 fields["username"] = account.trim()
+                browser?.let { tags = listOf(it) }
             }
             is LoginDecision.Update -> {
                 val old = items.singleOrNull { it.id == confirmed.id } ?: return null
                 old.copy(fields = LinkedHashMap(old.fields)).apply {
                     History.record(fields, History.PASSWORD_ACTION, fields["password"])
+                    if (browser != null && browser !in tags) tags = tags + browser
                 }
             }
             else -> return null

@@ -223,6 +223,91 @@ class BrowserLoginTest {
     }
 
     @Test
+    fun browserTag_mapsKnownBrowsersAndFallsBackToPackageName() {
+        assertEquals("Brave", browserTag("com.brave.browser"))
+        assertEquals("Firefox", browserTag("org.mozilla.firefox"))
+        assertEquals("Chrome", browserTag("com.android.chrome"))
+        assertEquals("Edge", browserTag("com.microsoft.emmx"))
+        assertEquals("Samsung Internet", browserTag("com.sec.android.app.sbrowser"))
+        assertEquals("Kiwi", browserTag("com.kiwibrowser.browser"))
+        assertEquals("Vivaldi", browserTag("com.vivaldi.browser"))
+        assertEquals("Opera", browserTag("com.opera.browser"))
+        assertEquals("DuckDuckGo", browserTag("com.duckduckgo.mobile.android"))
+        assertEquals("Ecosia", browserTag("com.ecosia.android"))
+        assertEquals("小米浏览器", browserTag("com.miui.browser"))
+        assertEquals("华为浏览器", browserTag("com.huawei.browser"))
+        assertEquals("OPPO 浏览器", browserTag("com.heytap.browser"))
+        assertEquals("QQ 浏览器", browserTag("com.tencent.mtt"))
+        assertEquals("UC 浏览器", browserTag("com.ucmobile"))
+        assertEquals("夸克", browserTag("com.quark.browser"))
+        assertEquals("浏览器", browserTag("com.android.browser"))
+        assertEquals("com.example.browser", browserTag("com.example.browser"))
+        assertNull(browserTag(null))
+        assertNull(browserTag("  "))
+    }
+
+    @Test
+    fun browserTag_coversEveryTrustedBrowserPackage() {
+        val trusted = listOf(
+            "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary",
+            "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.focus",
+            "com.microsoft.emmx", "com.brave.browser", "com.opera.browser",
+            "com.sec.android.app.sbrowser", "com.android.browser", "com.kiwibrowser.browser",
+            "com.vivaldi.browser", "com.duckduckgo.mobile.android", "com.ecosia.android",
+            "com.tencent.mtt", "com.ucmobile", "com.quark.browser",
+            "com.miui.browser", "com.huawei.browser", "com.heytap.browser",
+        )
+        for (pkg in trusted) {
+            assertTrue("白名单缺少 $pkg", AutofillMatcher.isBrowserPackage(pkg))
+            val tag = browserTag(pkg)
+            assertNotNull(tag)
+            assertTrue("$pkg 应映射为可读名称而不是包名", tag != pkg)
+        }
+    }
+
+    @Test
+    fun prepare_tagsNewEntryWithSourceBrowser() {
+        val login = requireNotNull(
+            BrowserLogin.from("https://github.com", "bob@example.com", listOf("pw-new", "pw-new"), "Brave"),
+        )
+        val decision = login.decide(emptyList(), "bob@example.com", both)
+        val item = login.prepare(emptyList(), "bob@example.com", both, decision) { VaultItem(id = "new", type = "password") }
+        assertEquals(listOf("Brave"), item!!.tags)
+    }
+
+    @Test
+    fun prepare_addsBrowserTagOnUpdateWithoutDuplicating() {
+        val original = item("1", "https://github.com", password = "old-secret")
+        original.tags = listOf("工作")
+        val login = requireNotNull(
+            BrowserLogin.from("https://github.com", "alice@example.com", listOf("pw-new", "pw-new"), "Firefox"),
+        )
+        val items = listOf(original)
+        val decision = login.decide(items, "alice@example.com", both)
+        val updated = login.prepare(items, "alice@example.com", both, decision) { error("must not create") }
+        assertEquals(listOf("工作", "Firefox"), updated!!.tags)
+        // 已有同一浏览器标签时不重复添加
+        original.tags = listOf("Firefox")
+        val again = login.prepare(listOf(original), "alice@example.com", both, decision) { error("must not create") }
+        assertEquals(listOf("Firefox"), again!!.tags)
+    }
+
+    @Test
+    fun prepare_withoutBrowserLeavesTagsUnchanged() {
+        val original = item("1", "https://github.com", password = "old-secret")
+        original.tags = listOf("工作")
+        val login = login("https://github.com", "pw-new")
+        val items = listOf(original)
+        val decision = login.decide(items, "alice@example.com", both)
+        val updated = login.prepare(items, "alice@example.com", both, decision) { error("must not create") }
+        assertEquals(listOf("工作"), updated!!.tags)
+        val created = login.prepare(
+            emptyList(), "bob@example.com", both, login.decide(emptyList(), "bob@example.com", both),
+        ) { VaultItem(id = "new", type = "password") }
+        assertEquals(emptyList<String>(), created!!.tags)
+    }
+
+    @Test
     fun prepare_rejectsAConfirmationThatNoLongerMatchesTheVault() {
         val original = item("1", "https://github.com", password = "old-secret")
         val login = login("https://github.com", "pw-new")

@@ -246,6 +246,9 @@ class BrowserSaveActivity : FragmentActivity() {
                         Column(Modifier.weight(1f)) {
                             Text("网站", color = colors.muted, fontSize = 13.sp)
                             Text(login.origin, color = colors.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            login.browser?.let { browser ->
+                                Text("来源：$browser", color = colors.muted, fontSize = 13.sp)
+                            }
                         }
                     }
                     VaultCard {
