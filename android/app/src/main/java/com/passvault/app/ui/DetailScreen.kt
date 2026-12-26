@@ -9,6 +9,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -179,7 +181,7 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
     }
 }
 
-/** 笔记图片附件的应用内查看器：全屏黑底，支持双指缩放/拖动，点关闭或返回键退出 */
+/** 笔记图片附件的应用内查看器：全屏黑底，支持双指缩放/拖动，点空白处、关闭按钮或返回键退出 */
 @Composable
 private fun NoteAttachmentViewer(att: com.passvault.app.data.NoteAtts.Att, onDismiss: () -> Unit) {
     var bmp by remember(att.id) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -202,6 +204,9 @@ private fun NoteAttachmentViewer(att: com.passvault.app.data.NoteAtts.Att, onDis
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xF2000000))
+            .pointerInput(att.id) {
+                detectTapGestures(onTap = { onDismiss() })
+            }
             .pointerInput(att.id) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     scale = (scale * zoom).coerceIn(1f, 5f)
@@ -237,7 +242,8 @@ private fun NoteAttachmentViewer(att: com.passvault.app.data.NoteAtts.Att, onDis
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .padding(16.dp),
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             Text(
                 att.name,
