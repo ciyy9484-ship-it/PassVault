@@ -230,4 +230,76 @@ class AutofillLogicTest {
         assertEquals(8, clamped.length)
         assertTrue(clamped.endsWith("…"))
     }
+
+    @Test
+    fun matcher_multiTenantSuffixesNeverCrossMatch() {
+        // 多租户托管平台：每个子域是独立站点，绝不能按 base 域互相匹配
+        val ai = item("ai", "Alice Pages", url = "https://alice.github.io")
+        assertEquals(
+            emptyList<String>(),
+            AutofillMatcher.match(listOf(ai), packageName = "com.microsoft.emmx", webDomain = "bob.github.io")
+                .map { it.item.id },
+        )
+        // 相邻的多租户后缀同样互不命中
+        val otherIo = item("o", "Foo", url = "https://foo.github.io")
+        assertEquals(
+            emptyList<String>(),
+            AutofillMatcher.match(listOf(otherIo), packageName = "com.microsoft.emmx", webDomain = "bar.github.io")
+                .map { it.item.id },
+        )
+        val vercel = item("v", "CNAME", url = "https://cname.vercel.app")
+        assertEquals(
+            emptyList<String>(),
+            AutofillMatcher.match(listOf(vercel), packageName = "com.microsoft.emmx", webDomain = "other.vercel.app")
+                .map { it.item.id },
+        )
+        // netlify.app / pages.dev / herokuapp.com / blogspot.com 各至少一条反例
+        listOf(
+            "https://site-a.netlify.app" to "site-b.netlify.app",
+            "https://proj-a.pages.dev" to "proj-b.pages.dev",
+            "https://app-a.herokuapp.com" to "app-b.herokuapp.com",
+            "https://a-part.blogspot.com" to "b-part.blogspot.com",
+        ).forEach { (saved, target) ->
+            val savedItem = item("s", "Saved", url = saved)
+            assertEquals(
+                "应为空: $saved vs $target",
+                emptyList<String>(),
+                AutofillMatcher.match(listOf(savedItem), packageName = "com.microsoft.emmx", webDomain = target)
+                    .map { it.item.id },
+            )
+        }
+    }
+
+    @Test
+    fun matcher_multiTenantSameHostStillMatchesAndRanksAboveSubdomain() {
+        // 多租户站点的同一主机名仍需命中
+        val sameHost = item("same", "Alice Pages", url = "https://alice.github.io/login")
+        assertEquals(
+            listOf("same"),
+            AutofillMatcher.match(listOf(sameHost), packageName = "com.microsoft.emmx", webDomain = "alice.github.io")
+                .map { it.item.id },
+        )
+        // 正例：同注册域子域可低分命中，但必须排在精确命中之后。
+        // 目标页 gist.github.com：条目存 gist.github.com 是精确命中(100+)，
+        // 条目存 github.com 只是 base 域相近(80+)，排序必须让精确命中在前。
+        val exact = item("exact", "GitHub Gist", url = "https://gist.github.com", updatedAt = 10)
+        val base = item("base", "GitHub", url = "https://github.com", updatedAt = 20)
+        val matches = AutofillMatcher.match(
+            items = listOf(base, exact),
+            packageName = "com.microsoft.emmx",
+            webDomain = "gist.github.com",
+        )
+        assertEquals(listOf("exact", "base"), matches.map { it.item.id })
+        assertTrue(matches[0].score > matches[1].score)
+        assertTrue(matches[1].score >= 80)
+    }
+
+    @Test
+    fun matcher_multiTenantBaseDomainKeepsFullHost() {
+        assertEquals("alice.github.io", AutofillMatcher.baseDomain("alice.github.io"))
+        assertEquals("cname.vercel.app", AutofillMatcher.baseDomain("cname.vercel.app"))
+        // 普通域名行为不受影响
+        assertEquals("example.com.cn", AutofillMatcher.baseDomain("login.example.com.cn"))
+        assertEquals("example.com", AutofillMatcher.baseDomain("www.example.com"))
+    }
 }

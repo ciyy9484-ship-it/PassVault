@@ -1,6 +1,7 @@
 package com.passvault.app.data
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -60,6 +61,7 @@ object AppLog {
     fun log(tag: String, message: String, t: Throwable? = null) {
         val line = format(tag, message, t)
         remember(line)
+        mirrorToLogcat(tag, message, t)
         io.execute { write(line) }
     }
 
@@ -67,7 +69,22 @@ object AppLog {
     fun logSync(tag: String, message: String, t: Throwable? = null) {
         val line = format(tag, message, t)
         remember(line)
+        mirrorToLogcat(tag, message, t)
         write(line)
+    }
+
+    /**
+     * 同时打到 logcat（tag 为业务标签，如 autofill），
+     * 这样 adb logcat -s autofill 与 app.log 两条取证通道都可用。
+     */
+    private fun mirrorToLogcat(tag: String, message: String, t: Throwable?) {
+        try {
+            val safeTag = tag.take(23).ifBlank { "PassVault" }
+            if (t == null) Log.d(safeTag, message.take(MAX_MESSAGE))
+            else Log.w(safeTag, message.take(MAX_MESSAGE), t)
+        } catch (_: Throwable) {
+            // 日志失败不能影响业务
+        }
     }
 
     private fun write(line: String) {

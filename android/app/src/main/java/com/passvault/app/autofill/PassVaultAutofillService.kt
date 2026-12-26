@@ -44,7 +44,19 @@ class PassVaultAutofillService : AutofillService() {
             val options = browserSaveOptions(this)
             val parsed = AutofillParser.parse(context?.structure, forBrowserSave = options.enabled)
             val form = parsed.loginForm?.takeIf { worthOffering(it, App.vault?.items, options) }
+            // 提前 return 前必须留痕：否则「服务没被调用」和「字段没认出来」在日志上分不开。
+            AppLog.log(
+                "autofill",
+                "probe pkg=${parsed.packageName} domain=${parsed.webDomain} " +
+                    "user=${parsed.usernameIds.size} pw=${parsed.passwordIds.size} " +
+                    "otp=${parsed.otpIds.size} form=${form != null} enabled=${options.enabled}",
+            )
             if (context == null || parsed.packageName == packageName || (!parsed.hasFillableFields && form == null)) {
+                AppLog.log(
+                    "autofill",
+                    "skip fill: context=${context != null} self=${parsed.packageName == packageName} " +
+                        "fields=${parsed.hasFillableFields} form=${form != null}",
+                )
                 callback.onSuccess(null)
                 return
             }

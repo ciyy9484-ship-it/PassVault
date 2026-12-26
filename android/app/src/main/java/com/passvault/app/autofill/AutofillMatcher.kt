@@ -51,6 +51,25 @@ internal object AutofillMatcher {
         "com.hk", "com.tw", "com.au", "com.sg", "com.br",
     )
 
+    /**
+     * 多租户公共后缀：不同用户各占一个子域的托管平台。
+     * alice.github.io 与 bob.github.io 属于不同站点，绝不能按 base 域互相匹配，
+     * 否则会把 A 用户的密码填到 B 用户的站点上。
+     * 这些后缀在 baseDomain 里必须原样保留完整主机名。
+     */
+    private val MULTI_TENANT_SUFFIXES = setOf(
+        "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev",
+        "herokuapp.com", "blogspot.com", "web.app", "firebaseapp.com",
+        "azurewebsites.net", "cloudfront.net", "s3.amazonaws.com",
+        "workers.dev", "glitch.me", "repl.co", "onrender.com",
+    )
+
+    /** host 是否落在多租户公共后缀下（至少两级子域，如 alice.github.io） */
+    internal fun isMultiTenantHost(host: String): Boolean {
+        val clean = host.trim().trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
+        return MULTI_TENANT_SUFFIXES.any { suffix -> clean.length > suffix.length + 1 && clean.endsWith(".$suffix") }
+    }
+
     /** 列出所有可填充的未删除条目（供选择页搜索使用） */
     fun allFillable(items: List<VaultItem>): List<VaultItem> =
         items.filter { isFillable(it) }
@@ -201,6 +220,8 @@ internal object AutofillMatcher {
 
     internal fun baseDomain(domain: String): String {
         val clean = domain.trim().trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
+        // 多租户平台的每个子域都是独立站点：完整主机名即注册域
+        if (isMultiTenantHost(clean)) return clean
         val parts = clean.split('.').filter { it.isNotEmpty() }
         if (parts.size <= 2) return clean
         val lastTwo = "${parts[parts.size - 2]}.${parts[parts.size - 1]}"
