@@ -295,6 +295,97 @@ class AutofillLogicTest {
     }
 
     @Test
+    fun matcher_similarDomainReturnsBothWithPasswordAndExactFirst() {
+        val gist = item("gist", "GitHub Gist", username = "", password = "gist-pw", url = "https://gist.github.com")
+        val exact = item("exact", "GitHub", password = "exact-pw", url = "https://github.com")
+        val matches = AutofillMatcher.match(
+            items = listOf(gist, exact),
+            packageName = "com.microsoft.emmx",
+            webDomain = "github.com",
+        )
+        assertEquals(listOf("exact", "gist"), matches.map { it.item.id })
+        assertEquals("exact-pw", matches[0].password)
+        assertEquals("gist-pw", matches[1].password)
+        assertTrue(matches.all { it.password.isNotBlank() })
+    }
+
+    @Test
+    fun credentialFieldPlan_mapsAllPasswordIdsWhenPasswordPresent() {
+        val plan = CredentialFieldPlan.build(
+            usernameIds = listOf("u1"),
+            passwordIds = listOf("p1", "p2"),
+            otpIds = emptyList(),
+            username = "alice@example.com",
+            password = "pw123",
+            otpCode = null,
+        )
+        assertEquals(mapOf("u1" to "alice@example.com", "p1" to "pw123", "p2" to "pw123"), plan)
+    }
+
+    @Test
+    fun credentialFieldPlan_keepsPasswordOnlyDatasetWhenUsernameEmpty() {
+        // 相似域命中的条目即使只解析出密码框（username 为空），dataset 也不能被丢弃
+        val gist = item("gist", "GitHub Gist", username = "", password = "gist-pw", url = "https://gist.github.com")
+        val match = AutofillMatcher.match(
+            items = listOf(gist),
+            packageName = "com.microsoft.emmx",
+            webDomain = "github.com",
+        ).single()
+        val plan = CredentialFieldPlan.build(
+            usernameIds = listOf("u1"),
+            passwordIds = listOf("p1"),
+            otpIds = emptyList(),
+            username = match.username,
+            password = match.password,
+            otpCode = null,
+        )
+        assertEquals(mapOf("p1" to "gist-pw"), plan)
+    }
+
+    @Test
+    fun credentialFieldPlan_returnsNullWhenNothingToFill() {
+        assertNull(
+            CredentialFieldPlan.build(
+                usernameIds = listOf("u1"),
+                passwordIds = listOf("p1"),
+                otpIds = listOf("o1"),
+                username = "",
+                password = "   ",
+                otpCode = null,
+            ),
+        )
+    }
+
+    @Test
+    fun classifyField_recognizesSpacedCamelCaseAndPrefixedPasswordSignals() {
+        listOf("密 码", "登录密码", "Pass word", "userPwd").forEach { signal ->
+            assertEquals(
+                "signal=$signal",
+                AutofillFieldKind.PASSWORD,
+                AutofillParser.classifyField(autofillHints = emptyList(), signals = listOf(signal)),
+            )
+        }
+        assertFalse(
+            AutofillParser.classifyField(autofillHints = emptyList(), signals = listOf("bypass code")) ==
+                AutofillFieldKind.PASSWORD,
+        )
+        assertFalse(
+            AutofillParser.classifyField(autofillHints = emptyList(), signals = listOf("compass")) ==
+                AutofillFieldKind.PASSWORD,
+        )
+        assertNull(AutofillParser.classifyField(autofillHints = emptyList(), signals = listOf("支付密码")))
+        assertNull(AutofillParser.classifyField(autofillHints = emptyList(), signals = listOf("安全码")))
+    }
+
+    @Test
+    fun passwordRole_keepsNewAndConfirmExclusion() {
+        assertEquals(PasswordRole.NEW, AutofillParser.passwordRole(listOf("new-password")))
+        assertEquals(PasswordRole.CONFIRM, AutofillParser.passwordRole(listOf("confirm-password")))
+        assertEquals(PasswordRole.CURRENT, AutofillParser.passwordRole(listOf("current-password")))
+        assertEquals(PasswordRole.PASSWORD, AutofillParser.passwordRole(listOf("password")))
+    }
+
+    @Test
     fun matcher_multiTenantBaseDomainKeepsFullHost() {
         assertEquals("alice.github.io", AutofillMatcher.baseDomain("alice.github.io"))
         assertEquals("cname.vercel.app", AutofillMatcher.baseDomain("cname.vercel.app"))

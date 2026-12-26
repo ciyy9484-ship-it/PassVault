@@ -70,9 +70,13 @@ internal object AutofillParser {
         "2fa",
     )
 
-    private val PASSWORD_KEYWORDS = listOf(
-        "password", "passwd", "passcode", "pwd", "密码", "口令",
+    private val PASSWORD_CJK_KEYWORDS = listOf(
+        "密码", "口令", "登录密码", "账户密码", "登录口令",
     )
+
+    // 归一化后的英文 token 匹配：避免误伤 bypass / compass 这类包含 pass 的单词
+    private val PASSWORD_TOKEN_REGEX =
+        Regex("(^|[^a-z])(pass|passwd|password|passcode|pwd|secret)([^a-z]|$)")
 
     private val OTP_KEYWORDS = listOf(
         "one-time-code", "onetimecode", "totp", "otp", "2fa", "mfa",
@@ -257,13 +261,26 @@ internal object AutofillParser {
         signals: List<String> = emptyList(),
     ): AutofillFieldKind? {
         // 有些网站把一次性验证码和安全码也设成 password，必须在密码类型判断前排除。
-        val joined = signals.joinToString(" ").lowercase()
+        val rawSignals = signals.joinToString(" ")
+        val joined = rawSignals.lowercase()
         val declared = (autofillHints + htmlAutocomplete.orEmpty()).joinToString(" ").lowercase()
+        // 归一化：小写后去掉空格/连字符/下划线，兼容「密 码」「Pass word」等写法
+        val compactSignals = joined.replace(Regex("[\\s\\-_]+"), "")
+        // 英文按驼峰/分隔符切成 token，兼容 userPwd / loginPwd，同时不误伤 bypass、compass
+        val tokenizedSignals = rawSignals
+            .replace(Regex("([a-z0-9])([A-Z])"), "$1 $2")
+            .lowercase()
+            .replace('-', ' ')
+            .replace('_', ' ')
+            .replace(Regex("\\s+"), " ")
+            .trim()
         if (OTP_KEYWORDS.any { it in joined || it in declared } || "smscode" in joined || "sms-code" in joined) {
             return AutofillFieldKind.OTP
         }
-        if (listOf("cc-csc", "cc-number", "cvv", "cvc", "creditcard", "安全码", "支付密码").any {
+        if (listOf("cc-csc", "cc-number", "cvv", "cvc", "creditcard").any {
                 it in joined || it in declared
+            } || listOf("安全码", "支付密码").any {
+                it in compactSignals || it in declared
             }) return null
         // 1. 显式 autofillHints 最可靠
         for (raw in autofillHints) {
@@ -292,7 +309,9 @@ internal object AutofillParser {
         val hasExclude = EXCLUDE_KEYWORDS.any { joined.contains(it) }
 
         // 4. 明确关键词判断（避免把搜索框等误判为用户名）
-        if (PASSWORD_KEYWORDS.any { joined.contains(it) }) return AutofillFieldKind.PASSWORD
+        if (PASSWORD_CJK_KEYWORDS.any { it in compactSignals } ||
+            PASSWORD_TOKEN_REGEX.containsMatchIn(tokenizedSignals)
+        ) return AutofillFieldKind.PASSWORD
         if (isEmailInputType || htmlType == "email") return AutofillFieldKind.USERNAME
         if (!hasExclude && USERNAME_KEYWORDS.any { joined.contains(it) }) return AutofillFieldKind.USERNAME
 

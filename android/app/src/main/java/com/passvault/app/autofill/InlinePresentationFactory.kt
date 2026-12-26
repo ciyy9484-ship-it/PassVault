@@ -43,6 +43,25 @@ internal object InlineSlotBudget {
     }
 }
 
+/** 把凭据值分配到解析出的字段；纯 Kotlin 便于 JVM 单测 */
+internal object CredentialFieldPlan {
+    /** 把凭据值分配到解析出的字段。没有任何可填值时返回 null（调用方丢弃 dataset）。 */
+    fun <T> build(
+        usernameIds: List<T>,
+        passwordIds: List<T>,
+        otpIds: List<T>,
+        username: String,
+        password: String,
+        otpCode: String?,
+    ): Map<T, String>? {
+        val out = LinkedHashMap<T, String>()
+        if (username.isNotBlank()) usernameIds.forEach { out[it] = username }
+        if (password.isNotBlank()) passwordIds.forEach { out[it] = password }
+        if (!otpCode.isNullOrBlank()) otpIds.forEach { out[it] = otpCode }
+        return out.takeIf { it.isNotEmpty() }
+    }
+}
+
 /** 构造 Autofill RemoteViews 菜单与 Android 11+ 输入法内联建议（InlineSuggestionUi v1） */
 internal object InlinePresentationFactory {
 
@@ -139,10 +158,14 @@ internal object InlinePresentationFactory {
             null
         }
 
-        val hasAnyValue = (parsed.usernameIds.isNotEmpty() && username.isNotBlank()) ||
-            (parsed.passwordIds.isNotEmpty() && password.isNotBlank()) ||
-            (parsed.otpIds.isNotEmpty() && !otpCode.isNullOrBlank())
-        if (!hasAnyValue) return null
+        val plan = CredentialFieldPlan.build(
+            parsed.usernameIds,
+            parsed.passwordIds,
+            parsed.otpIds,
+            username,
+            password,
+            otpCode,
+        ) ?: return null
 
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val presentations = Presentations.Builder()
@@ -152,65 +175,30 @@ internal object InlinePresentationFactory {
                 }
                 .build()
             val builder = Dataset.Builder(presentations)
-            if (username.isNotBlank()) {
-                parsed.usernameIds.forEach { id ->
-                    builder.setField(id, Field.Builder().setValue(AutofillValue.forText(username)).build())
-                }
-            }
-            if (password.isNotBlank()) {
-                parsed.passwordIds.forEach { id ->
-                    builder.setField(id, Field.Builder().setValue(AutofillValue.forText(password)).build())
-                }
-            }
-            if (!otpCode.isNullOrBlank()) {
-                parsed.otpIds.forEach { id ->
-                    builder.setField(id, Field.Builder().setValue(AutofillValue.forText(otpCode)).build())
-                }
+            plan.forEach { (id, value) ->
+                builder.setField(id, Field.Builder().setValue(AutofillValue.forText(value)).build())
             }
             builder.build()
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            buildDatasetLegacy(parsed, username, password, otpCode, menuRv, inlinePresentation)
+            buildDatasetLegacy(plan, menuRv, inlinePresentation)
         } else {
-            buildDatasetPreR(parsed, username, password, otpCode, menuRv)
+            buildDatasetPreR(plan, menuRv)
         }
     }
 
     @Suppress("DEPRECATION")
     @RequiresApi(Build.VERSION_CODES.R)
     private fun buildDatasetLegacy(
-        parsed: ParsedForm,
-        username: String,
-        password: String,
-        otpCode: String?,
+        plan: Map<android.view.autofill.AutofillId, String>,
         menuRv: RemoteViews,
         inlinePresentation: InlinePresentation?,
     ): Dataset {
         val builder = Dataset.Builder()
-        if (username.isNotBlank()) {
-            parsed.usernameIds.forEach { id ->
-                if (inlinePresentation != null) {
-                    builder.setValue(id, AutofillValue.forText(username), menuRv, inlinePresentation)
-                } else {
-                    builder.setValue(id, AutofillValue.forText(username), menuRv)
-                }
-            }
-        }
-        if (password.isNotBlank()) {
-            parsed.passwordIds.forEach { id ->
-                if (inlinePresentation != null) {
-                    builder.setValue(id, AutofillValue.forText(password), menuRv, inlinePresentation)
-                } else {
-                    builder.setValue(id, AutofillValue.forText(password), menuRv)
-                }
-            }
-        }
-        if (!otpCode.isNullOrBlank()) {
-            parsed.otpIds.forEach { id ->
-                if (inlinePresentation != null) {
-                    builder.setValue(id, AutofillValue.forText(otpCode), menuRv, inlinePresentation)
-                } else {
-                    builder.setValue(id, AutofillValue.forText(otpCode), menuRv)
-                }
+        plan.forEach { (id, value) ->
+            if (inlinePresentation != null) {
+                builder.setValue(id, AutofillValue.forText(value), menuRv, inlinePresentation)
+            } else {
+                builder.setValue(id, AutofillValue.forText(value), menuRv)
             }
         }
         return builder.build()
@@ -218,27 +206,12 @@ internal object InlinePresentationFactory {
 
     @Suppress("DEPRECATION")
     private fun buildDatasetPreR(
-        parsed: ParsedForm,
-        username: String,
-        password: String,
-        otpCode: String?,
+        plan: Map<android.view.autofill.AutofillId, String>,
         menuRv: RemoteViews,
     ): Dataset {
         val builder = Dataset.Builder()
-        if (username.isNotBlank()) {
-            parsed.usernameIds.forEach { id ->
-                builder.setValue(id, AutofillValue.forText(username), menuRv)
-            }
-        }
-        if (password.isNotBlank()) {
-            parsed.passwordIds.forEach { id ->
-                builder.setValue(id, AutofillValue.forText(password), menuRv)
-            }
-        }
-        if (!otpCode.isNullOrBlank()) {
-            parsed.otpIds.forEach { id ->
-                builder.setValue(id, AutofillValue.forText(otpCode), menuRv)
-            }
+        plan.forEach { (id, value) ->
+            builder.setValue(id, AutofillValue.forText(value), menuRv)
         }
         return builder.build()
     }
