@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
 import com.passvault.app.R
+import com.passvault.app.autofill.BrowserAutofillBinding
+import com.passvault.app.autofill.BrowserAutofillBindingStatus
 import com.passvault.app.data.LauncherIcons
 import com.passvault.app.applyCaptureProtection
 import com.passvault.app.rememberActivity
@@ -102,6 +104,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
             }.getOrDefault(false)
         )
     }
+    var browserBindings by remember { mutableStateOf(BrowserAutofillBinding.checkAll(ctx)) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner, ctx) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -110,6 +113,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     ctx.getSystemService(android.view.autofill.AutofillManager::class.java)
                         ?.hasEnabledAutofillServices() == true
                 }.getOrDefault(false)
+                browserBindings = BrowserAutofillBinding.checkAll(ctx)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -659,6 +663,39 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     }
                                 },
                             )
+                        }
+                        // 浏览器自己的「自动填充服务」单选会拦截请求，单独提示并引导切换
+                        if (browserBindings.isNotEmpty()) {
+                            VaultSection(text = "浏览器自动填充")
+                            VaultCard(modifier = Modifier.fillMaxWidth()) {
+                                browserBindings.forEach { browser ->
+                                    val allowed = browser.status == BrowserAutofillBindingStatus.ALLOWED
+                                    VaultArrow(
+                                        icon = VaultIcon.Globe,
+                                        title = browser.label,
+                                        summary = when (browser.status) {
+                                            BrowserAutofillBindingStatus.ALLOWED -> "已允许 PassVault 填充"
+                                            BrowserAutofillBindingStatus.BLOCKED ->
+                                                "未允许第三方自动填充，点此打开 ${browser.label} 设置并选择「使用其他服务自动填充」"
+                                            BrowserAutofillBindingStatus.UNKNOWN ->
+                                                "无法读取状态（可能版本不支持），点击查看设置步骤"
+                                            BrowserAutofillBindingStatus.NOT_INSTALLED -> "未安装"
+                                        },
+                                        enabled = !allowed,
+                                        onClick = {
+                                            val intent = BrowserAutofillBinding.guideIntent(ctx, browser)
+                                            val opened = intent != null && runCatching {
+                                                ctx.startActivity(intent)
+                                            }.isSuccess
+                                            if (!opened) {
+                                                App.toast("请在 ${browser.label} 中打开：设置 → 自动填充和密码 → 自动填充服务 → 选择『使用其他服务自动填充』")
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        VaultCard(modifier = Modifier.fillMaxWidth()) {
                             VaultSwitch(
                                 title = "启用自动填充",
                                 summary = "在其他应用的登录页响应自动填充请求",
