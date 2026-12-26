@@ -1,3 +1,24 @@
+# PassVault v1.17.1
+
+## 修复自动填充：相似站点能匹配到但不回填密码
+
+- 同主域的子域（如存了 `github.com`，在 `gist.github.com` 登录）命中后，现在账号和密码都会填进页面；此前只出候选、密码永远进不了框。
+- 只有密码框的两步登录页也能正常填充密码，不再因为页面上没有账号框就把整条候选丢掉。
+- 认密码框更准了：支持「登录密码」「密 码」「Pass word」「userPwd」这类中文、带空格、驼峰写法的字段名；`支付密码`、`安全码`、`bypass code`、`compass` 不会被误当成登录密码。
+
+## 修复自动填充的安全隐患：多租户域名不再互相串
+
+- `alice.github.io`、`bob.github.io`、`cname.vercel.app`、`other.netlify.app` 这类共用后缀的独立站点，现在各自独立，不会再互相冒出候选。此前可能把你存在 A 站的密码填到 B 站。
+- 覆盖 `github.io`、`vercel.app`、`netlify.app`、`pages.dev`、`herokuapp.com`、`blogspot.com`、`web.app`、`firebaseapp.com` 等常见多租户后缀。
+- 同主域子域命中的排序仍然低于精确域名命中。
+
+## 自动填充诊断日志更完整
+
+- 自动填充服务在「页面上没认出任何可填字段」时也会记录一条日志（包名、域名、识别到的账号/密码/验证码框数量），方便区分「服务没被调用」和「字段没认出来」。
+- 应用日志同时镜像到 Android 系统日志，排查时 `adb logcat -s autofill` 与设置页的日志都能用。
+
+验证：283 项 Android 单元测试通过（31 个测试类，0 失败 / 0 错误 / 0 跳过）。MuMu Android 15 实机（Brave + CJIME 输入法）核对：系统下拉菜单出现候选，点选后账号和密码两个字段都写入（`Dataset[fieldValues=[[type=1, value=20_chars], [type=1, value=13_chars]]]`）；CJIME 内联候选条正常出现（`maxSuggestionCount=9, hostPackageName=com.onlyjco.cjime` → `Send inline response: 2`）。
+
 # PassVault v1.17.0
 
 ## 网页登录保存自动带上来源浏览器标签
