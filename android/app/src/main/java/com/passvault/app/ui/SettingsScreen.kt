@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.passvault.app.App
 import com.passvault.app.R
 import com.passvault.app.autofill.BrowserAutofillBinding
-import com.passvault.app.autofill.BrowserAutofillBindingStatus
+import com.passvault.app.autofill.BrowserBindingState
 import com.passvault.app.data.LauncherIcons
 import com.passvault.app.applyCaptureProtection
 import com.passvault.app.rememberActivity
@@ -78,6 +78,40 @@ private val SETTINGS_SUBS = mapOf(
 /** 导入文件大小上限：保险库再大也远小于这个量级，超限基本是误选了大文件 */
 private const val MAX_IMPORT_BYTES = 50L * 1024 * 1024
 
+/** 浏览器自检行：彩色圆点区分连接状态，可点击时带箭头。 */
+@Composable
+private fun BrowserBindingRow(
+    title: String,
+    summary: String,
+    dotColor: Color,
+    clickable: Boolean,
+    onClick: () -> Unit,
+) {
+    val c = vaultPalette()
+    Row(
+        Modifier.fillMaxWidth()
+            .then(
+                if (clickable) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+                else Modifier
+            )
+            .heightIn(min = 62.dp)
+            .padding(horizontal = VaultStyle.inset, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
+    ) {
+        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(12.dp).background(dotColor, CircleShape))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = VaultStyle.body, fontWeight = FontWeight.Medium, color = c.text)
+            if (summary.isNotBlank()) {
+                Text(summary, fontSize = VaultStyle.caption, color = c.muted, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+        if (clickable) VaultGlyph(VaultIcon.Next, c.muted, Modifier.size(17.dp))
+    }
+}
+
 @Composable
 fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     val ctx = LocalContext.current
@@ -104,7 +138,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
             }.getOrDefault(false)
         )
     }
-    var browserBindings by remember { mutableStateOf(BrowserAutofillBinding.checkAll(ctx)) }
+    var browserBindings by remember { mutableStateOf(BrowserAutofillBinding.checkAll(ctx, ctx.packageName)) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner, ctx) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -113,7 +147,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     ctx.getSystemService(android.view.autofill.AutofillManager::class.java)
                         ?.hasEnabledAutofillServices() == true
                 }.getOrDefault(false)
-                browserBindings = BrowserAutofillBinding.checkAll(ctx)
+                browserBindings = BrowserAutofillBinding.checkAll(ctx, ctx.packageName)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -664,35 +698,95 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 },
                             )
                         }
-                        // 浏览器自己的「自动填充服务」单选会拦截请求，单独提示并引导切换
-                        if (browserBindings.isNotEmpty()) {
+                        // 浏览器自己的「自动填充服务」单选会拦截请求，交叉系统绑定后给出结论和引导
+                        val visibleBindings = browserBindings.filter { it.state !is BrowserBindingState.NotInstalled }
+                        if (visibleBindings.isNotEmpty()) {
                             VaultSection(text = "浏览器自动填充")
                             VaultCard(modifier = Modifier.fillMaxWidth()) {
-                                browserBindings.forEach { browser ->
-                                    val allowed = browser.status == BrowserAutofillBindingStatus.ALLOWED
-                                    VaultArrow(
-                                        icon = VaultIcon.Globe,
-                                        title = browser.label,
-                                        summary = when (browser.status) {
-                                            BrowserAutofillBindingStatus.ALLOWED -> "已允许 PassVault 填充"
-                                            BrowserAutofillBindingStatus.BLOCKED ->
-                                                "未允许第三方自动填充，点此打开 ${browser.label} 设置并选择「使用其他服务自动填充」"
-                                            BrowserAutofillBindingStatus.UNKNOWN ->
-                                                "无法读取状态（可能版本不支持），点击查看设置步骤"
-                                            BrowserAutofillBindingStatus.NOT_INSTALLED -> "未安装"
-                                        },
-                                        enabled = !allowed,
-                                        onClick = {
-                                            val intent = BrowserAutofillBinding.guideIntent(ctx, browser)
-                                            val opened = intent != null && runCatching {
-                                                ctx.startActivity(intent)
-                                            }.isSuccess
-                                            if (!opened) {
-                                                App.toast("请在 ${browser.label} 中打开：设置 → 自动填充和密码 → 自动填充服务 → 选择『使用其他服务自动填充』")
-                                            }
-                                        },
-                                    )
+                                val c = vaultPalette()
+                                val allConnected = visibleBindings.all { it.state is BrowserBindingState.Connected }
+                                val labels = visibleBindings.joinToString("、") { it.label }
+                                val summary = if (allConnected) {
+                                    if (visibleBindings.size == 1) "$labels 已连接" else "$labels 均已连接"
+                                } else {
+                                    val disconnected = visibleBindings
+                                        .filter { it.state !is BrowserBindingState.Connected }
+                                        .joinToString("、") { it.label }
+                                    "$disconnected 未连接，网页登录不会弹 PassVault"
                                 }
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = VaultStyle.inset, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                                ) {
+                                    Box(Modifier.size(12.dp).background(
+                                        if (allConnected) c.success else c.favorite, CircleShape))
+                                    Text(summary, fontSize = VaultStyle.body, fontWeight = FontWeight.Medium,
+                                        color = c.text, modifier = Modifier.weight(1f))
+                                }
+                                VaultDivider()
+                                visibleBindings.forEach { item ->
+                                    when (val state = item.state) {
+                                        BrowserBindingState.Connected -> BrowserBindingRow(
+                                            title = item.label,
+                                            summary = "已连接，网页登录会弹出 PassVault",
+                                            dotColor = c.success,
+                                            clickable = false,
+                                            onClick = {},
+                                        )
+                                        BrowserBindingState.BrowserNotUsingSystem -> {
+                                            val option = item.browser.thirdPartyOptionLabel ?: "使用其他服务自动填充"
+                                            BrowserBindingRow(
+                                                title = item.label,
+                                                summary = "未允许第三方自动填充，点此前往设置选择「$option」",
+                                                dotColor = c.favorite,
+                                                clickable = true,
+                                                onClick = {
+                                                    val opened = BrowserAutofillBinding.guideIntents(ctx, item.browser)
+                                                        .any { intent ->
+                                                            runCatching { ctx.startActivity(intent) }.isSuccess
+                                                        }
+                                                    if (!opened) {
+                                                        App.toast("请在 ${item.label} 中打开：设置 → 自动填充和密码 → 自动填充服务 → 选择『$option』")
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        is BrowserBindingState.SystemNotBound -> BrowserBindingRow(
+                                            title = item.label,
+                                            summary = if (state.actual.isNullOrBlank())
+                                                "系统自动填充服务未绑定 PassVault，点此前往系统设置"
+                                            else
+                                                "系统自动填充服务当前为 ${state.actual}，点此前往系统设置",
+                                            dotColor = c.favorite,
+                                            clickable = true,
+                                            onClick = {
+                                                val opened = runCatching {
+                                                    ctx.startActivity(android.content.Intent(
+                                                        android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                                                        android.net.Uri.parse("package:${ctx.packageName}"),
+                                                    ))
+                                                }.isSuccess
+                                                if (!opened) App.toast("请在系统设置 → 自动填充服务中选择 PassVault")
+                                            },
+                                        )
+                                        BrowserBindingState.CannotCheck -> BrowserBindingRow(
+                                            title = item.label,
+                                            summary = "无法自检（系统版本过低或浏览器不支持）",
+                                            dotColor = c.muted,
+                                            clickable = false,
+                                            onClick = {},
+                                        )
+                                        BrowserBindingState.NotInstalled -> Unit
+                                    }
+                                }
+                                VaultDivider()
+                                Text(
+                                    "ⓘ 自检以 Android 系统绑定为准。浏览器界面上显示的选项可能与实际不一致，请以这里的结论为准。",
+                                    fontSize = VaultStyle.caption,
+                                    color = c.muted,
+                                    modifier = Modifier.padding(horizontal = VaultStyle.inset, vertical = 10.dp),
+                                )
                             }
                         }
                         VaultCard(modifier = Modifier.fillMaxWidth()) {
