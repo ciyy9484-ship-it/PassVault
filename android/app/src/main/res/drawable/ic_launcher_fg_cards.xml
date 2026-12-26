@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 后排一张卡，露出上缘 -->
+    <group
+        android:rotation="-7"
+        android:pivotX="58.01"
+        android:pivotY="46.09">
+        <path
+            android:pathData="M41.34,30.8 H74.67 A5.48,5.48 0 0 1 80.16,36.28 V55.9 A5.48,5.48 0 0 1 74.67,61.38 H41.34 A5.48,5.48 0 0 1 35.86,55.9 V36.28 A5.48,5.48 0 0 1 41.34,30.8 Z"
+            android:fillColor="#075E78"
+            android:fillAlpha="0.4" />
+        <path
+            android:pathData="M41.34,30.8 H74.67 A5.48,5.48 0 0 1 80.16,36.28 V55.9 A5.48,5.48 0 0 1 74.67,61.38 H41.34 A5.48,5.48 0 0 1 35.86,55.9 V36.28 A5.48,5.48 0 0 1 41.34,30.8 Z"
+            android:fillColor="#FFFFFF"
+            android:fillAlpha="0.5" />
+    </group>
+    <!-- 前排主卡：账号行 + 密码点 -->
+    <group
+        android:rotation="4"
+        android:pivotX="54"
+        android:pivotY="54">
+        <!-- 卡片投影：矢量不支持模糊，用两层半透明近似 -->
+        <path
+            android:pathData="M36.07,42.22 H71.92 A6.51,6.51 0 0 1 78.43,48.73 V68.55 A6.51,6.51 0 0 1 71.92,75.06 H36.07 A6.51,6.51 0 0 1 29.56,68.55 V48.73 A6.51,6.51 0 0 1 36.07,42.22 Z"
+            android:fillColor="#075E78"
+            android:fillAlpha="0.1" />
+        <path
+            android:pathData="M36.07,42.82 H71.92 A5.91,5.91 0 0 1 77.83,48.73 V68.55 A5.91,5.91 0 0 1 71.92,74.46 H36.07 A5.91,5.91 0 0 1 30.16,68.55 V48.73 A5.91,5.91 0 0 1 36.07,42.82 Z"
+            android:fillColor="#075E78"
+            android:fillAlpha="0.22" />
+        <!-- 卡片本体 -->
+        <path android:pathData="M36.07,40.5 H71.93 A5.91,5.91 0 0 1 77.84,46.41 V66.23 A5.91,5.91 0 0 1 71.93,72.14 H36.07 A5.91,5.91 0 0 1 30.16,66.23 V46.41 A5.91,5.91 0 0 1 36.07,40.5 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="54"
+                    android:startY="31.64"
+                    android:endX="54"
+                    android:endY="78.05"
+                    android:startColor="#FFFFFF"
+                    android:endColor="#E4F2F6" />
+            </aapt:attr>
+        </path>
+        <!-- 头像圆 -->
+        <path
+            android:pathData="M39.23,45.98 A3.59,3.59 0 1 1 39.23,53.16 A3.59,3.59 0 1 1 39.23,45.98 Z"
+            android:fillColor="#0E8FB4"
+            android:fillAlpha="0.55" />
+        <!-- 账号行 -->
+        <path
+            android:pathData="M46.3,47.46 H66.34 A1.16,1.16 0 0 1 66.34,49.78 H46.3 A1.16,1.16 0 0 1 46.3,47.46 Z"
+            android:fillColor="#0E8FB4"
+            android:fillAlpha="0.45" />
+        <path
+            android:pathData="M46.09,51.05 H58.96 A0.95,0.95 0 0 1 58.96,52.95 H46.09 A0.95,0.95 0 0 1 46.09,51.05 Z"
+            android:fillColor="#0E8FB4"
+            android:fillAlpha="0.26" />
+        <!-- 密码点 -->
+        <path
+            android:pathData="M36.7,60.96 A1.27,1.27 0 1 1 36.7,63.5 A1.27,1.27 0 1 1 36.7,60.96 Z M41.34,60.96 A1.27,1.27 0 1 1 41.34,63.5 A1.27,1.27 0 1 1 41.34,60.96 Z M45.98,60.96 A1.27,1.27 0 1 1 45.98,63.5 A1.27,1.27 0 1 1 45.98,60.96 Z M50.63,60.96 A1.27,1.27 0 1 1 50.63,63.5 A1.27,1.27 0 1 1 50.63,60.96 Z"
+            android:fillColor="#0E8FB4"
+            android:fillAlpha="0.8" />
+        <path
+            android:pathData="M57.59,60.33 H62.86 A1.9,1.9 0 0 1 62.86,64.13 H57.59 A1.9,1.9 0 0 1 57.59,60.33 Z"
+            android:fillColor="#0E8FB4"
+            android:fillAlpha="0.28" />
+    </group>
+</vector>
