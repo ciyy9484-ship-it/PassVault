@@ -42,7 +42,11 @@ class PassVaultAutofillService : AutofillService() {
 
             val context = request.fillContexts.lastOrNull()
             val options = browserSaveOptions(this)
-            val parsed = AutofillParser.parse(context?.structure, forBrowserSave = options.enabled)
+            val parsed = AutofillParser.parse(
+                context?.structure,
+                forBrowserSave = options.enabled,
+                isBrowserPackage = { pkg -> BrowserPackageClassifier.matchesWebDomain(this, pkg) },
+            )
             val form = parsed.loginForm?.takeIf { worthOffering(it, App.vault?.items, options) }
             // 提前 return 前必须留痕：否则「服务没被调用」和「字段没认出来」在日志上分不开。
             AppLog.log(
@@ -126,6 +130,7 @@ class PassVaultAutofillService : AutofillService() {
                 items = vault.items,
                 packageName = parsed.packageName,
                 webDomain = parsed.webDomain,
+                tierResolver = { pkg -> BrowserPackageClassifier.tierOf(this, pkg) },
             )
             val orderedMatches = if (parsed.isOtpFocused) {
                 allMatches.sortedByDescending { it.totpSecret.isNotBlank() }
@@ -209,7 +214,8 @@ class PassVaultAutofillService : AutofillService() {
 
             AppLog.log(
                 "autofill",
-                "unlocked fill pkg=${parsed.packageName} domain=${parsed.webDomain} matches=$addedDatasets inline=$inlineActive",
+                "unlocked fill pkg=${parsed.packageName} domain=${parsed.webDomain} matches=$addedDatasets " +
+                    "inline=$inlineActive tier=${BrowserPackageClassifier.tierOf(this, parsed.packageName)}",
             )
             callback.onSuccess(responseBuilder.build())
         } catch (e: Exception) {

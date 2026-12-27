@@ -712,7 +712,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     val disconnected = visibleBindings
                                         .filter { it.state !is BrowserBindingState.Connected }
                                         .joinToString("、") { it.label }
-                                    "$disconnected 未连接，网页登录不会弹 PassVault"
+                                    "$disconnected 还在用自己的自动填充"
                                 }
                                 Row(
                                     Modifier.fillMaxWidth().padding(horizontal = VaultStyle.inset, vertical = 12.dp),
@@ -729,28 +729,59 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     when (val state = item.state) {
                                         BrowserBindingState.Connected -> BrowserBindingRow(
                                             title = item.label,
-                                            summary = "已连接，网页登录会弹出 PassVault",
+                                            summary = "已连接（配置层），点开网页后由浏览器决定是否交给系统",
                                             dotColor = c.success,
                                             clickable = false,
                                             onClick = {},
                                         )
                                         BrowserBindingState.BrowserNotUsingSystem -> {
                                             val option = item.browser.thirdPartyOptionLabel ?: "使用其他服务自动填充"
-                                            BrowserBindingRow(
-                                                title = item.label,
-                                                summary = "未允许第三方自动填充，点此前往设置选择「$option」",
-                                                dotColor = c.favorite,
-                                                clickable = true,
-                                                onClick = {
-                                                    val opened = BrowserAutofillBinding.guideIntents(ctx, item.browser)
-                                                        .any { intent ->
-                                                            runCatching { ctx.startActivity(intent) }.isSuccess
+                                            var expanded by remember { mutableStateOf(false) }
+                                            Column(Modifier.fillMaxWidth()) {
+                                                BrowserBindingRow(
+                                                    title = item.label,
+                                                    summary = "还在用自己的自动填充。点此查看三步引导",
+                                                    dotColor = c.favorite,
+                                                    clickable = true,
+                                                    onClick = { expanded = !expanded },
+                                                )
+                                                if (expanded) {
+                                                    Column(
+                                                        Modifier.fillMaxWidth()
+                                                            .padding(horizontal = VaultStyle.inset, vertical = 4.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Text(
+                                                            "第 1 步：打开 ${item.label} 的自动填充服务页，选「$option」，再点「重新启动 Chrome」。",
+                                                            fontSize = VaultStyle.caption, color = c.text,
+                                                        )
+                                                        Text(
+                                                            "第 2 步：还不行就去手机设置 → 自动填充服务，先选「无」，再选回「PassVault 自动填充」，然后强制停止 ${item.label} 再打开。",
+                                                            fontSize = VaultStyle.caption, color = c.text,
+                                                        )
+                                                        Text(
+                                                            "第 3 步：仍不行就清除 ${item.label} 的应用数据（书签/历史会清掉，账号同步的能回来），首次启动它会重新识别系统服务。",
+                                                            fontSize = VaultStyle.caption, color = c.text,
+                                                        )
+                                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                            VaultButton(
+                                                                text = "打开${item.label}设置页",
+                                                                onClick = {
+                                                                    val opened = BrowserAutofillBinding.guideIntents(ctx, item.browser)
+                                                                        .any { intent -> runCatching { ctx.startActivity(intent) }.isSuccess }
+                                                                    if (!opened) App.toast("请手动打开 ${item.label} 的设置页")
+                                                                },
+                                                            )
+                                                            VaultButton(
+                                                                text = "重新检测",
+                                                                onClick = {
+                                                                    browserBindings = BrowserAutofillBinding.checkAll(ctx, ctx.packageName)
+                                                                },
+                                                            )
                                                         }
-                                                    if (!opened) {
-                                                        App.toast("请在 ${item.label} 中打开：设置 → 自动填充和密码 → 自动填充服务 → 选择『$option』")
                                                     }
-                                                },
-                                            )
+                                                }
+                                            }
                                         }
                                         is BrowserBindingState.SystemNotBound -> BrowserBindingRow(
                                             title = item.label,

@@ -82,7 +82,10 @@ class AutofillAuthActivity : FragmentActivity() {
 
         mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_UNLOCK_AND_FILL
         val structure = readAssistStructure(intent)
-        parsed = AutofillParser.parse(structure)
+        parsed = AutofillParser.parse(
+            structure,
+            isBrowserPackage = { pkg -> BrowserPackageClassifier.matchesWebDomain(this, pkg) },
+        )
         if (!parsed.hasFillableFields) {
             setResult(Activity.RESULT_CANCELED)
             finish()
@@ -176,9 +179,16 @@ private fun AutofillAuthScreen(
     LaunchedEffect(unlocked) {
         if (unlocked && mode == AutofillAuthActivity.MODE_UNLOCK_AND_FILL && !autoPicked) {
             val items = App.vault?.items.orEmpty()
-            val matches = AutofillMatcher.match(items, parsed.packageName, parsed.webDomain)
-            // 解锁后仅白名单浏览器 + 有效域名 + 唯一高分匹配自动回填；非浏览器即使唯一精确匹配也须手选
-            if (AutofillMatcher.shouldAutoFill(parsed.packageName, parsed.webDomain, matches)) {
+            val matches = AutofillMatcher.match(
+                items, parsed.packageName, parsed.webDomain,
+                tierResolver = { pkg -> BrowserPackageClassifier.tierOf(activity, pkg) },
+            )
+            // 解锁后仅「可信浏览器」+ 有效域名 + 唯一高分匹配自动回填；非浏览器即使唯一精确匹配也须手选
+            if (AutofillMatcher.shouldAutoFill(
+                    parsed.packageName, parsed.webDomain, matches,
+                    tierResolver = { pkg -> BrowserPackageClassifier.tierOf(activity, pkg) },
+                )
+            ) {
                 autoPicked = true
                 onPickItem(matches[0])
             }
@@ -311,8 +321,12 @@ private fun AutofillPickerContent(
     onCancel: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val matched = remember(items, parsed.packageName, parsed.webDomain) {
-        AutofillMatcher.match(items, parsed.packageName, parsed.webDomain)
+        AutofillMatcher.match(
+            items, parsed.packageName, parsed.webDomain,
+            tierResolver = { pkg -> BrowserPackageClassifier.tierOf(ctx, pkg) },
+        )
     }
     val matchedIds = remember(matched) { matched.map { it.item.id }.toSet() }
     val others = remember(items, matchedIds) {
@@ -334,7 +348,7 @@ private fun AutofillPickerContent(
     }
 
     // 非浏览器传来的 webDomain 不可信，目标标签只展示真实包名，避免把伪造域名当「目标」误导用户
-    val targetLabel = (if (AutofillMatcher.isBrowserPackage(parsed.packageName)) parsed.webDomain else null)
+    val targetLabel = (if (BrowserPackageClassifier.matchesWebDomain(ctx, parsed.packageName)) parsed.webDomain else null)
         ?: parsed.packageName ?: "当前应用"
 
     Scaffold(

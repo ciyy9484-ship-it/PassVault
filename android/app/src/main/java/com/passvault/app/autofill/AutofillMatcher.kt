@@ -28,9 +28,12 @@ internal object AutofillMatcher {
 
     /**
      * 只有浏览器提供的 webDomain 才可信：任意 App 的 WebView 也能把 webDomain 写进 AssistStructure。
-     * 不在白名单里的调用方只按 packageName / androidapp:// 匹配。
+     *
+     * 不再手工枚举包名（漏一个就整站不弹）：改为由调用方用 PackageManager 动态判定
+     * 「这个包是不是浏览器」（见 [BrowserPackageClassifier]），判不出来的才回落到这份兜底名单。
+     * 兜底名单只用于 JVM 单测和极少数读不到 ApplicationInfo 的场景。
      */
-    private val BROWSER_PACKAGES = setOf(
+    private val FALLBACK_BROWSER_PACKAGES = setOf(
         "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary",
         "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.focus",
         "com.microsoft.emmx", "com.brave.browser", "com.opera.browser",
@@ -38,15 +41,19 @@ internal object AutofillMatcher {
         "com.vivaldi.browser", "com.duckduckgo.mobile.android", "com.ecosia.android",
         "com.tencent.mtt", "com.ucmobile", "com.UCMobile", "com.quark.browser",
         "com.miui.browser", "com.huawei.browser", "com.heytap.browser",
-        // AOSP / 系统内置 Chromium 浏览器（模拟器、原生系统、部分定制 ROM 的默认浏览器）
         "com.android.chromium",
-        // 系统 WebView 壳（部分设备上以独立 Activity 形式提供浏览入口）
         "com.android.webview", "com.google.android.webview",
     )
 
-    /** 完整包名精确匹配，区分大小写；空包名、带空白或前后缀都不在白名单内。 */
-    internal fun isBrowserPackage(pkg: String?): Boolean =
-        pkg != null && pkg in BROWSER_PACKAGES
+    /** 完整包名精确匹配（区分大小写）的兜底判定，供无 Context 的纯 Kotlin 层使用。 */
+    internal fun isFallbackBrowserPackage(pkg: String?): Boolean =
+        pkg != null && pkg in FALLBACK_BROWSER_PACKAGES
+
+    /**
+     * 兼容旧调用点：优先由 [browserResolver] 动态判定，未注入时退回兜底名单。
+     * 生产代码统一走 [match] / [shouldAutoFill] 的 browserResolver 参数。
+     */
+    internal fun isBrowserPackage(pkg: String?): Boolean = isFallbackBrowserPackage(pkg)
 
     // 常见双段公共后缀，避免把 example.com.cn 的注册域误算成 com.cn
     private val MULTI_PART_TLDS = setOf(
@@ -86,15 +93,25 @@ internal object AutofillMatcher {
             !item.fields["totpSecret"].isNullOrBlank()
     }
 
-    /** 匹配当前包名或网页域名的凭据，按匹配度降序、收藏优先、最近更新优先排序 */
+    /** 匹配当前包名或网页域名的凭据，按匹配度降序、收藏优先、最近更新优先排序。
+     *
+     * @param tierResolver 运行时浏览器档位解析（生产代码传 BrowserPackageClassifier::tierOf）；
+     *   为 null 时退回静态兜底名单，仅用于 JVM 单测与无 Context 场景。
+     */
     fun match(
         items: List<VaultItem>,
         packageName: String?,
         webDomain: String?,
         maxResults: Int = Int.MAX_VALUE,
+        tierResolver: ((String?) -> BrowserTier)? = null,
     ): List<MatchedCredential> {
-        // match 入口独立过滤 webDomain：只有白名单浏览器提供的域名才参与匹配
-        val targetDomain = if (isBrowserPackage(packageName)) normalizeDomain(webDomain) else null
+        // 只有「能被判定为浏览器」的调用方，其 webDomain 才参与匹配（任意 App 的 WebView 不可信）
+        val isBrowser = if (tierResolver != null) {
+            tierResolver(packageName) != BrowserTier.NOT_A_BROWSER
+        } else {
+            isBrowserPackage(packageName)
+        }
+        val targetDomain = if (isBrowser) normalizeDomain(webDomain) else null
         // 完整包名原样保留，不做 trim/lowercase，避免大小写或前后缀造成误匹配
         val targetPkg = packageName?.takeIf { it.isNotBlank() && it.trim() == it }
         if (targetDomain == null && targetPkg == null) return emptyList()
@@ -123,8 +140,14 @@ internal object AutofillMatcher {
         packageName: String?,
         webDomain: String?,
         matches: List<MatchedCredential>,
+        tierResolver: ((String?) -> BrowserTier)? = null,
     ): Boolean {
-        if (!isBrowserPackage(packageName)) return false
+        val trusted = if (tierResolver != null) {
+            tierResolver(packageName) == BrowserTier.TRUSTED
+        } else {
+            isBrowserPackage(packageName)
+        }
+        if (!trusted) return false
         if (normalizeDomain(webDomain) == null) return false
         val only = matches.singleOrNull() ?: return false
         return only.score >= 80
