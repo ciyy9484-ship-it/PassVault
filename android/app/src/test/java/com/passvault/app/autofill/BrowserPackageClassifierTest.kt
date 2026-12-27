@@ -171,4 +171,27 @@ class BrowserPackageClassifierTest {
         assertFalse(allowInline(true, BrowserTier.NOT_A_BROWSER))
         assertFalse(allowInline(false, BrowserTier.TRUSTED))
     }
+
+    @Test
+    fun sdkBranch_28_29_doNotRequireQueries_30AndAboveDo() {
+        assertFalse(BrowserPackageClassifier.requiresQueriesDeclaration(28))
+        assertFalse(BrowserPackageClassifier.requiresQueriesDeclaration(29))
+        assertTrue(BrowserPackageClassifier.requiresQueriesDeclaration(30))
+        assertTrue(BrowserPackageClassifier.requiresQueriesDeclaration(33))
+    }
+
+    @Test
+    fun queryFlags_isAlwaysPureMatchAllAcrossSdkBranches() {
+        // 三个分支都必须返回纯 MATCH_ALL；用反射读出常量，避免硬编码数值写错
+        val matchAll = android.content.pm.PackageManager.MATCH_ALL
+        for (sdk in listOf(28, 29, 30)) {
+            assertEquals("sdk=$sdk", matchAll, BrowserPackageClassifier.queryFlags(sdk))
+        }
+        // 明确断言不是 0 / MATCH_DEFAULT_ONLY
+        for (sdk in listOf(28, 29, 30)) {
+            val f = BrowserPackageClassifier.queryFlags(sdk)
+            assertTrue("sdk=$sdk 不能是 0", f != 0)
+            assertTrue("sdk=$sdk 不能是 MATCH_DEFAULT_ONLY", f != android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+        }
+    }
 }

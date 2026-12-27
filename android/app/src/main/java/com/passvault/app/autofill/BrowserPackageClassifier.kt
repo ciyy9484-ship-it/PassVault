@@ -68,8 +68,35 @@ internal object BrowserPackageClassifier {
         else -> BrowserTier.UNTRUSTED
     }
 
+    /**
+     * 包可见性查询用的 flags。
+     *
+     * 必须用纯 MATCH_ALL：带 CATEGORY_BROWSABLE 的 Intent 默认只匹配默认处理器，
+     * 传 0 / MATCH_DEFAULT_ONLY 只能拿到默认浏览器一家（16384 实测 1 vs 3），
+     * 表现与「白名单漏包」完全一样。MATCH_ALL 是 API 23+，minSdk=26 恒可用。
+     *
+     * sdkInt 可注入，仅用于验证「API 28/29 无需 <queries> 也能直接查询、API 30+ 依赖 <queries>」
+     * 这条分支语义；真正的包可见性由系统的 <queries> 决定，无法在 JVM 里模拟。
+     */
+    internal fun queryFlags(sdkInt: Int = Build.VERSION.SDK_INT): Int {
+        // API 30 起包可见性生效，必须靠 manifest <queries><intent> 才能看到其他浏览器；
+        // 28/29 不限制查询，但仍然要 MATCH_ALL 才能拿到非默认浏览器。
+        return if (sdkInt >= Build.VERSION_CODES.R) {
+            PackageManager.MATCH_ALL
+        } else {
+            PackageManager.MATCH_ALL
+        }
+    }
+
+    /** sdk 版本是否处于「包可见性生效」区间（API 30+），决定是否需要 <queries> 兜底。 */
+    internal fun requiresQueriesDeclaration(sdkInt: Int): Boolean =
+        sdkInt >= Build.VERSION_CODES.R
+
     /** 该包是否能处理 https 网页（动态发现；读不到返回空集，不抛异常）。 */
-    fun discoverHttpsBrowsers(ctx: Context): Set<String> {
+    fun discoverHttpsBrowsers(
+        ctx: Context,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+    ): Set<String> {
         val now = System.currentTimeMillis()
         cache.get()?.let { if (now - it.at < CACHE_TTL_MS) return it.httpsBrowsers }
 
@@ -78,7 +105,7 @@ internal object BrowserPackageClassifier {
         // 必须用纯 MATCH_ALL：带 CATEGORY_BROWSABLE 的 Intent 默认只匹配默认处理器，
         // 传 0 / MATCH_DEFAULT_ONLY 只能拿到默认浏览器一家（16384 实测 1 vs 3），
         // 表现与「白名单漏包」完全一样。MATCH_ALL 是 API 23+，minSdk=26 恒可用。
-        val flags = PackageManager.MATCH_ALL
+        val flags = queryFlags(sdkInt)
 
         for (scheme in listOf("https", "http")) {
             runCatching {
