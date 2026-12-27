@@ -71,11 +71,16 @@ internal object InlinePresentationFactory {
         context: Context,
         title: String,
         subtitle: String?,
+        securityNotice: String? = null,
     ): RemoteViews {
         val rv = RemoteViews(context.packageName, R.layout.autofill_dataset)
         rv.setTextViewText(R.id.autofill_title, InlineSlotBudget.clampLabel(title, 48))
-        if (!subtitle.isNullOrBlank()) {
-            rv.setTextViewText(R.id.autofill_subtitle, InlineSlotBudget.clampLabel(subtitle, 64))
+        val mergedSubtitle = listOfNotNull(
+            subtitle?.takeIf { it.isNotBlank() },
+            securityNotice?.takeIf { it.isNotBlank() },
+        ).joinToString(" · ").takeIf { it.isNotBlank() }
+        if (mergedSubtitle != null) {
+            rv.setTextViewText(R.id.autofill_subtitle, InlineSlotBudget.clampLabel(mergedSubtitle, 64))
             rv.setViewVisibility(R.id.autofill_subtitle, View.VISIBLE)
         } else {
             rv.setViewVisibility(R.id.autofill_subtitle, View.GONE)
@@ -145,11 +150,12 @@ internal object InlinePresentationFactory {
         parsed: ParsedForm,
         credential: MatchedCredential,
         inlinePresentation: InlinePresentation?,
+        securityNotice: String? = null,
         otpCodeProvider: (String) -> String? = ::safeTotpCode,
     ): Dataset? {
         val title = credential.displayTitle
         val subtitle = credential.displaySubtitle.takeIf { it.isNotBlank() }
-        val menuRv = createMenuRemoteViews(context, title, subtitle)
+        val menuRv = createMenuRemoteViews(context, title, subtitle, securityNotice)
         val username = credential.username
         val password = credential.password
         val otpCode = if (parsed.otpIds.isNotEmpty() && credential.totpSecret.isNotBlank()) {

@@ -138,13 +138,18 @@ class PassVaultAutofillService : AutofillService() {
                 allMatches
             }
 
+            // Tier 2（能开 https 但不可信）只允许走系统下拉菜单，绝不给内联候选：
+            // 内联是一键直填的高危路径，且输入法候选极易误触，未受信任 App 不能走这条路。
+            val browsedTier = BrowserPackageClassifier.tierOf(this, parsed.packageName)
+            val allowInline = inlineActive && browsedTier == BrowserTier.TRUSTED
+
             val maxCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlineActive) {
                 inlineRequest!!.maxSuggestionCount
             } else {
                 8
             }
-            val showPickerChip = !inlineActive || maxCount >= 2 || orderedMatches.isEmpty()
-            val credentialBudget = if (inlineActive) {
+            val showPickerChip = !allowInline || maxCount >= 2 || orderedMatches.isEmpty()
+            val credentialBudget = if (allowInline) {
                 InlineSlotBudget.maxCredentials(maxCount, hasActionChip = showPickerChip)
             } else {
                 8
@@ -154,7 +159,7 @@ class PassVaultAutofillService : AutofillService() {
             var specIndex = 0
             for (cred in orderedMatches) {
                 if (addedDatasets >= credentialBudget) break
-                val inlinePresentation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlineActive) {
+                val inlinePresentation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && allowInline) {
                     InlinePresentationFactory.createInlinePresentation(
                         context = this,
                         inlineRequest = inlineRequest,
@@ -172,6 +177,8 @@ class PassVaultAutofillService : AutofillService() {
                     parsed = parsed,
                     credential = cred,
                     inlinePresentation = inlinePresentation,
+                    // Tier 2 在下拉菜单里固定加一行风险提示，防止被假登录页骗选
+                    securityNotice = if (browsedTier == BrowserTier.UNTRUSTED) TIER2_NOTICE else null,
                 )
                 if (dataset != null) {
                     responseBuilder.addDataset(dataset)
@@ -188,7 +195,7 @@ class PassVaultAutofillService : AutofillService() {
                 }
                 val pickerSubtitle: String? = null
                 val pickerSender = createAuthIntentSender(this, AutofillAuthActivity.MODE_PICKER)
-                val pickerInline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlineActive) {
+                val pickerInline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && allowInline) {
                     InlinePresentationFactory.createInlinePresentation(
                         context = this,
                         inlineRequest = inlineRequest,
@@ -268,6 +275,9 @@ class PassVaultAutofillService : AutofillService() {
     }
 
     companion object {
+        /** Tier 2（非系统浏览器）候选的固定风险提示，只出现在系统下拉菜单里。 */
+        internal const val TIER2_NOTICE = "非系统浏览器 · 确认页面可信后再选"
+
         private val reqCounter = AtomicInteger(1000)
 
         private fun nextReqCode(): Int = reqCounter.incrementAndGet() and 0x7FFF

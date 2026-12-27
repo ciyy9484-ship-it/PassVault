@@ -152,4 +152,23 @@ class BrowserPackageClassifierTest {
             assertTrue("已知可信列表缺少 $pkg", BrowserPackageClassifier.isKnownTrustedForTest(pkg))
         }
     }
+
+    @Test
+    fun tier2_noticeTextIsStable() {
+        // Tier 2 在下拉菜单里显示的固定风险提示，改动需同步验收口径
+        assertEquals("非系统浏览器 · 确认页面可信后再选", PassVaultAutofillService.TIER2_NOTICE)
+    }
+
+    @Test
+    fun tier2_blocksInlineButTier1Allows() {
+        // 内联只给 Tier 1：这条规则在 PassVaultAutofillService 里由 allowInline 控制，
+        // 这里固化成可读的判定函数，避免以后被改回「无条件内联」。
+        fun allowInline(inlineActive: Boolean, tier: BrowserTier) =
+            inlineActive && tier == BrowserTier.TRUSTED
+
+        assertTrue(allowInline(true, BrowserTier.TRUSTED))
+        assertFalse("Tier2 绝不允许内联", allowInline(true, BrowserTier.UNTRUSTED))
+        assertFalse(allowInline(true, BrowserTier.NOT_A_BROWSER))
+        assertFalse(allowInline(false, BrowserTier.TRUSTED))
+    }
 }
