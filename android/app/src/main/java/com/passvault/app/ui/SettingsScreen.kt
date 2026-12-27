@@ -90,7 +90,9 @@ private const val MAX_IMPORT_BYTES = 50L * 1024 * 1024
 
 /** 重新枚举浏览器并跑一遍自检，返回可渲染的整卡状态。 */
 private fun loadSelfCheck(ctx: Context): SelfCheckState {
+    // 过滤掉无默认浏览器时 resolveActivity 返回的 ResolverActivity（包名 android）
     val results = BrowserAutofillBinding.checkAll(ctx, ctx.packageName)
+        .filter { it.packageName != "android" }
     return SelfCheckState().recheck(
         results = results,
         tierOf = { pkg -> BrowserPackageClassifier.tierOf(ctx, pkg) },

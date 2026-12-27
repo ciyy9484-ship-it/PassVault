@@ -186,6 +186,26 @@ class BrowserSelfCheckTest {
         val item = items.single()
         assertEquals(SelfCheckTone.GRAY, item.tone)
         assertFalse(item.needsGuide)
-        assertEquals("装了但暂时用不了，不支持第三方自动填充", selfCheckItemSummary(item))
+        assertEquals("这个浏览器不支持自检，请直接打开网页试一次", selfCheckItemSummary(item))
+    }
+
+    @Test
+    fun buildItems_hidesAndroidResolverPseudoBrowser() {
+        val resolverSpec = BrowserAutofillBrowser(
+            packageName = "android",
+            label = "Android 系统",
+            providerAuthority = null,
+            guideComponent = null,
+            thirdPartyOptionLabel = null,
+        )
+        val items = buildSelfCheckItems(
+            results = listOf(
+                result(resolverSpec, BrowserBindingState.CannotCheck),
+                result(chromeSpec, BrowserBindingState.CannotCheck),
+            ),
+            tierOf = { BrowserTier.TRUSTED },
+        )
+        assertEquals(listOf("com.android.chrome"), items.map { it.packageName })
+        assertFalse(items.any { it.packageName == "android" })
     }
 }

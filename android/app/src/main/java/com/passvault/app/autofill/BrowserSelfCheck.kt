@@ -37,6 +37,8 @@ internal fun buildSelfCheckItems(
     tierOf: (String) -> BrowserTier,
     labelOf: (BrowserBindingResult) -> String = { it.label },
 ): List<SelfCheckItem> = results
+    // resolveActivity(https) 在无默认浏览器时可能返回 ResolverActivity（包名 android），不是浏览器
+    .filter { it.packageName != "android" }
     .filter { it.state !is BrowserBindingState.NotInstalled }
     .map { result ->
         SelfCheckItem(
@@ -75,7 +77,7 @@ internal fun selfCheckItemSummary(item: SelfCheckItem): String = when {
     item.state is BrowserBindingState.BrowserNotUsingSystem -> "还在用自己的自动填充，需要改成其他服务"
     item.state is BrowserBindingState.CannotCheck ->
         if (item.browser.providerAuthority != null) "暂时无法检测，可能版本不支持"
-        else "装了但暂时用不了，不支持第三方自动填充"
+        else "这个浏览器不支持自检，请直接打开网页试一次"
     else -> ""
 }
 
