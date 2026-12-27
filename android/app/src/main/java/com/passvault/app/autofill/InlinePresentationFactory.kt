@@ -43,6 +43,27 @@ internal object InlineSlotBudget {
     }
 }
 
+/**
+ * 下拉菜单副标题的取值规则（纯 Kotlin，便于 JVM 单测）。
+ *
+ * 安全提示必须完整可见：有 notice 时副标题**只显示 notice**，绝不拼接用户名/域名；
+ * 只有没有 notice 时才显示普通副标题。以前拼接后统一 clamp 64 字，
+ * 会让超过 43 字的长用户名把整句安全提示挤掉。
+ */
+internal object MenuSubtitle {
+    /** 固定警示句最长按 96 字渲染，18 字的固定句永远不会被截断。 */
+    const val NOTICE_MAX_CHARS = 96
+    const val NORMAL_MAX_CHARS = 64
+
+    /** 返回 (要显示的文本, 截断上限)；无可显示内容时返回 null。 */
+    fun resolve(subtitle: String?, securityNotice: String?): Pair<String, Int>? {
+        val notice = securityNotice?.takeIf { it.isNotBlank() }
+        if (notice != null) return notice.trim() to NOTICE_MAX_CHARS
+        val normal = subtitle?.takeIf { it.isNotBlank() } ?: return null
+        return normal to NORMAL_MAX_CHARS
+    }
+}
+
 /** 把凭据值分配到解析出的字段；纯 Kotlin 便于 JVM 单测 */
 internal object CredentialFieldPlan {
     /** 把凭据值分配到解析出的字段。没有任何可填值时返回 null（调用方丢弃 dataset）。 */
@@ -67,6 +88,13 @@ internal object InlinePresentationFactory {
 
     private const val ACTION_ATTRIBUTION = "com.passvault.app.autofill.INLINE_ATTRIBUTION"
 
+    /**
+     * 下拉菜单行（RemoteViews）。
+     *
+     * 安全提示（securityNotice）**不拼接用户名**：以前把 subtitle + " · " + notice 拼成一行再
+     * clampLabel(64)，用户名超过 43 字时提示会被截掉，等于安全警示消失。现在 Tier 2 的 subtitle
+     * 直接就是警示句本身，用户名完全不参与；标题另有 48 字上限，互不影响。
+     */
     fun createMenuRemoteViews(
         context: Context,
         title: String,
@@ -75,12 +103,10 @@ internal object InlinePresentationFactory {
     ): RemoteViews {
         val rv = RemoteViews(context.packageName, R.layout.autofill_dataset)
         rv.setTextViewText(R.id.autofill_title, InlineSlotBudget.clampLabel(title, 48))
-        val mergedSubtitle = listOfNotNull(
-            subtitle?.takeIf { it.isNotBlank() },
-            securityNotice?.takeIf { it.isNotBlank() },
-        ).joinToString(" · ").takeIf { it.isNotBlank() }
-        if (mergedSubtitle != null) {
-            rv.setTextViewText(R.id.autofill_subtitle, InlineSlotBudget.clampLabel(mergedSubtitle, 64))
+        val resolved = MenuSubtitle.resolve(subtitle, securityNotice)
+        if (resolved != null) {
+            val (text, limit) = resolved
+            rv.setTextViewText(R.id.autofill_subtitle, InlineSlotBudget.clampLabel(text, limit))
             rv.setViewVisibility(R.id.autofill_subtitle, View.VISIBLE)
         } else {
             rv.setViewVisibility(R.id.autofill_subtitle, View.GONE)

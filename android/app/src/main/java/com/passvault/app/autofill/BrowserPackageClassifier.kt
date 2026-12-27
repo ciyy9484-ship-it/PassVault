@@ -8,6 +8,17 @@ import android.net.Uri
 import android.os.Build
 import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * 内联候选的唯一门控。生产代码与单测共用同一个函数，避免「测试里自己复制一份」的自证陷阱。
+ *
+ * 规则：只有 Tier 1（TRUSTED）浏览器、且输入法真的支持内联（inlineActive）时才允许出内联候选；
+ * Tier 2 / Tier 3 一律只走系统下拉菜单。锁定状态下的「解锁 PassVault」卡也走这条门控。
+ */
+internal object InlineGate {
+    fun allowInline(inlineActive: Boolean, tier: BrowserTier): Boolean =
+        inlineActive && tier == BrowserTier.TRUSTED
+}
+
 /** 浏览器可信档位（决定能不能自动回填、能不能出候选）。 */
 internal enum class BrowserTier {
     /** Tier 1：能开 https 且可信（系统预装 / 已更新系统应用 / 命中已知可信列表）→ 可自动回填 */
@@ -49,7 +60,17 @@ internal object BrowserPackageClassifier {
         "com.android.chromium", "com.google.android.webview", "com.android.webview",
     )
 
-    private data class Snapshot(val httpsBrowsers: Set<String>, val at: Long)
+    /**
+     * 动态发现快照：https 与 http 必须分开存。
+     *
+     * 混成一个集合会让「只能开 http」的预装 App（例如只能打开内网 http 页的老系统组件）
+     * 被当成能开 https → 命中 FLAG_SYSTEM → 误判 Tier 1（可自动回填），属于安全分层漏洞。
+     */
+    private data class Snapshot(
+        val httpsBrowsers: Set<String>,
+        val httpBrowsers: Set<String>,
+        val at: Long,
+    )
     private val cache = AtomicReference<Snapshot?>(null)
 
     fun invalidate() = cache.set(null)
@@ -92,22 +113,40 @@ internal object BrowserPackageClassifier {
     internal fun requiresQueriesDeclaration(sdkInt: Int): Boolean =
         sdkInt >= Build.VERSION_CODES.R
 
-    /** 该包是否能处理 https 网页（动态发现；读不到返回空集，不抛异常）。 */
+    /**
+     * 该包是否能处理 https 网页（动态发现；读不到返回空集，不抛异常）。
+     *
+     * 只返回真正能开 https 的包。只能开 http 的包不在此集合内，见 [discoverHttpBrowsers]。
+     */
     fun discoverHttpsBrowsers(
         ctx: Context,
         sdkInt: Int = Build.VERSION.SDK_INT,
-    ): Set<String> {
+    ): Set<String> = discover(ctx, sdkInt).httpsBrowsers
+
+    /**
+     * 该包是否能处理 http 网页（当前无生产调用方，保留用于诊断/后续自检）。
+     * 绝不参与「能不能开 https」判定。
+     */
+    fun discoverHttpBrowsers(
+        ctx: Context,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+    ): Set<String> = discover(ctx, sdkInt).httpBrowsers
+
+    private fun discover(
+        ctx: Context,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+    ): Snapshot {
         val now = System.currentTimeMillis()
-        cache.get()?.let { if (now - it.at < CACHE_TTL_MS) return it.httpsBrowsers }
+        cache.get()?.let { if (now - it.at < CACHE_TTL_MS) return it }
 
         val pm = ctx.packageManager
-        val found = LinkedHashSet<String>()
         // 必须用纯 MATCH_ALL：带 CATEGORY_BROWSABLE 的 Intent 默认只匹配默认处理器，
         // 传 0 / MATCH_DEFAULT_ONLY 只能拿到默认浏览器一家（16384 实测 1 vs 3），
         // 表现与「白名单漏包」完全一样。MATCH_ALL 是 API 23+，minSdk=26 恒可用。
         val flags = queryFlags(sdkInt)
 
-        for (scheme in listOf("https", "http")) {
+        fun query(scheme: String): LinkedHashSet<String> {
+            val out = LinkedHashSet<String>()
             runCatching {
                 pm.queryIntentActivities(
                     Intent(Intent.ACTION_VIEW, Uri.parse("$scheme://example.com/"))
@@ -115,18 +154,47 @@ internal object BrowserPackageClassifier {
                     flags,
                 )
             }.getOrNull()?.forEach { info ->
-                info.activityInfo?.packageName?.takeIf { it.isNotBlank() }?.let(found::add)
+                info.activityInfo?.packageName?.takeIf { it.isNotBlank() }?.let(out::add)
             }
+            return out
         }
 
+        val httpsBrowsers = query("https")
+        val httpBrowsers = query("http")
+
+        // 系统默认处理者也是真实能开 https 的浏览器，补进 https 集合
         runCatching {
             pm.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")), flags)
-                ?.activityInfo?.packageName?.takeIf { it.isNotBlank() }?.let(found::add)
+                ?.activityInfo?.packageName?.takeIf { it.isNotBlank() }?.let(httpsBrowsers::add)
         }
 
-        cache.set(Snapshot(found, now))
-        return found
+        val snapshot = Snapshot(httpsBrowsers = httpsBrowsers, httpBrowsers = httpBrowsers, at = now)
+        cache.set(snapshot)
+        return snapshot
     }
+
+    /**
+     * 纯函数：由动态发现的两个集合判定档位。
+     *
+     * 只看 httpsBrowsers：http-only 的预装 App 即便出现在 httpBrowsers 里也绝不算浏览器，
+     * 不会获得 Tier 1（自动回填）资格。单测直接调用本函数做 http-only 反例验证。
+     */
+    @Suppress("UNUSED_PARAMETER")
+    internal fun classifyFromDiscovery(
+        pkg: String?,
+        httpsBrowsers: Set<String>,
+        httpBrowsers: Set<String>,
+        isInstalled: Boolean,
+        isSystemApp: Boolean,
+        isUpdatedSystemApp: Boolean,
+        hitsKnownTrusted: Boolean,
+    ): BrowserTier = classify(
+        isInstalled = isInstalled && !pkg.isNullOrBlank(),
+        handlesHttps = pkg != null && httpsBrowsers.contains(pkg),
+        isSystemApp = isSystemApp,
+        isUpdatedSystemApp = isUpdatedSystemApp,
+        hitsKnownTrusted = hitsKnownTrusted,
+    )
 
     /** 真实设备上的档位判定（会查 PackageManager）。 */
     fun tierOf(ctx: Context, pkg: String?): BrowserTier {
@@ -141,10 +209,12 @@ internal object BrowserPackageClassifier {
             }
         }.getOrNull() ?: return BrowserTier.NOT_A_BROWSER
 
-        val handlesHttps = discoverHttpsBrowsers(ctx).contains(pkg)
-        return classify(
+        val snapshot = discover(ctx)
+        return classifyFromDiscovery(
+            pkg = pkg,
+            httpsBrowsers = snapshot.httpsBrowsers,
+            httpBrowsers = snapshot.httpBrowsers,
             isInstalled = true,
-            handlesHttps = handlesHttps,
             isSystemApp = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
             isUpdatedSystemApp = (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
             hitsKnownTrusted = pkg in KNOWN_TRUSTED,

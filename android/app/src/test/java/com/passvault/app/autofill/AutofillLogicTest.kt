@@ -4,6 +4,7 @@ import com.passvault.app.data.FieldEntry
 import com.passvault.app.data.VaultItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -245,6 +246,30 @@ class AutofillLogicTest {
         val clamped = InlineSlotBudget.clampLabel(long, maxChars = 8)
         assertEquals(8, clamped.length)
         assertTrue(clamped.endsWith("…"))
+    }
+
+    @Test
+    fun tier2Notice_staysWholeEvenWithVeryLongUsername() {
+        // 复现旧缺陷：以前 subtitle(长用户名) + " · " + notice 拼成一行再 clamp(64)，
+        // 用户名 > 43 字时整句警示会被截掉。现在 notice 有最高优先级且独占副标题。
+        val longUsername = "a".repeat(60) + "@example.com" // 远超过 43 字
+        val notice = PassVaultAutofillService.TIER2_NOTICE
+
+        val resolved = MenuSubtitle.resolve(subtitle = longUsername, securityNotice = notice)
+        assertNotNull("Tier2 必须有副标题", resolved)
+        val (text, limit) = resolved!!
+        assertEquals("副标题必须只显示警示句，不含用户名", notice, text)
+        assertEquals("警示句按 96 字上限渲染", MenuSubtitle.NOTICE_MAX_CHARS, limit)
+        assertEquals("整句必须完整输出", notice, InlineSlotBudget.clampLabel(text, limit))
+        assertFalse("不要出现用户名拼接", InlineSlotBudget.clampLabel(text, limit).contains("@example.com"))
+
+        // 普通场景（Tier1/无警示）：副标题仍显示用户名，按 64 字上限
+        val normal = MenuSubtitle.resolve(subtitle = "alice@example.com", securityNotice = null)!!
+        assertEquals("alice@example.com", normal.first)
+        assertEquals(MenuSubtitle.NORMAL_MAX_CHARS, normal.second)
+
+        // 两者都为空：不显示副标题
+        assertNull(MenuSubtitle.resolve(subtitle = "  ", securityNotice = null))
     }
 
     @Test

@@ -161,15 +161,44 @@ class BrowserPackageClassifierTest {
 
     @Test
     fun tier2_blocksInlineButTier1Allows() {
-        // 内联只给 Tier 1：这条规则在 PassVaultAutofillService 里由 allowInline 控制，
-        // 这里固化成可读的判定函数，避免以后被改回「无条件内联」。
-        fun allowInline(inlineActive: Boolean, tier: BrowserTier) =
-            inlineActive && tier == BrowserTier.TRUSTED
+        // 直接调用生产代码里的 InlineGate，绝不在这里复制一份判定逻辑：
+        // 若有人把生产代码改回「无条件内联」，本用例必须变红，否则就是自证陷阱。
+        assertTrue(InlineGate.allowInline(true, BrowserTier.TRUSTED))
+        assertFalse("Tier2 绝不允许内联", InlineGate.allowInline(true, BrowserTier.UNTRUSTED))
+        assertFalse(InlineGate.allowInline(true, BrowserTier.NOT_A_BROWSER))
+        assertFalse(InlineGate.allowInline(false, BrowserTier.TRUSTED))
+    }
 
-        assertTrue(allowInline(true, BrowserTier.TRUSTED))
-        assertFalse("Tier2 绝不允许内联", allowInline(true, BrowserTier.UNTRUSTED))
-        assertFalse(allowInline(true, BrowserTier.NOT_A_BROWSER))
-        assertFalse(allowInline(false, BrowserTier.TRUSTED))
+    @Test
+    fun httpOnlySystemApp_mustNotBeTrustedTier() {
+        // 反例：一个系统预装 App 只出现在 http 集合、不在 https 集合 —— 绝不能进 Tier 1（可自动回填）。
+        // 直接走生产代码 tierOf 使用的同一个判定函数，验证「只看 httpsBrowsers」。
+        val pkg = "com.vendor.httpapp"
+        assertEquals(
+            BrowserTier.NOT_A_BROWSER,
+            BrowserPackageClassifier.classifyFromDiscovery(
+                pkg = pkg,
+                httpsBrowsers = emptySet(),
+                httpBrowsers = setOf(pkg),
+                isInstalled = true,
+                isSystemApp = true,
+                isUpdatedSystemApp = false,
+                hitsKnownTrusted = false,
+            ),
+        )
+        // 对照：同一个包若真能开 https（在 https 集合），系统预装才会升 Tier 1
+        assertEquals(
+            BrowserTier.TRUSTED,
+            BrowserPackageClassifier.classifyFromDiscovery(
+                pkg = pkg,
+                httpsBrowsers = setOf(pkg),
+                httpBrowsers = setOf(pkg),
+                isInstalled = true,
+                isSystemApp = true,
+                isUpdatedSystemApp = false,
+                hitsKnownTrusted = false,
+            ),
+        )
     }
 
     @Test

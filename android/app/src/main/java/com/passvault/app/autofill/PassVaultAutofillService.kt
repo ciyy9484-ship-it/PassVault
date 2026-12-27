@@ -92,11 +92,17 @@ class PassVaultAutofillService : AutofillService() {
             }
             val vault = App.vault
 
+            // 内联门控必须在锁定分支之前算好：锁定态的「解锁 PassVault」卡同样是内联一键路径，
+            // Tier 2/3 浏览器绝不能拿到它，否则「解锁 + 直填」两步都绕过安全分层。
+            // 三处 createInlinePresentation（锁定卡 / 凭据卡 / picker）统一由 inlineAllowed 控制。
+            val browsedTier = BrowserPackageClassifier.tierOf(this, parsed.packageName)
+            val inlineAllowed = InlineGate.allowInline(inlineActive, browsedTier)
+
             if (!App.unlocked || vault == null) {
                 val title = getString(R.string.autofill_unlock_title)
                 val subtitle = getString(R.string.autofill_unlock_subtitle)
                 val authSender = createAuthIntentSender(this, AutofillAuthActivity.MODE_UNLOCK_AND_FILL)
-                val inlinePresentation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlineActive) {
+                val inlinePresentation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlineAllowed) {
                     InlinePresentationFactory.createInlinePresentation(
                         context = this,
                         inlineRequest = inlineRequest,
@@ -120,7 +126,8 @@ class PassVaultAutofillService : AutofillService() {
                 )
                 AppLog.log(
                     "autofill",
-                    "locked fill pkg=${parsed.packageName} domain=${parsed.webDomain} inline=$inlineActive",
+                    "locked fill pkg=${parsed.packageName} domain=${parsed.webDomain} " +
+                        "inline=$inlineActive tier=$browsedTier inlineAllowed=$inlineAllowed",
                 )
                 callback.onSuccess(responseBuilder.build())
                 return
@@ -140,16 +147,14 @@ class PassVaultAutofillService : AutofillService() {
 
             // Tier 2（能开 https 但不可信）只允许走系统下拉菜单，绝不给内联候选：
             // 内联是一键直填的高危路径，且输入法候选极易误触，未受信任 App 不能走这条路。
-            val browsedTier = BrowserPackageClassifier.tierOf(this, parsed.packageName)
-            val allowInline = inlineActive && browsedTier == BrowserTier.TRUSTED
-
+            // 门控值 inlineAllowed 已在锁定分支之前算好，这里是同一个值。
             val maxCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlineActive) {
                 inlineRequest!!.maxSuggestionCount
             } else {
                 8
             }
-            val showPickerChip = !allowInline || maxCount >= 2 || orderedMatches.isEmpty()
-            val credentialBudget = if (allowInline) {
+            val showPickerChip = !inlineAllowed || maxCount >= 2 || orderedMatches.isEmpty()
+            val credentialBudget = if (inlineAllowed) {
                 InlineSlotBudget.maxCredentials(maxCount, hasActionChip = showPickerChip)
             } else {
                 8
@@ -159,7 +164,7 @@ class PassVaultAutofillService : AutofillService() {
             var specIndex = 0
             for (cred in orderedMatches) {
                 if (addedDatasets >= credentialBudget) break
-                val inlinePresentation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && allowInline) {
+                val inlinePresentation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlineAllowed) {
                     InlinePresentationFactory.createInlinePresentation(
                         context = this,
                         inlineRequest = inlineRequest,
@@ -195,7 +200,7 @@ class PassVaultAutofillService : AutofillService() {
                 }
                 val pickerSubtitle: String? = null
                 val pickerSender = createAuthIntentSender(this, AutofillAuthActivity.MODE_PICKER)
-                val pickerInline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && allowInline) {
+                val pickerInline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlineAllowed) {
                     InlinePresentationFactory.createInlinePresentation(
                         context = this,
                         inlineRequest = inlineRequest,
