@@ -84,7 +84,9 @@ class BrowserSelfCheckTest {
         assertEquals("Example 浏览器", unknown.label)
         assertEquals(SelfCheckTone.YELLOW, unknown.tone)
         assertFalse(unknown.needsGuide)
-        assertEquals("可以匹配，但每次要你点一下选择 PassVault", selfCheckItemSummary(unknown))
+        assertEquals("能匹配，需手选", selfCheckItemSummary(unknown))
+        assertEquals("能匹配，需手选", selfCheckItemStatus(unknown))
+        assertEquals("这个浏览器无法确认安全，填充时需要你自己确认。", selfCheckItemDetail(unknown))
     }
 
     @Test
@@ -207,5 +209,84 @@ class BrowserSelfCheckTest {
         )
         assertEquals(listOf("com.android.chrome"), items.map { it.packageName })
         assertFalse(items.any { it.packageName == "android" })
+    }
+
+    @Test
+    fun tier2Untrusted_hasTrustActionAndV4Wording() {
+        val items = buildSelfCheckItems(
+            results = listOf(result(unknownSpec, BrowserBindingState.Connected)),
+            tierOf = { BrowserTier.UNTRUSTED },
+        )
+        val item = items.single()
+        assertEquals(SelfCheckTone.YELLOW, item.tone)
+        assertEquals("能匹配，需手选", selfCheckItemStatus(item))
+        assertEquals("能匹配，需手选", selfCheckItemSummary(item))
+        assertEquals("这个浏览器无法确认安全，填充时需要你自己确认。", selfCheckItemDetail(item))
+        assertTrue(item.canTrust)
+        assertFalse(item.canRevokeTrust)
+    }
+
+    @Test
+    fun trustedTier2_isGreenWithRevokeOnly() {
+        val items = buildSelfCheckItems(
+            results = listOf(result(unknownSpec, BrowserBindingState.Connected)),
+            tierOf = { BrowserTier.TRUSTED },
+            trustOf = { BrowserTrustState.TRUSTED },
+        )
+        val item = items.single()
+        assertEquals(SelfCheckTone.GREEN, item.tone)
+        assertEquals("可以自动填充", selfCheckItemStatus(item))
+        assertEquals("已由你信任 · 可撤销", selfCheckItemSummary(item))
+        assertFalse(item.canTrust)
+        assertTrue(item.canRevokeTrust)
+    }
+
+    @Test
+    fun signatureMismatch_needsReconfirmAndCanRetrust() {
+        val items = buildSelfCheckItems(
+            results = listOf(result(unknownSpec, BrowserBindingState.Connected)),
+            tierOf = { BrowserTier.UNTRUSTED },
+            trustOf = { BrowserTrustState.SIGNATURE_MISMATCH },
+        )
+        val item = items.single()
+        assertEquals(SelfCheckTone.YELLOW, item.tone)
+        assertEquals("需要重新确认", selfCheckItemStatus(item))
+        assertEquals("浏览器已更新或重装，为安全起见需要重新信任。", selfCheckItemSummary(item))
+        assertTrue(item.canTrust)
+        assertFalse(item.canRevokeTrust)
+    }
+
+    @Test
+    fun systemNotBound_hasNoTrustEntry() {
+        val items = buildSelfCheckItems(
+            results = listOf(result(unknownSpec, BrowserBindingState.SystemNotBound("com.other"))),
+            tierOf = { BrowserTier.UNTRUSTED },
+        )
+        assertFalse(items.single().canTrust)
+    }
+
+    @Test
+    fun signatureMismatch_sortsFirst() {
+        val items = buildSelfCheckItems(
+            results = listOf(
+                result(edgeSpec, BrowserBindingState.Connected),
+                result(unknownSpec, BrowserBindingState.Connected),
+            ),
+            tierOf = { BrowserTier.UNTRUSTED },
+            trustOf = { pkg ->
+                if (pkg == unknownSpec.packageName) BrowserTrustState.SIGNATURE_MISMATCH
+                else BrowserTrustState.NOT_TRUSTED
+            },
+        )
+        assertEquals(unknownSpec.packageName, items.first().packageName)
+    }
+
+    @Test
+    fun emptyStateCopyMatchesV4() {
+        assertEquals("暂时没检测到可用的浏览器", SELF_CHECK_EMPTY_TITLE)
+        assertEquals(
+            "点右上角「重新检测」再试一次；如果一直为空，看看是不是刚装完系统还没完成初始化。",
+            SELF_CHECK_EMPTY_DESC,
+        )
     }
 }

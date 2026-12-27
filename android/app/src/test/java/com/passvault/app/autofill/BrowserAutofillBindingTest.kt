@@ -40,9 +40,10 @@ class BrowserAutofillBindingTest {
     }
 
     @Test
-    fun supportedBrowsers_includeEdgeAndBraveWithSpecificOptionLabels() {
-        assertEquals("使用其他服务自动填充", edge().thirdPartyOptionLabel)
-        assertEquals("使用其他自动填充服务", brave().thirdPartyOptionLabel)
+    fun supportedBrowsers_includeEdgeAndBraveWithoutLegacyOptionLabels() {
+        // v4 起界面不再引导去浏览器设置里选旧版的第三方自动填充选项
+        assertNull(edge().thirdPartyOptionLabel)
+        assertNull(brave().thirdPartyOptionLabel)
         assertNotNull(edge().guideComponent)
         assertTrue(BrowserAutofillBinding.SUPPORTED_BROWSERS.any { it.packageName == "com.android.chrome" })
     }

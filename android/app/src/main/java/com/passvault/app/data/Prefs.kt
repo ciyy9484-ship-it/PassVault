@@ -3,6 +3,7 @@ package com.passvault.app.data
 import android.content.Context
 import android.util.Base64
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
@@ -38,6 +39,7 @@ object Prefs {
     private const val K_AUTOFILL_INLINE = "autofill_inline"
     private const val K_BROWSER_SAVE = "browser_save"
     private const val K_BROWSER_UPDATE = "browser_update"
+    private const val K_TRUSTED_BROWSERS = "autofill_trusted_browsers"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
@@ -177,6 +179,29 @@ object Prefs {
     fun setBrowserSave(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_BROWSER_SAVE, v).apply()
     fun browserUpdate(ctx: Context) = sp(ctx).getBoolean(K_BROWSER_UPDATE, false)
     fun setBrowserUpdate(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_BROWSER_UPDATE, v).apply()
+
+    /**
+     * 用户显式信任的浏览器：包名 → 签名证书 SHA-256「集合」（小写 hex，无冒号）。
+     * 键值都是完整字符串，不做 trim / 小写；集合当且仅当完全相等才算匹配（多签名不放过），
+     * 是否仍一致由 BrowserTrust 负责（fail closed）。
+     */
+    fun trustedBrowsers(ctx: Context): Map<String, Set<String>> {
+        val raw = sp(ctx).getString(K_TRUSTED_BROWSERS, null) ?: return emptyMap()
+        return runCatching {
+            Json.decodeFromString(
+                MapSerializer(String.serializer(), ListSerializer(String.serializer())),
+                raw,
+            ).mapValuesTo(LinkedHashMap()) { it.value.toSet() }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun setTrustedBrowsers(ctx: Context, map: Map<String, Set<String>>) {
+        val encoded = map.mapValues { it.value.toList() }
+        sp(ctx).edit().putString(
+            K_TRUSTED_BROWSERS,
+            Json.encodeToString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), encoded),
+        ).apply()
+    }
 
     // ---------- 外观 ----------
 

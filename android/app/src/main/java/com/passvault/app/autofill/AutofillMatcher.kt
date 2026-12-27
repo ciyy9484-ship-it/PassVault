@@ -133,6 +133,30 @@ internal object AutofillMatcher {
     }
 
     /**
+     * 严格包绑定条目（选择页「已绑定到此应用」分组 / 空态用）。
+     *
+     * 直接复用 [scoreItem] 的 `targetDomain == null` 分支：score >= 100 即严格包绑定
+     * （支持 androidPackage / url / entries 里的包名 / androidapp://<pkg>），不另写一套解析。
+     * 包名口径与 scoreItem 一致：完整包名精确、区分大小写、不做 trim / lowercase。
+     */
+    fun boundToPackage(items: List<VaultItem>, packageName: String?): List<MatchedCredential> {
+        val targetPkg = packageName?.takeIf { it.isNotBlank() && it.trim() == it } ?: return emptyList()
+        return items.asSequence()
+            .filter { isFillable(it) }
+            .mapNotNull { item ->
+                val score = scoreItem(item, targetPkg, targetDomain = null)
+                if (score >= 100) MatchedCredential(item, score) else null
+            }
+            .sortedWith(
+                compareByDescending<MatchedCredential> { it.score }
+                    .thenByDescending { it.item.favorite }
+                    .thenByDescending { it.item.updatedAt }
+                    .thenBy { it.displayTitle.lowercase(Locale.ROOT) },
+            )
+            .toList()
+    }
+
+    /**
      * 解锁后是否自动回填：仅白名单浏览器、有有效 webDomain、唯一高分匹配才自动填充。
      * 非浏览器即使只有一条精确包绑定匹配，也必须由用户手动选择。
      */

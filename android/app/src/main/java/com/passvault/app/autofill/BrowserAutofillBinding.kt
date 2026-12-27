@@ -67,14 +67,14 @@ internal object BrowserAutofillBinding {
             label = "Edge",
             providerAuthority = "com.microsoft.emmx.AutofillThirdPartyModeContentProvider",
             guideComponent = "org.chromium.chrome.browser.AutofillOptionsLauncher",
-            thirdPartyOptionLabel = "使用其他服务自动填充",
+            thirdPartyOptionLabel = null,
         ),
         BrowserAutofillBrowser(
             packageName = "com.brave.browser",
             label = "Brave",
             providerAuthority = "com.brave.browser.AutofillThirdPartyModeContentProvider",
             guideComponent = "org.chromium.chrome.browser.AutofillOptionsLauncher",
-            thirdPartyOptionLabel = "使用其他自动填充服务",
+            thirdPartyOptionLabel = null,
         ),
         BrowserAutofillBrowser(
             packageName = "com.android.chrome",

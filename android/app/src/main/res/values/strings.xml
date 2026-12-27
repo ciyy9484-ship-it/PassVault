@@ -6,4 +6,57 @@
     <string name="autofill_picker_title">选择 PassVault 密码</string>
     <string name="autofill_picker_short">更多密码</string>
     <string name="autofill_unlock_subtitle">点击解锁</string>
+
+    <!-- 选择页目标行三态 -->
+    <string name="autofill_target_domain">目标：%1$s</string>
+    <string name="autofill_target_browser_no_domain">未读取到网页地址 · 只能按应用匹配</string>
+    <string name="autofill_target_app">应用：%1$s</string>
+    <string name="autofill_diag_copied">诊断信息已复制</string>
+
+    <!-- 选择页分组与空态 -->
+    <string name="autofill_group_bound_to_app">已绑定到此应用</string>
+    <string name="autofill_group_matched_domain">匹配 %1$s</string>
+    <string name="autofill_group_others">其他密码</string>
+    <string name="autofill_group_search_results">搜索结果（不属于 %1$s）</string>
+    <string name="autofill_empty_bound">没有找到绑定到 %1$s 的条目</string>
+    <string name="autofill_empty_bound_hint">可以先在 PassVault 里给条目填上这个应用的包名，或在下方搜索其他条目。</string>
+    <string name="autofill_empty_vault">保险库中暂无可填充的账号密码</string>
+    <string name="autofill_empty_search">未找到匹配的条目</string>
+
+    <!-- 选择页搜索栏 placeholder -->
+    <string name="autofill_search_default">搜索名称 / 用户名 / 网址</string>
+    <string name="autofill_search_other_target">搜索其他条目（将填到 %1$s 里的这个页面）</string>
+
+    <!-- 自检卡 · Tier2 状态 -->
+    <string name="browser_state_tier2">能匹配，需手选</string>
+    <string name="browser_state_tier2_desc">这个浏览器无法确认安全，填充时需要你自己确认。</string>
+
+    <!-- 自检卡 · 信任开关 -->
+    <string name="browser_trust_action">以后自动填充</string>
+    <string name="browser_trust_revoke">撤销信任</string>
+    <string name="browser_trust_state">已由你信任 · 可撤销</string>
+    <string name="browser_trust_reconfirm">需要重新确认</string>
+    <string name="browser_trust_reconfirm_desc">浏览器已更新或重装，为安全起见需要重新信任。</string>
+    <string name="browser_trust_revoked_toast">已撤销，之后填充会需要你手动选择</string>
+
+    <!-- 自检卡 · 信任二次确认（逐字） -->
+    <string name="browser_trust_dialog_title">信任「%1$s」？</string>
+    <string name="browser_trust_dialog_body">该浏览器里的任何页面都可一键填充，只在你确认它可信时开启。</string>
+    <string name="browser_trust_dialog_signature">信任后如果这个浏览器被卸载重装，会要求你重新确认（签名不一致自动失效）。</string>
+    <string name="browser_trust_dialog_more">会有什么变化</string>
+    <string name="browser_trust_dialog_change_1">这个浏览器里打开任何网站，PassVault 都可能自动填入唯一匹配的账号密码，不再让你点。</string>
+    <string name="browser_trust_dialog_change_2">输入法候选栏会出现 PassVault 的填充卡片。</string>
+    <string name="browser_trust_dialog_change_3">撤销立刻生效，不需要重启浏览器或 PassVault。</string>
+    <string name="browser_trust_confirm">信任</string>
+    <string name="browser_trust_cancel">取消</string>
+
+    <!-- 自检卡 · 空态 -->
+    <string name="browser_empty_title">暂时没检测到可用的浏览器</string>
+    <string name="browser_empty_desc">点右上角「重新检测」再试一次；如果一直为空，看看是不是刚装完系统还没完成初始化。</string>
+
+    <!-- 自检卡 · 三步引导（第 1 步） -->
+    <string name="browser_guide_step1_title">第 1 步 · 确认这个浏览器允许第三方填充</string>
+    <string name="browser_guide_step1_line1">有些浏览器有「自动填充服务」开关，确认它选的是「%1$s」。</string>
+    <string name="browser_guide_step1_line2">没有这个开关的浏览器直接看下一步。</string>
+    <string name="browser_guide_step1_note">改完回到这里点「重新检测」，不生效就继续第 2 步。</string>
 </resources>

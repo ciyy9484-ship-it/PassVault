@@ -188,12 +188,14 @@ internal object BrowserPackageClassifier {
         isSystemApp: Boolean,
         isUpdatedSystemApp: Boolean,
         hitsKnownTrusted: Boolean,
+        trustedByUser: Set<String> = emptySet(),
     ): BrowserTier = classify(
         isInstalled = isInstalled && !pkg.isNullOrBlank(),
         handlesHttps = pkg != null && httpsBrowsers.contains(pkg),
         isSystemApp = isSystemApp,
         isUpdatedSystemApp = isUpdatedSystemApp,
-        hitsKnownTrusted = hitsKnownTrusted,
+        // 判定点唯一：已知可信与用户显式信任（签名校验通过）同一处合并，Tier2 只能靠信任提权
+        hitsKnownTrusted = hitsKnownTrusted || (pkg != null && pkg in trustedByUser),
     )
 
     /** 真实设备上的档位判定（会查 PackageManager）。 */
@@ -218,6 +220,8 @@ internal object BrowserPackageClassifier {
             isSystemApp = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
             isUpdatedSystemApp = (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
             hitsKnownTrusted = pkg in KNOWN_TRUSTED,
+            // 实时读信任名单并逐个比对当前签名（不一致/读不到即不信任），不信任缓存
+            trustedByUser = BrowserTrust.trustedPackages(ctx),
         )
     }
 
