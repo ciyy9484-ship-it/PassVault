@@ -105,6 +105,11 @@ internal object BrowserAutofillBinding {
         true
     }.getOrDefault(false)
 
+    /** 取应用显示名；读不到时回退到已知标签或包名。 */
+    fun appLabel(pm: PackageManager, pkg: String, fallback: String): String = runCatching {
+        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: fallback
+
     /** 当前系统自动填充服务的包名（API 28+），读不到返回 null。 */
     fun systemBindingPackage(ctx: Context): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
@@ -151,13 +156,31 @@ internal object BrowserAutofillBinding {
         }.getOrNull()
     }
 
-    /** 返回所有受支持浏览器的自检结果；未安装项状态为 NotInstalled，由界面过滤。 */
+    /**
+     * 动态枚举本机能打开 https 的已安装浏览器并逐个自检。
+     * 已知浏览器（Edge/Brave/Chrome）用其第三方 Provider 配置，未知浏览器只做通用判定。
+     */
     fun checkAll(ctx: Context, selfPackage: String = ctx.packageName): List<BrowserBindingResult> {
         val pm = ctx.packageManager
         val sdk = Build.VERSION.SDK_INT
         val systemPackage = systemBindingPackage(ctx)
-        return SUPPORTED_BROWSERS.map { browser ->
-            val installed = isInstalled(pm, browser.packageName)
+        val packages = LinkedHashSet<String>()
+        packages += BrowserPackageClassifier.discoverHttpsBrowsers(ctx)
+        // 包可见性受限时仍把已安装的已知浏览器纳入自检
+        SUPPORTED_BROWSERS.forEach { spec ->
+            if (isInstalled(pm, spec.packageName)) packages += spec.packageName
+        }
+        return packages.map { pkg ->
+            val base = SUPPORTED_BROWSERS.firstOrNull { it.packageName == pkg }
+                ?: BrowserAutofillBrowser(
+                    packageName = pkg,
+                    label = pkg,
+                    providerAuthority = null,
+                    guideComponent = null,
+                    thirdPartyOptionLabel = null,
+                )
+            val browser = base.copy(label = appLabel(pm, pkg, base.label))
+            val installed = isInstalled(pm, pkg)
             val allowsThirdParty = if (installed && sdk >= Build.VERSION_CODES.P && systemPackage == selfPackage) {
                 queryThirdPartyAllowed(ctx, browser)
             } else {
