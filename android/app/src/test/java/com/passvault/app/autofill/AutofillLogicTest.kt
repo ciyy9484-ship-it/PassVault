@@ -434,4 +434,54 @@ class AutofillLogicTest {
         assertEquals("example.com.cn", AutofillMatcher.baseDomain("login.example.com.cn"))
         assertEquals("example.com", AutofillMatcher.baseDomain("www.example.com"))
     }
+
+    @Test
+    fun matcher_ipAddressesDoNotShareBaseDomain() {
+        assertEquals("192.168.1.1", AutofillMatcher.baseDomain("192.168.1.1"))
+        assertEquals("172.16.1.1", AutofillMatcher.baseDomain("172.16.1.1"))
+        // 不同 IP 不能按最后两段误匹配
+        val items = listOf(item("a", "Router", url = "192.168.1.1"))
+        assertTrue(AutofillMatcher.match(items, "com.android.chrome", "172.16.1.1").isEmpty())
+        assertEquals(listOf("a"), AutofillMatcher.match(items, "com.android.chrome", "192.168.1.1").map { it.item.id })
+    }
+
+    @Test
+    fun matcher_normalizeDomainRejectsEmailAndUserInfo() {
+        assertNull(AutofillMatcher.normalizeDomain("user@example.com"))
+        assertNull(AutofillMatcher.normalizeDomain("https://user:pass@example.com"))
+        assertEquals("example.com", AutofillMatcher.normalizeDomain("https://example.com/login"))
+    }
+
+    @Test
+    fun matcher_multiPartTldsCoverCommonRegions() {
+        assertEquals("example.co.kr", AutofillMatcher.baseDomain("login.example.co.kr"))
+        assertEquals("example.com.mx", AutofillMatcher.baseDomain("www.example.com.mx"))
+    }
+
+    @Test
+    fun classifyField_recognizesUnderscoreAndSpacedOtpNames() {
+        listOf("one_time_code", "one time code", "sms_code", "sms-code").forEach { signal ->
+            assertEquals(
+                "signal=$signal",
+                AutofillFieldKind.OTP,
+                AutofillParser.classifyField(autofillHints = emptyList(), signals = listOf(signal)),
+            )
+        }
+    }
+
+    @Test
+    fun classifyField_usernameKeywordsDoNotMatchInsideOtherWords() {
+        // hotel 含 tel、automobile 含 mobile，都不应被当成用户名
+        assertNull(AutofillParser.classifyField(autofillHints = emptyList(), signals = listOf("hotel")))
+        assertNull(AutofillParser.classifyField(autofillHints = emptyList(), signals = listOf("automobile")))
+        // emailaddress / mobilenumber 这类复合词仍要识别
+        assertEquals(
+            AutofillFieldKind.USERNAME,
+            AutofillParser.classifyField(autofillHints = emptyList(), signals = listOf("emailAddress")),
+        )
+        assertEquals(
+            AutofillFieldKind.USERNAME,
+            AutofillParser.classifyField(autofillHints = emptyList(), signals = listOf("mobileNumber")),
+        )
+    }
 }

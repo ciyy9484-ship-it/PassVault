@@ -437,6 +437,8 @@ object App {
                 unlocked = true
                 screen = Screen.HOME
                 lastActivityAt = android.os.SystemClock.elapsedRealtime()
+                Prefs.setUnlockFails(appContext, 0)
+                Prefs.setUnlockUntil(appContext, 0L)
                 syncStatus = if (Prefs.autosync(appContext)) "WebDAV 已连接 · 自动同步开启" else "WebDAV 已连接 · 手动同步"
                 onDone(null)
             } catch (e: KdbxVault.KdbxBadPassword) {
@@ -482,6 +484,9 @@ object App {
         unlocked = true
         screen = Screen.HOME
         lastActivityAt = android.os.SystemClock.elapsedRealtime()
+        // 解锁成功（本地缓存 / KDBX / 旧 vault.bin / 新建）都清零失败计数与冷却
+        Prefs.setUnlockFails(appContext, 0)
+        Prefs.setUnlockUntil(appContext, 0L)
         if (davConfigured()) {
             syncStatus = if (Prefs.autosync(appContext)) "WebDAV 已连接 · 自动同步开启" else "WebDAV 已连接 · 手动同步"
             syncNow(true)
@@ -501,9 +506,6 @@ object App {
         discardNoteEdit()
         com.passvault.app.ui.clearSensitiveClipboard(appContext)
         clearMasterPassword()
-        // Bitwarden 两步验证的暂存里有主密钥和登录哈希，不能跨锁定留在内存里
-        BwLogin.pendingTwoFactor = null
-        bwPushPending = false
         // 笔记图片的解密位图缓存也在内存里，锁定时一并清掉
         com.passvault.app.data.NoteImages.clearMemory()
         vault = null
@@ -675,7 +677,12 @@ object App {
                 return@launch
             }
             stateGeneration++
-            if (isNew) current.items.add(0, item) else current.items[current.items.indexOfFirst { it.id == item.id }] = item
+            if (isNew) {
+                current.items.add(0, item)
+            } else {
+                val idx = current.items.indexOfFirst { it.id == item.id }
+                if (idx >= 0) current.items[idx] = item else current.items.add(0, item)
+            }
             current.rev = next.rev
             current.updatedAt = next.updatedAt
             dataVersion++
@@ -749,11 +756,18 @@ object App {
         val name = tag.trim()
         if (name.isEmpty()) return
         var changed = 0
+        var bwChanged = false
         v.items.forEach { item ->
             if (name in item.tags) {
                 item.tags = item.tags.filter { it != name }
                 item.touch()
                 changed++
+                // 标签（Bitwarden 文件夹）也是 cipher 的一部分：关联条目改了就标待更新
+                val bwLinked = !item.fields["bwId"].isNullOrBlank() && (item.type == "password" || item.type == "note")
+                if (bwLinked) {
+                    item.fields[BW_DIRTY] = System.currentTimeMillis().toString()
+                    bwChanged = true
+                }
             }
         }
         Prefs.setTagOrder(appContext, Prefs.tagOrder(appContext).filter { it != name })
@@ -762,6 +776,7 @@ object App {
             v.updatedAt = System.currentTimeMillis()
             dataVersion++
             persist()
+            if (bwChanged && bwHasSession()) bwPushChanges()
         }
         toast(if (changed > 0) "已删除标签「$name」，$changed 条条目已移除该标签" else "已删除标签「$name」")
     }
@@ -1030,12 +1045,18 @@ object App {
                         }
                         if (result.pushedIds.isNotEmpty()) doneParts += "已推送 ${result.pushedIds.size} 条"
                     } catch (e: com.passvault.app.bitwarden.BwImport.PartialPushException) {
+                        // 刷新令牌已在服务端轮换：先落盘，再判会话
+                        e.result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
+                        if (session != authGeneration) {
+                            err = "已锁定，推送结果未写回本地"
+                            bwStatus = err
+                            return@launch
+                        }
                         e.result.pushedIds.forEach { (itemId, cipherId) ->
                             v.items.find { it.id == itemId }?.apply {
                                 fields["bwId"] = cipherId
                             }
                         }
-                        e.result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
                         failMsg = failMsg ?: (e.message ?: e.toString())
                         err = e.message ?: e.toString()
                     }
@@ -1868,6 +1889,7 @@ object App {
         scope.launch {
             var err: String? = null
             var locked = false
+            var masterKey: ByteArray? = null
             try {
                 bwRequestMutex.lock()
                 locked = true
@@ -1886,24 +1908,25 @@ object App {
                 if (pre.kdfIterations < 1000 || pre.kdfIterations > 10_000_000) {
                     throw com.passvault.app.bitwarden.BwImport.BwImportException("KDF 迭代数异常：${pre.kdfIterations}")
                 }
-                val masterKey = com.passvault.app.bitwarden.BwCrypto.deriveMasterKey(password, email, pre.kdfIterations, pre.kdf)
-                val hash = com.passvault.app.bitwarden.BwCrypto.masterPasswordHash(masterKey, password, pre.kdf)
+                val mk = com.passvault.app.bitwarden.BwCrypto.deriveMasterKey(password, email, pre.kdfIterations, pre.kdf)
+                masterKey = mk
+                val hash = com.passvault.app.bitwarden.BwCrypto.masterPasswordHash(mk, password, pre.kdf)
                 try {
                     val (token, refresh) = withContext(Dispatchers.IO) { client.tokenPassword(email, hash, deviceId, null) }
                     // 无 2FA：直接拉取
                     val sync = withContext(Dispatchers.IO) { client.sync(token) }
-                    val userKey = com.passvault.app.bitwarden.BwImport.unwrapUserKey(sync.profile.key, masterKey)
+                    val userKey = com.passvault.app.bitwarden.BwImport.unwrapUserKey(sync.profile.key, mk)
                     applyBwPull(sync, userKey, refresh, saveSession = true, session = session)
                     if (bwResponseMayUpdateVault(session, authGeneration)) Prefs.setBwAccount(ctx, server, email)
                 } catch (e: com.passvault.app.bitwarden.BwClient.BwTwoFactorRequired) {
                     // 网络期间已锁屏：不能把主密钥重新挂回内存
                     if (session != authGeneration) {
-                        masterKey.fill(0)
+                        mk.fill(0)
                         err = "已锁定，操作已取消"
                         return@launch
                     }
                     // 服务器接受主密码 → 进入两步验证状态（Monica 流程，masterKey 暂存内存）
-                    BwLogin.pendingTwoFactor = PendingTwoFactor(server, email, hash, masterKey, pre.kdf, pre.kdfIterations, listOf(1))
+                    BwLogin.pendingTwoFactor = PendingTwoFactor(server, email, hash, mk, pre.kdf, pre.kdfIterations, listOf(1))
                     bwStatus = "需要两步验证"
                 }
             } catch (e: CancellationException) {
@@ -1916,6 +1939,9 @@ object App {
                 err = e.message ?: e.toString()
                 bwStatus = "失败：$err"
             } finally {
+                // 主密钥没有交给两步验证暂存时立即清零（成功、失败、取消、锁屏路径）
+                val mk = masterKey
+                if (mk != null && BwLogin.pendingTwoFactor?.masterKey !== mk) mk.fill(0)
                 if (locked) {
                     bwPulling = false
                     releaseBwRequest()
@@ -2007,6 +2033,7 @@ object App {
                 if (bwResponseMayUpdateVault(session, authGeneration)) {
                     Prefs.setBwAccount(appContext, pending.server, pending.email)
                 }
+                pending.masterKey.fill(0)
                 BwLogin.pendingTwoFactor = null
             } catch (e: CancellationException) {
                 err = e.message ?: "操作已取消"
@@ -2116,6 +2143,11 @@ object App {
         // 网络往返期间可能已经锁屏：锁定等于清空内存明文，拉取结果必须丢弃，
         // 不能把整份解密保险库重新挂回 App.vault（bwLogin / 2FA / 重新拉取三条路径都经过这里）
         if (!bwResponseMayUpdateVault(session, authGeneration)) {
+            // 首次登录期间锁屏：refreshToken 已落盘，userKey 也要保存，否则下次 bwPullAgain 报「没有已保存的会话」
+            if (saveSession) {
+                result.userKey?.let { Prefs.setBwUserKey(appContext, it) }
+                bwSessionCache = null
+            }
             AppLog.log("bw", "拉取完成时会话已失效（锁定/切换），丢弃结果")
             bwStatus = "已锁定，拉取结果已丢弃"
             return

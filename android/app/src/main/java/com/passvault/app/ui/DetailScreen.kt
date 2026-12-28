@@ -304,6 +304,9 @@ internal fun detailRows(item: VaultItem): List<DetailRow> {
             add("SSH 私钥", "key", RowKind.SECRET)
             add("到期", "expiresAt", RowKind.DATE)
             if (item.type != "note") add("备注", "notes")
+        } else {
+            // 自定义条目（含导入的银行卡/身份信息）也可能带备注
+            add("备注", "notes")
         }
         item.entries.filter { it.key.isNotBlank() }.forEach {
             add(DetailRow(it.key, it.value, if (it.secret) RowKind.SECRET else RowKind.TEXT))

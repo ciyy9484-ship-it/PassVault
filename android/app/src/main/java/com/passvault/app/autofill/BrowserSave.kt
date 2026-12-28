@@ -37,12 +37,17 @@ internal object BrowserSave {
     }
 
     @Suppress("DEPRECATION")
-    fun submitted(request: SaveRequest): BrowserLogin? {
+    fun submitted(
+        request: SaveRequest,
+        isBrowserPackage: ((String?) -> Boolean)? = null,
+    ): BrowserLogin? {
         val state = request.clientState ?: return null
         val context = request.fillContexts.lastOrNull() ?: return null
         if (context.requestId != state.getInt("request")) return null
         val structure = context.structure
-        val parsed = AutofillParser.parse(structure, forBrowserSave = true)
+        // 必须与 onFillRequest 用同一套浏览器判定（动态发现），否则不在静态名单里的浏览器
+        // 能弹出保存提示，但提交后 loginForm 为 null，永远显示「未能确认网站或密码」。
+        val parsed = AutofillParser.parse(structure, forBrowserSave = true, isBrowserPackage = isBrowserPackage)
         val form = parsed.loginForm ?: return null
         if (parsed.packageName != state.getString("browser") || form.origin != state.getString("origin") ||
             form.passwords != state.getParcelableArrayList<AutofillId>("passwordIds") ||

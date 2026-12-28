@@ -120,6 +120,13 @@ class AutofillAuthActivity : FragmentActivity() {
         }
 
     private fun returnCredential(cred: MatchedCredential) {
+        // 选择页停留期间可能已自动锁定：锁定后不能再把之前渲染的条目填出去
+        if (!App.unlocked || App.vault == null) {
+            App.toast("保险库已锁定，请重新解锁")
+            setResult(Activity.RESULT_CANCELED)
+            finish()
+            return
+        }
         val dataset = InlinePresentationFactory.buildCredentialDataset(
             context = this,
             parsed = parsed,

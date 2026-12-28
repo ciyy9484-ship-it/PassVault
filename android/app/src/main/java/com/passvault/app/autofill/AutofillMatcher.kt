@@ -60,6 +60,10 @@ internal object AutofillMatcher {
         "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn",
         "co.uk", "org.uk", "ac.uk", "co.jp", "ne.jp", "or.jp",
         "com.hk", "com.tw", "com.au", "com.sg", "com.br",
+        "co.kr", "or.kr", "com.mx", "co.in", "net.in", "org.in",
+        "com.tr", "com.vn", "co.th", "com.my", "com.ph", "co.za",
+        "com.ua", "com.ar", "com.co", "com.pe", "com.eg", "com.sa",
+        "com.ng", "com.pk", "co.id", "co.il", "com.pl",
     )
 
     /**
@@ -260,17 +264,30 @@ internal object AutofillMatcher {
     internal fun normalizeDomain(raw: String?): String? {
         val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         if (text.startsWith("androidapp://", ignoreCase = true)) return null
-        val host = runCatching {
-            val withScheme = if ("://" in text) text else "https://$text"
-            URI(withScheme).host
-        }.getOrNull() ?: text.substringBefore('/').substringBefore('?').substringBefore(':')
+        val uri = runCatching {
+            URI(if ("://" in text) text else "https://$text")
+        }.getOrNull()
+        // user@example.com 这类邮箱 / 带 userinfo 的地址不是域名，不能把 @ 后面的部分当站点
+        if (uri?.userInfo != null) return null
+        val host = uri?.host ?: text.substringBefore('/').substringBefore('?').substringBefore(':')
         val clean = host.trim().trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
         if (clean.isEmpty() || !clean.contains('.')) return null
         return clean
     }
 
+    /** IPv4 字面量（四段 0..255 的纯数字）；IP 没有「注册域」，必须整串比较 */
+    internal fun isIpv4(host: String): Boolean {
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        return parts.all { p ->
+            p.isNotEmpty() && p.length <= 3 && p.all { it.isDigit() } && p.toInt() in 0..255
+        }
+    }
+
     internal fun baseDomain(domain: String): String {
         val clean = domain.trim().trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
+        // IP 地址没有公共后缀：192.168.1.1 与 172.16.1.1 取最后两段都会变成 1.1，必须整串比较
+        if (isIpv4(clean)) return clean
         // 多租户平台的每个子域都是独立站点：完整主机名即注册域
         if (isMultiTenantHost(clean)) return clean
         val parts = clean.split('.').filter { it.isNotEmpty() }

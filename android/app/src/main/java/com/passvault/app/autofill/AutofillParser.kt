@@ -283,7 +283,10 @@ internal object AutofillParser {
             .replace('_', ' ')
             .replace(Regex("\\s+"), " ")
             .trim()
-        if (OTP_KEYWORDS.any { it in joined || it in declared } || "smscode" in joined || "sms-code" in joined) {
+        // OTP 关键词同样按归一化后的串匹配：one_time_code / one time code / sms_code 都要认出来
+        val compactDeclared = declared.replace(Regex("[\\s\\-_]+"), "")
+        if (OTP_KEYWORDS.any { it.replace("-", "") in compactSignals || it.replace("-", "") in compactDeclared } ||
+            "smscode" in compactSignals) {
             return AutofillFieldKind.OTP
         }
         if (listOf("cc-csc", "cc-number", "cvv", "cvc", "creditcard").any {
@@ -315,16 +318,30 @@ internal object AutofillParser {
         if (isPasswordInputType || htmlType == "password") return AutofillFieldKind.PASSWORD
         if (htmlType in setOf("search", "hidden", "submit", "button", "checkbox", "radio", "file")) return null
 
-        val hasExclude = EXCLUDE_KEYWORDS.any { joined.contains(it) }
+        val hasExclude = EXCLUDE_KEYWORDS.any { matchesKeyword(tokenizedSignals, joined, it) }
 
         // 4. 明确关键词判断（避免把搜索框等误判为用户名）
         if (PASSWORD_CJK_KEYWORDS.any { it in compactSignals } ||
             PASSWORD_TOKEN_REGEX.containsMatchIn(tokenizedSignals)
         ) return AutofillFieldKind.PASSWORD
         if (isEmailInputType || htmlType == "email") return AutofillFieldKind.USERNAME
-        if (!hasExclude && USERNAME_KEYWORDS.any { joined.contains(it) }) return AutofillFieldKind.USERNAME
+        if (!hasExclude && USERNAME_KEYWORDS.any { matchesKeyword(tokenizedSignals, joined, it) }) {
+            return AutofillFieldKind.USERNAME
+        }
 
         return null
+    }
+
+    /**
+     * 关键词匹配：中文按原串包含；英文按 token 边界匹配，
+     * 避免 hotel 命中 tel、automobile 命中 mobile、research 命中 search。
+     * 允许 token 以关键词开头（emailaddress 命中 email、mobilenumber 命中 mobile）。
+     */
+    private fun matchesKeyword(tokenized: String, joined: String, keyword: String): Boolean {
+        if (keyword.any { it.code > 127 }) return joined.contains(keyword)
+        val kw = keyword.replace('_', ' ').replace('-', ' ')
+        if (" $kw " in " $tokenized ") return true
+        return tokenized.split(' ').any { it.startsWith(kw) && it.length > kw.length }
     }
 
     private fun isPasswordVariation(inputType: Int): Boolean {

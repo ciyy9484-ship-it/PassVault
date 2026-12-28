@@ -99,15 +99,10 @@ internal object BrowserPackageClassifier {
      * sdkInt 可注入，仅用于验证「API 28/29 无需 <queries> 也能直接查询、API 30+ 依赖 <queries>」
      * 这条分支语义；真正的包可见性由系统的 <queries> 决定，无法在 JVM 里模拟。
      */
-    internal fun queryFlags(sdkInt: Int = Build.VERSION.SDK_INT): Int {
+    internal fun queryFlags(@Suppress("UNUSED_PARAMETER") sdkInt: Int = Build.VERSION.SDK_INT): Int =
         // API 30 起包可见性生效，必须靠 manifest <queries><intent> 才能看到其他浏览器；
         // 28/29 不限制查询，但仍然要 MATCH_ALL 才能拿到非默认浏览器。
-        return if (sdkInt >= Build.VERSION_CODES.R) {
-            PackageManager.MATCH_ALL
-        } else {
-            PackageManager.MATCH_ALL
-        }
-    }
+        PackageManager.MATCH_ALL
 
     /** sdk 版本是否处于「包可见性生效」区间（API 30+），决定是否需要 <queries> 兜底。 */
     internal fun requiresQueriesDeclaration(sdkInt: Int): Boolean =

@@ -78,16 +78,20 @@ object FaviconCache {
         // 已经是纯域名（如 example.com 或 www.example.com）
         // 只有“纯域名”才直接使用；example.com/login、host:port 交给 URI 解析
         if (raw.matches(Regex("^[A-Za-z0-9.-]+$")) && raw.contains(".") && !raw.startsWith(".")) {
-            return normalizeDomain(raw)
+            return normalizeDomain(raw).takeIf { it.isNotBlank() && !isIpLiteral(it) }
         }
         return try {
             val withScheme = if (raw.startsWith("http", ignoreCase = true)) raw else "https://$raw"
             val host = java.net.URI(withScheme).host
-            host?.let(::normalizeDomain)?.takeIf { it.isNotBlank() }
+            host?.let(::normalizeDomain)?.takeIf { it.isNotBlank() && !isIpLiteral(it) }
         } catch (_: Exception) {
             null
         }
     }
+
+    /** IP 字面量（IPv4 / IPv6）不是域名：不能把内网地址拼进第三方图标服务 URL */
+    private fun isIpLiteral(host: String): Boolean =
+        host.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")) || host.contains(':')
 
     private fun normalizeDomain(domain: String): String =
         domain.trim().trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")

@@ -243,7 +243,9 @@ class PassVaultAutofillService : AutofillService() {
             callback.onSuccess()
             return
         }
-        val login = runCatching { BrowserSave.submitted(request) }.getOrNull()
+        val login = runCatching {
+            BrowserSave.submitted(request) { pkg -> BrowserPackageClassifier.matchesWebDomain(this, pkg) }
+        }.getOrNull()
         if (login != null) {
             val vault = App.vault
             if (App.unlocked && vault != null && login.username.isNotEmpty()) {

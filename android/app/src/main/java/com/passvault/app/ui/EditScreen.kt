@@ -554,6 +554,17 @@ fun EditScreen() {
                                                 item.fields.clear()
                                                 item.fields.putAll(fields)
                                                 if (type == "note") item.fields["content"] = content.text
+                                                // 同步草稿快照：LaunchedEffect 是异步的，最后一次输入后立刻点扫码时它可能还没更新
+                                                App.editDraft = App.EditDraft(
+                                                    itemId = item.id,
+                                                    type = type,
+                                                    title = title,
+                                                    fields = LinkedHashMap(fields),
+                                                    entries = entries.toList(),
+                                                    tags = tags,
+                                                    favorite = fav,
+                                                    content = content.text,
+                                                )
                                                 App.screen = Screen.QR_SCAN
                                             }) { Text("📷", fontSize = 15.sp) }
                                         }

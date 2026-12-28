@@ -1,3 +1,36 @@
+# PassVault v1.17.6
+
+本版修复 v1.17.5 代码审查发现的问题，并已在 MuMu 模拟器（Android 15）上实测验证。
+
+## 自动填充与安全修复
+
+- **IP 地址不再按末两段互相误匹配**：`baseDomain` 对 IPv4 返回完整 IP，`192.168.1.1` 与 `172.16.1.1` 不再共享 `1.1` 而互相命中；`normalizeDomain` 拒绝 `user@example.com` 这类带 userinfo 的地址。
+- **动态发现的新浏览器保存不再失败**：`BrowserSave.submitted` 改用与填充相同的动态浏览器判定，不在静态名单里的浏览器（Via、X 浏览器、Alook、Firefox Fenix、Edge Beta 等）提交登录后能正常进入核对页保存，不再提示「未能确认网站或密码」。
+- **OTP 字段识别下划线/空格写法**：`one_time_code`、`one time code`、`sms_code` 等写法都能识别为验证码字段。
+- **解锁成功后重置失败计数**：本地缓存、KDBX、旧 `vault.bin`、新建保险库以及远端恢复成功后都会清零失败计数与冷却；输错 4 次再输对，下次输错不会再立刻触发 30 秒冷却（连续输错 5 次仍会冷却）。
+- **锁定后选择页拒绝填充**：选择页停留期间自动锁定后，不再把之前渲染的条目填出去。
+- **内网 IP 不再发给第三方图标服务**：`Favicon` 拒绝 IPv4/IPv6 字面量。
+- **补齐常见双段后缀**：`co.kr`、`com.mx`、`co.in`、`com.tr`、`com.vn`、`co.th`、`com.my`、`com.ph`、`co.za`、`com.ua` 等，`foo.co.kr` 与 `bar.co.kr` 不再互相匹配。
+- **用户名关键词改为 token 边界匹配**：`hotel`、`automobile`、`research` 不再被误判为用户名输入框，`emailAddress` / `mobileNumber` 仍能识别。
+
+## 同步与数据修复
+
+- **删除标签同步 Bitwarden**：`removeTag` 给关联条目打待更新标记并在有变化时推送，下次拉取时 Bitwarden 文件夹名不会再被加回来。
+- **保存浏览器条目并发删除不再越界**：条目已被同步删除时改为插入，不再抛 `IndexOutOfBoundsException`。
+- **Bitwarden 主密钥清零**：`bwLogin` 的主密钥在成功/失败/取消/锁屏路径都会清零（交给两步验证暂存的除外）；`bwSubmitTwoFactor` 成功后清零暂存的主密钥。
+- **`PartialPushException` 先保存新 refreshToken 再判会话**，锁定后不再改旧 `v.items`。
+- **首次登录期间锁屏不再丢 `userKey`**：锁定丢弃拉取结果时仍保存 `userKey`，下次重新拉取不会报「没有已保存的会话」。
+
+## 界面修复
+
+- **自定义条目显示备注**：详情页对 custom 条目也显示 `notes`。
+- **扫码返回不再覆盖最后输入**：点扫码按钮时同步更新编辑草稿。
+- 清理 `queryFlags` 相同的 if/else 分支、`lock()` 里重复的 `pendingTwoFactor` 清理。
+
+## 回归测试
+
+- 新增 5 项单元测试：IP 不共享 baseDomain、`normalizeDomain` 拒绝邮箱/userinfo、双段后缀、OTP 下划线与空格写法、用户名关键词边界；共 332 项单元测试全过。
+
 # PassVault v1.17.5
 
 ## 选择页不再平铺全库，目标行不再裸露包名
