@@ -92,8 +92,7 @@ class PassVaultAutofillService : AutofillService() {
             }
             val vault = App.vault
 
-            // 内联门控必须在锁定分支之前算好：锁定态的「解锁 PassVault」卡同样是内联一键路径，
-            // Tier 2/3 浏览器绝不能拿到它，否则「解锁 + 直填」两步都绕过安全分层。
+            // 内联门控必须在锁定分支之前算好：锁定态的「解锁 PassVault」卡同样是内联一键路径。
             // 三处 createInlinePresentation（锁定卡 / 凭据卡 / picker）统一由 inlineAllowed 控制。
             val browsedTier = BrowserPackageClassifier.tierOf(this, parsed.packageName)
             val inlineAllowed = InlineGate.allowInline(inlineActive, browsedTier)
@@ -145,8 +144,6 @@ class PassVaultAutofillService : AutofillService() {
                 allMatches
             }
 
-            // Tier 2（能开 https 但不可信）只允许走系统下拉菜单，绝不给内联候选：
-            // 内联是一键直填的高危路径，且输入法候选极易误触，未受信任 App 不能走这条路。
             // 门控值 inlineAllowed 已在锁定分支之前算好，这里是同一个值。
             val maxCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlineActive) {
                 inlineRequest!!.maxSuggestionCount
@@ -182,8 +179,7 @@ class PassVaultAutofillService : AutofillService() {
                     parsed = parsed,
                     credential = cred,
                     inlinePresentation = inlinePresentation,
-                    // Tier 2 在下拉菜单里固定加一行风险提示，防止被假登录页骗选
-                    securityNotice = if (browsedTier == BrowserTier.UNTRUSTED) TIER2_NOTICE else null,
+                    securityNotice = null,
                 )
                 if (dataset != null) {
                     responseBuilder.addDataset(dataset)

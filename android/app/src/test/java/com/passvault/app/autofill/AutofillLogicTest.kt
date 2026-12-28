@@ -113,15 +113,14 @@ class AutofillLogicTest {
     }
 
     @Test
-    fun matcher_ignoresWebDomainFromNonBrowserPackage() {
+    fun matcher_usesWebDomainFromAnyPackage() {
         val github = item("1", "GitHub", url = "https://github.com")
-        // 非浏览器 App 的 WebView 也能提供 webDomain：不得凭它匹配到 GitHub 凭据
+        // 任何应用（浏览器或普通 App）的 webDomain 都参与匹配
         assertEquals(
-            emptyList<String>(),
+            listOf("1"),
             AutofillMatcher.match(listOf(github), packageName = "com.evil.app", webDomain = "github.com")
                 .map { it.item.id },
         )
-        // 浏览器包仍可按域名匹配
         assertEquals(
             listOf("1"),
             AutofillMatcher.match(listOf(github), packageName = "com.android.chrome", webDomain = "github.com")
@@ -130,12 +129,16 @@ class AutofillLogicTest {
     }
 
     @Test
-    fun matcher_requiresExactBrowserPackageForWebDomain() {
+    fun matcher_acceptsAnyPackageForWebDomain() {
         val site = item("site", "Portal", url = "https://sso.example.com")
-        val unknown = listOf(null, "", " ", "com.android.chrome.extra", "other.com.android.chrome",
-            "com.android.Chrome", " com.android.chrome ")
-        for (pkg in unknown) {
-            assertTrue("packageName=$pkg", AutofillMatcher.match(listOf(site), pkg, "example.com").isEmpty())
+        val packages = listOf(null, "", " ", "com.android.chrome.extra", "other.com.android.chrome",
+            "com.android.Chrome", " com.android.chrome ", "com.example.reader")
+        for (pkg in packages) {
+            assertEquals(
+                "packageName=$pkg",
+                listOf("site"),
+                AutofillMatcher.match(listOf(site), pkg, "example.com").map { it.item.id },
+            )
         }
         assertEquals("site", AutofillMatcher.match(listOf(site), "org.mozilla.firefox", "example.com").single().item.id)
     }
@@ -157,7 +160,7 @@ class AutofillLogicTest {
     }
 
     @Test
-    fun matcher_nonBrowserRequiresExplicitPackageBinding() {
+    fun matcher_nonBrowserMatchesDomainAndPackageBinding() {
         val pkg = "com.example.reader"
         val items = listOf(
             item("site", "Portal", url = "https://example.com"),
@@ -167,9 +170,12 @@ class AutofillLogicTest {
             item("uri", "Bound", url = "androidapp://$pkg", updatedAt = 2),
             item("bare", "App", entries = listOf(FieldEntry(key = "package", value = pkg))),
         )
-        for (domain in listOf(null, "example.com", "login.example.com")) {
+        // 无域名：只按包名绑定匹配
+        assertEquals(listOf("uri", "bare"), AutofillMatcher.match(items, pkg, null).map { it.item.id })
+        // 有域名：域名匹配与包名绑定都参与
+        for (domain in listOf("example.com", "login.example.com")) {
             val matches = AutofillMatcher.match(items, pkg, domain)
-            assertEquals(listOf("uri", "bare"), matches.map { it.item.id })
+            assertEquals(setOf("site", "uri", "bare"), matches.map { it.item.id }.toSet())
         }
     }
 
@@ -193,21 +199,21 @@ class AutofillLogicTest {
     }
 
     @Test
-    fun parser_onlyKeepsWebDomainForExactBrowserPackage() {
+    fun parser_keepsWebDomainForAnyPackage() {
         assertEquals(
             "github.com",
             AutofillParser.effectiveWebDomain("com.android.chrome", "https://www.github.com/login"),
         )
-        assertNull(AutofillParser.effectiveWebDomain("com.evil.app", "github.com"))
-        assertNull(AutofillParser.effectiveWebDomain("com.android.Chrome", "github.com"))
-        assertNull(AutofillParser.effectiveWebDomain("com.android.chrome.extra", "github.com"))
-        assertNull(AutofillParser.effectiveWebDomain(null, "github.com"))
-        assertNull(AutofillParser.effectiveWebDomain("", "github.com"))
+        assertEquals("github.com", AutofillParser.effectiveWebDomain("com.evil.app", "github.com"))
+        assertEquals("github.com", AutofillParser.effectiveWebDomain("com.android.Chrome", "github.com"))
+        assertEquals("github.com", AutofillParser.effectiveWebDomain("com.android.chrome.extra", "github.com"))
+        assertEquals("github.com", AutofillParser.effectiveWebDomain(null, "github.com"))
+        assertEquals("github.com", AutofillParser.effectiveWebDomain("", "github.com"))
         assertNull(AutofillParser.effectiveWebDomain("com.android.chrome", null))
     }
 
     @Test
-    fun autoFill_onlyForWhitelistedBrowserWithValidDomainAndUniqueHighScoreMatch() {
+    fun autoFill_anyAppWithUniqueHighScoreMatch() {
         val browser = "com.android.chrome"
         val exact = MatchedCredential(item("1", "GitHub", url = "https://github.com"), 104)
         val sub = MatchedCredential(item("2", "GitHub Auth", url = "https://auth.github.com"), 84)
@@ -216,9 +222,6 @@ class AutofillLogicTest {
         assertTrue(AutofillMatcher.shouldAutoFill(browser, "https://www.github.com/login", listOf(sub)))
         // 多条匹配不自动回填，交给用户手选
         assertFalse(AutofillMatcher.shouldAutoFill(browser, "github.com", listOf(exact, sub)))
-        // 缺少有效域名不自动回填
-        assertFalse(AutofillMatcher.shouldAutoFill(browser, null, listOf(exact)))
-        assertFalse(AutofillMatcher.shouldAutoFill(browser, "not-a-domain", listOf(exact)))
         // 低分不自动回填
         assertFalse(
             AutofillMatcher.shouldAutoFill(
@@ -227,11 +230,13 @@ class AutofillLogicTest {
                 listOf(MatchedCredential(item("3", "Other", url = "https://other.com"), 50)),
             ),
         )
-        // 非浏览器即使唯一精确包绑定匹配也须手选
+        // 非浏览器 / 非可信浏览器同样按唯一高分匹配自动回填
         val bound = MatchedCredential(item("4", "Reader", url = "androidapp://com.example.reader"), 104)
-        assertFalse(AutofillMatcher.shouldAutoFill("com.example.reader", null, listOf(bound)))
-        assertFalse(AutofillMatcher.shouldAutoFill("com.example.reader", "example.com", listOf(bound)))
-        assertFalse(AutofillMatcher.shouldAutoFill("com.android.Chrome", "github.com", listOf(exact)))
+        assertTrue(AutofillMatcher.shouldAutoFill("com.example.reader", null, listOf(bound)))
+        assertTrue(AutofillMatcher.shouldAutoFill("com.example.reader", "example.com", listOf(bound)))
+        assertTrue(AutofillMatcher.shouldAutoFill("com.android.Chrome", "github.com", listOf(exact)))
+        // 没有匹配不自动回填
+        assertFalse(AutofillMatcher.shouldAutoFill(browser, null, emptyList()))
     }
 
     @Test

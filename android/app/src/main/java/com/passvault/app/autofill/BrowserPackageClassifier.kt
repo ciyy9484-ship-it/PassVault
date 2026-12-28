@@ -11,12 +11,12 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * 内联候选的唯一门控。生产代码与单测共用同一个函数，避免「测试里自己复制一份」的自证陷阱。
  *
- * 规则：只有 Tier 1（TRUSTED）浏览器、且输入法真的支持内联（inlineActive）时才允许出内联候选；
- * Tier 2 / Tier 3 一律只走系统下拉菜单。锁定状态下的「解锁 PassVault」卡也走这条门控。
+ * 规则：只要输入法真的支持内联（inlineActive）就允许出内联候选，不再按浏览器档位限制。
+ * 锁定状态下的「解锁 PassVault」卡也走这条门控。
  */
 internal object InlineGate {
-    fun allowInline(inlineActive: Boolean, tier: BrowserTier): Boolean =
-        inlineActive && tier == BrowserTier.TRUSTED
+    fun allowInline(inlineActive: Boolean, @Suppress("UNUSED_PARAMETER") tier: BrowserTier): Boolean =
+        inlineActive
 }
 
 /** 浏览器可信档位（决定能不能自动回填、能不能出候选）。 */

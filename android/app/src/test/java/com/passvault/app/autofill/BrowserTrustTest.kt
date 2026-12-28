@@ -63,7 +63,7 @@ class BrowserTrustTest {
     }
 
     @Test
-    fun T1_signatureMismatch_demotesToTier2_andBlocksInline() {
+    fun T1_signatureMismatch_demotesToTier2_butNoLongerBlocksFill() {
         // 记录 {A}，当前安装签名 {B}（同包名）
         assertFalse(BrowserTrust.signatureMatches(setOf(a), setOf(b)))
         val verified = BrowserTrust.verifiedPackages(mapOf(pkg to setOf(a))) { setOf(b) }
@@ -71,14 +71,12 @@ class BrowserTrustTest {
 
         val tier = tierFor(verified)
         assertEquals(BrowserTier.UNTRUSTED, tier)
-        assertFalse("签名不一致必须阻止内联", InlineGate.allowInline(true, tier))
+        // 取消分层后：不再按档位阻止内联与自动回填
+        assertTrue(InlineGate.allowInline(true, tier))
 
         val site = item("site", "Portal", "https://example.com/login")
         val matches = AutofillMatcher.match(listOf(site), pkg, "example.com", tierResolver = { tier })
-        assertFalse(
-            "签名不一致必须阻止自动回填",
-            AutofillMatcher.shouldAutoFill(pkg, "example.com", matches) { tier },
-        )
+        assertTrue(AutofillMatcher.shouldAutoFill(pkg, "example.com", matches) { tier })
     }
 
     @Test
@@ -93,7 +91,8 @@ class BrowserTrustTest {
         val afterRevoke = BrowserTrust.verifiedPackages(emptyMap()) { setOf(a) }
         assertTrue(afterRevoke.isEmpty())
         assertEquals(BrowserTier.UNTRUSTED, tierFor(afterRevoke))
-        assertFalse(InlineGate.allowInline(true, tierFor(afterRevoke)))
+        // 取消分层后：撤销信任不再影响内联
+        assertTrue(InlineGate.allowInline(true, tierFor(afterRevoke)))
     }
 
     @Test
@@ -127,7 +126,8 @@ class BrowserTrustTest {
         val verified = BrowserTrust.verifiedPackages(mapOf(pkg to setOf(a))) { null }
         assertTrue(verified.isEmpty())
         assertEquals(BrowserTier.UNTRUSTED, tierFor(verified))
-        assertFalse(InlineGate.allowInline(true, tierFor(verified)))
+        // 取消分层后：读不到签名仍判 UNTRUSTED，但不再阻止内联
+        assertTrue(InlineGate.allowInline(true, tierFor(verified)))
 
         val empty = BrowserTrust.verifiedPackages(mapOf(pkg to setOf(a))) { emptySet() }
         assertTrue(empty.isEmpty())

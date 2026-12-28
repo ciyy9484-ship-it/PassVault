@@ -51,13 +51,19 @@ class AutofillPickerModelTest {
         assertEquals("Edge", browserNoDomain.primary)
         assertEquals("未读取到网页地址 · 只能按应用匹配", browserNoDomain.secondary)
 
-        // ③ 非浏览器：即使传了 webDomain 也不能当目标域名
-        val app = AutofillPickerModel.targetHeading("yuque.com", false, "微信")
+        // ③ 非浏览器有 webDomain：同样按目标域名显示
+        val appWithDomain = AutofillPickerModel.targetHeading("yuque.com", false, "微信")
+        assertEquals(PickerTargetKind.DOMAIN, appWithDomain.kind)
+        assertEquals("目标：yuque.com", appWithDomain.primary)
+        assertNull(appWithDomain.secondary)
+
+        // ④ 非浏览器没有 webDomain：显示应用名
+        val app = AutofillPickerModel.targetHeading(null, false, "微信")
         assertEquals(PickerTargetKind.APP, app.kind)
         assertEquals("应用：微信", app.primary)
         assertNull(app.secondary)
 
-        listOf(domain, browserNoDomain, app).forEach { heading ->
+        listOf(domain, browserNoDomain, appWithDomain, app).forEach { heading ->
             assertFalse("主行不得裸露包名: ${heading.primary}", heading.primary.contains("com."))
             assertFalse("副行不得裸露包名: ${heading.secondary}", heading.secondary.orEmpty().contains("com."))
         }

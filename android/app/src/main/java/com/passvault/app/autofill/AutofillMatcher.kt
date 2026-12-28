@@ -99,23 +99,18 @@ internal object AutofillMatcher {
 
     /** 匹配当前包名或网页域名的凭据，按匹配度降序、收藏优先、最近更新优先排序。
      *
-     * @param tierResolver 运行时浏览器档位解析（生产代码传 BrowserPackageClassifier::tierOf）；
-     *   为 null 时退回静态兜底名单，仅用于 JVM 单测与无 Context 场景。
+     * 任何应用（浏览器或普通 App）的 webDomain 都参与匹配。
+     *
+     * @param tierResolver 保留参数以兼容旧调用方，不再参与匹配判定。
      */
     fun match(
         items: List<VaultItem>,
         packageName: String?,
         webDomain: String?,
         maxResults: Int = Int.MAX_VALUE,
-        tierResolver: ((String?) -> BrowserTier)? = null,
+        @Suppress("UNUSED_PARAMETER") tierResolver: ((String?) -> BrowserTier)? = null,
     ): List<MatchedCredential> {
-        // 只有「能被判定为浏览器」的调用方，其 webDomain 才参与匹配（任意 App 的 WebView 不可信）
-        val isBrowser = if (tierResolver != null) {
-            tierResolver(packageName) != BrowserTier.NOT_A_BROWSER
-        } else {
-            isBrowserPackage(packageName)
-        }
-        val targetDomain = if (isBrowser) normalizeDomain(webDomain) else null
+        val targetDomain = normalizeDomain(webDomain)
         // 完整包名原样保留，不做 trim/lowercase，避免大小写或前后缀造成误匹配
         val targetPkg = packageName?.takeIf { it.isNotBlank() && it.trim() == it }
         if (targetDomain == null && targetPkg == null) return emptyList()
@@ -161,22 +156,15 @@ internal object AutofillMatcher {
     }
 
     /**
-     * 解锁后是否自动回填：仅白名单浏览器、有有效 webDomain、唯一高分匹配才自动填充。
-     * 非浏览器即使只有一条精确包绑定匹配，也必须由用户手动选择。
+     * 解锁后是否自动回填：任何应用只要唯一匹配且分数足够高（>= 80）就自动填充。
+     * 多条匹配时交给用户手选。
      */
     internal fun shouldAutoFill(
-        packageName: String?,
-        webDomain: String?,
+        @Suppress("UNUSED_PARAMETER") packageName: String?,
+        @Suppress("UNUSED_PARAMETER") webDomain: String?,
         matches: List<MatchedCredential>,
-        tierResolver: ((String?) -> BrowserTier)? = null,
+        @Suppress("UNUSED_PARAMETER") tierResolver: ((String?) -> BrowserTier)? = null,
     ): Boolean {
-        val trusted = if (tierResolver != null) {
-            tierResolver(packageName) == BrowserTier.TRUSTED
-        } else {
-            isBrowserPackage(packageName)
-        }
-        if (!trusted) return false
-        if (normalizeDomain(webDomain) == null) return false
         val only = matches.singleOrNull() ?: return false
         return only.score >= 80
     }

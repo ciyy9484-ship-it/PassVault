@@ -55,7 +55,7 @@ internal object AutofillPickerModel {
     const val SEARCH_PLACEHOLDER = "搜索名称 / 用户名 / 网址"
 
     fun targetHeading(webDomain: String?, isBrowser: Boolean, appLabel: String): PickerTargetHeading {
-        val domain = if (isBrowser) AutofillMatcher.normalizeDomain(webDomain) else null
+        val domain = AutofillMatcher.normalizeDomain(webDomain)
         return when {
             domain != null -> PickerTargetHeading(
                 kind = PickerTargetKind.DOMAIN,
@@ -107,7 +107,7 @@ internal object AutofillPickerModel {
         query: String,
         matched: List<MatchedCredential>,
     ): PickerView {
-        val domain = if (isBrowser) AutofillMatcher.normalizeDomain(webDomain) else null
+        val domain = AutofillMatcher.normalizeDomain(webDomain)
         val q = query.trim()
 
         if (domain != null) {

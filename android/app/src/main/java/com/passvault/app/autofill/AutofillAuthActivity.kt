@@ -193,7 +193,7 @@ private fun AutofillAuthScreen(
                 items, parsed.packageName, parsed.webDomain,
                 tierResolver = { pkg -> BrowserPackageClassifier.tierOf(activity, pkg) },
             )
-            // 解锁后仅「可信浏览器」+ 有效域名 + 唯一高分匹配自动回填；非浏览器即使唯一精确匹配也须手选
+            // 解锁后任何应用只要唯一高分匹配就自动回填；多条匹配交给用户手选
             if (AutofillMatcher.shouldAutoFill(
                     parsed.packageName, parsed.webDomain, matches,
                     tierResolver = { pkg -> BrowserPackageClassifier.tierOf(activity, pkg) },
@@ -341,9 +341,9 @@ private fun AutofillPickerContent(
         if (pkg.isBlank()) "当前应用"
         else BrowserAutofillBinding.appLabel(ctx.packageManager, pkg, pkg)
     }
-    // 非浏览器传来的 webDomain 不可信，只有浏览器才当作目标域名
-    val targetDomain = remember(isBrowser, parsed.webDomain) {
-        if (isBrowser) AutofillMatcher.normalizeDomain(parsed.webDomain) else null
+    // 任何应用传来的 webDomain 都当作目标域名
+    val targetDomain = remember(parsed.webDomain) {
+        AutofillMatcher.normalizeDomain(parsed.webDomain)
     }
     val matched = remember(items, parsed.packageName, targetDomain, isBrowser) {
         AutofillMatcher.match(

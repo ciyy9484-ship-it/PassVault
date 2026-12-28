@@ -95,12 +95,11 @@ class BrowserPackageClassifierTest {
     }
 
     @Test
-    fun forgedBrowserApp_getsCandidatesButNeverAutoFill() {
-        // Tier 2 = 参与域名匹配（能出候选），但绝不自动回填
+    fun forgedBrowserApp_getsCandidatesAndAutoFill() {
+        // 取消分层后：任何应用都能按域名匹配，唯一高分匹配时自动回填
         val forged = "com.evil.fakebrowser"
         val tier: BrowserTier = BrowserTier.UNTRUSTED
         assertTrue("Tier2 必须参与域名匹配", tier != BrowserTier.NOT_A_BROWSER)
-        assertFalse("Tier2 绝不能自动回填", tier == BrowserTier.TRUSTED)
 
         val site = item("site", "Portal", url = "https://5sim.net/login")
         val matches = AutofillMatcher.match(
@@ -110,7 +109,7 @@ class BrowserPackageClassifierTest {
             tierResolver = { tier },
         )
         assertEquals(listOf("site"), matches.map { it.item.id })
-        assertFalse(
+        assertTrue(
             AutofillMatcher.shouldAutoFill(forged, "5sim.net", matches, tierResolver = { tier }),
         )
     }
@@ -133,13 +132,13 @@ class BrowserPackageClassifierTest {
     }
 
     @Test
-    fun notABrowser_neverGetsDomainMatches() {
+    fun notABrowser_getsDomainMatches() {
         val site = item("site", "Portal", url = "https://5sim.net/login")
         val matches = AutofillMatcher.match(
             items = listOf(site), packageName = "com.evil.reader", webDomain = "5sim.net",
             tierResolver = { BrowserTier.NOT_A_BROWSER },
         )
-        assertTrue(matches.isEmpty())
+        assertEquals(listOf("site"), matches.map { it.item.id })
     }
 
     @Test
@@ -160,12 +159,11 @@ class BrowserPackageClassifierTest {
     }
 
     @Test
-    fun tier2_blocksInlineButTier1Allows() {
-        // 直接调用生产代码里的 InlineGate，绝不在这里复制一份判定逻辑：
-        // 若有人把生产代码改回「无条件内联」，本用例必须变红，否则就是自证陷阱。
+    fun inlineGate_allowsAnyTierWhenInlineActive() {
+        // 取消分层后：只要输入法支持内联（inlineActive）就允许出内联候选，不再按档位限制
         assertTrue(InlineGate.allowInline(true, BrowserTier.TRUSTED))
-        assertFalse("Tier2 绝不允许内联", InlineGate.allowInline(true, BrowserTier.UNTRUSTED))
-        assertFalse(InlineGate.allowInline(true, BrowserTier.NOT_A_BROWSER))
+        assertTrue(InlineGate.allowInline(true, BrowserTier.UNTRUSTED))
+        assertTrue(InlineGate.allowInline(true, BrowserTier.NOT_A_BROWSER))
         assertFalse(InlineGate.allowInline(false, BrowserTier.TRUSTED))
     }
 

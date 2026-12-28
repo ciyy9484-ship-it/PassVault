@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,13 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -54,16 +48,6 @@ import androidx.compose.ui.unit.sp
 import com.passvault.app.App
 import com.passvault.app.R
 import android.content.Context
-import com.passvault.app.autofill.BrowserAutofillBinding
-import com.passvault.app.autofill.BrowserPackageClassifier
-import com.passvault.app.autofill.BrowserTrust
-import com.passvault.app.autofill.SelfCheckItem
-import com.passvault.app.autofill.SelfCheckState
-import com.passvault.app.autofill.SelfCheckTone
-import com.passvault.app.autofill.selfCheckItemDetail
-import com.passvault.app.autofill.selfCheckItemStatus
-import com.passvault.app.autofill.selfCheckItemSummary
-import com.passvault.app.autofill.selfCheckSummary
 import com.passvault.app.data.LauncherIcons
 import com.passvault.app.applyCaptureProtection
 import com.passvault.app.rememberActivity
@@ -95,160 +79,6 @@ private val SETTINGS_SUBS = mapOf(
 /** 导入文件大小上限：保险库再大也远小于这个量级，超限基本是误选了大文件 */
 private const val MAX_IMPORT_BYTES = 50L * 1024 * 1024
 
-/** 重新枚举浏览器并跑一遍自检，返回可渲染的整卡状态。 */
-private fun loadSelfCheck(ctx: Context): SelfCheckState {
-    // 过滤掉无默认浏览器时 resolveActivity 返回的 ResolverActivity（包名 android）
-    val results = BrowserAutofillBinding.checkAll(ctx, ctx.packageName)
-        .filter { it.packageName != "android" }
-    return SelfCheckState().recheck(
-        results = results,
-        tierOf = { pkg -> BrowserPackageClassifier.tierOf(ctx, pkg) },
-        labelOf = { result -> result.label },
-        trustOf = { pkg -> BrowserTrust.stateOf(ctx, pkg) },
-    )
-}
-
-/** 引导步骤里的界面截图占位框，后续可替换成真实截图。 */
-@Composable
-private fun ScreenshotPlaceholder(step: Int) {
-    val c = vaultPalette()
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(vertical = 2.dp)
-            .drawBehind {
-                drawRoundRect(
-                    color = c.muted.copy(alpha = 0.55f),
-                    style = Stroke(
-                        width = 1.5.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(
-                            floatArrayOf(12.dp.toPx(), 8.dp.toPx()), 0f,
-                        ),
-                    ),
-                    cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("界面截图占位 · 第 $step 步", fontSize = VaultStyle.caption, color = c.muted)
-    }
-}
-
-/** 单个引导步骤：标题 + 最多 3 行的短句 + 截图占位 + 操作按钮。 */
-@Composable
-private fun GuideStepBlock(
-    step: Int,
-    title: String,
-    lines: List<String>,
-    buttons: @Composable () -> Unit,
-) {
-    val c = vaultPalette()
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, fontSize = VaultStyle.callout, fontWeight = FontWeight.Medium, color = c.text)
-        lines.forEach { line ->
-            Text(
-                line,
-                fontSize = VaultStyle.caption,
-                color = c.muted,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        ScreenshotPlaceholder(step)
-        buttons()
-    }
-}
-
-/** 三步引导：每一步都能原地重新检测，不再提供点不动的死路 CTA。 */
-@Composable
-private fun BrowserGuideSection(
-    item: SelfCheckItem,
-    onOpenSystemSettings: () -> Unit,
-    onOpenAppInfo: () -> Unit,
-    onRecheck: () -> Unit,
-) {
-    val serviceLabel = stringResource(R.string.autofill_service_label)
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = VaultStyle.inset, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        GuideStepBlock(
-            step = 1,
-            title = stringResource(R.string.browser_guide_step1_title),
-            lines = listOf(
-                stringResource(R.string.browser_guide_step1_line1, serviceLabel),
-                stringResource(R.string.browser_guide_step1_line2),
-                stringResource(R.string.browser_guide_step1_note),
-            ),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VaultButton(text = "重新检测", onClick = onRecheck)
-            }
-        }
-        GuideStepBlock(
-            step = 2,
-            title = "第 2 步 · 重新绑定系统自动填充",
-            lines = listOf(
-                "打开手机设置 → 自动填充服务。",
-                "先选「无」→ 回到桌面 → 再选回「PassVault 自动填充」。",
-            ),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VaultButton(text = "打开系统设置", onClick = onOpenSystemSettings)
-                VaultButton(text = "重新检测", onClick = onRecheck)
-            }
-        }
-        GuideStepBlock(
-            step = 3,
-            title = "第 3 步 · 回来再检测一次",
-            lines = listOf(
-                "点「重新检测」立即刷新整张卡。",
-                "如果仍未连接：可以清除浏览器应用数据（会清掉本机书签、历史、登录状态，账号同步的能恢复）。",
-                "这个浏览器版本可能不支持第三方自动填充，可以换用 Brave / Chrome 等已验证浏览器。",
-            ),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VaultButton(text = "重新检测", onClick = onRecheck)
-                VaultButton(text = "打开浏览器应用信息", onClick = onOpenAppInfo)
-            }
-        }
-    }
-}
-
-/** 浏览器自检行：彩色圆点区分连接状态，可点击时带箭头。 */
-@Composable
-private fun BrowserBindingRow(
-    title: String,
-    summary: String,
-    dotColor: Color,
-    clickable: Boolean,
-    onClick: () -> Unit,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    val c = vaultPalette()
-    Row(
-        Modifier.fillMaxWidth()
-            .then(
-                if (clickable) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-                else Modifier
-            )
-            .heightIn(min = 62.dp)
-            .padding(horizontal = VaultStyle.inset, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
-    ) {
-        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(12.dp).background(dotColor, CircleShape))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = VaultStyle.body, fontWeight = FontWeight.Medium, color = c.text)
-            if (summary.isNotBlank()) {
-                Text(summary, fontSize = VaultStyle.caption, color = c.muted, modifier = Modifier.padding(top = 2.dp))
-            }
-        }
-        if (trailing != null) trailing()
-        if (clickable) VaultGlyph(VaultIcon.Next, c.muted, Modifier.size(17.dp))
-    }
-}
-
 @Composable
 fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     val ctx = LocalContext.current
@@ -275,13 +105,11 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
             }.getOrDefault(false)
         )
     }
-    var selfCheck by remember { mutableStateOf(loadSelfCheck(ctx)) }
     fun refreshAutofillState() {
         isSystemAutofill = runCatching {
             ctx.getSystemService(android.view.autofill.AutofillManager::class.java)
                 ?.hasEnabledAutofillServices() == true
         }.getOrDefault(false)
-        selfCheck = loadSelfCheck(ctx)
     }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner, ctx) {
@@ -298,9 +126,6 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     var lockSel by remember { mutableIntStateOf(lockValues.indexOf(Prefs.lockMin(ctx)).coerceAtLeast(0)) }
 
     var testing by remember { mutableStateOf(false) }
-    var trustDialogPkg by remember { mutableStateOf<String?>(null) }
-    var trustDialogLabel by remember { mutableStateOf("") }
-    var trustMoreExpanded by remember { mutableStateOf(false) }
     var showChangePw by remember { mutableStateOf(false) }
     var showWipe by remember { mutableStateOf(false) }
     var showPurge by remember { mutableStateOf(false) }
@@ -841,146 +666,6 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 },
                             )
                         }
-                        // 动态枚举已安装浏览器 + 系统绑定交叉判定，卡片右上角随时可重新检测
-                        val visibleBindings = selfCheck.items
-                        VaultSection(text = "浏览器自动填充")
-                        VaultCard(modifier = Modifier.fillMaxWidth()) {
-                            val c = vaultPalette()
-                            if (visibleBindings.isEmpty()) {
-                                // 空态：一个浏览器都没枚举到时也要给出明确提示与重新检测入口
-                                Column(
-                                    Modifier.fillMaxWidth().padding(horizontal = VaultStyle.inset, vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        stringResource(R.string.browser_empty_title),
-                                        fontSize = VaultStyle.body,
-                                        fontWeight = FontWeight.Medium,
-                                        color = c.text,
-                                    )
-                                    Text(
-                                        stringResource(R.string.browser_empty_desc),
-                                        fontSize = VaultStyle.caption,
-                                        color = c.muted,
-                                    )
-                                    VaultButton(text = "重新检测", onClick = { refreshAutofillState() })
-                                }
-                            } else {
-                                val allConnected = visibleBindings.all { it.connected }
-                                var expandedPackage by remember { mutableStateOf<String?>(null) }
-                                val firstGuide = visibleBindings.firstOrNull { it.needsGuide }?.packageName
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = VaultStyle.inset, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                                ) {
-                                    Box(Modifier.size(12.dp).background(
-                                        if (allConnected) c.success else c.favorite, CircleShape))
-                                    Text(
-                                        selfCheckSummary(visibleBindings),
-                                        fontSize = VaultStyle.body,
-                                        fontWeight = FontWeight.Medium,
-                                        color = c.text,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    VaultButton(text = "重新检测", onClick = { refreshAutofillState() })
-                                }
-                                VaultDivider()
-                                val trustAction = stringResource(R.string.browser_trust_action)
-                                val revokeAction = stringResource(R.string.browser_trust_revoke)
-                                val revokedToast = stringResource(R.string.browser_trust_revoked_toast)
-                                visibleBindings.forEach { item ->
-                                    val tone = item.tone
-                                    val dotColor = when (tone) {
-                                        SelfCheckTone.GREEN -> c.success
-                                        SelfCheckTone.YELLOW -> c.favorite
-                                        SelfCheckTone.GRAY -> c.muted
-                                    }
-                                    val expanded = item.needsGuide && (
-                                        expandedPackage == item.packageName ||
-                                            (expandedPackage == null && item.packageName == firstGuide)
-                                    )
-                                    val clickable = item.needsGuide
-                                    val status = selfCheckItemStatus(item)
-                                    val rowTitle = if (status.isBlank()) item.label else "${item.label}  $status"
-                                    val rowSummary = buildList {
-                                        val s = selfCheckItemSummary(item)
-                                        if (s.isNotBlank() && s != status) add(s)
-                                        val d = selfCheckItemDetail(item)
-                                        if (d.isNotBlank() && d != s && d != status) add(d)
-                                    }.joinToString("\n")
-                                    val trailingAction: (@Composable () -> Unit)? = if (item.canRevokeTrust) {
-                                        {
-                                            VaultButton(
-                                                text = revokeAction,
-                                                onClick = {
-                                                    BrowserTrust.revoke(ctx, item.packageName)
-                                                    BrowserPackageClassifier.invalidate()
-                                                    refreshAutofillState()
-                                                    App.toast(revokedToast)
-                                                },
-                                            )
-                                        }
-                                    } else if (item.canTrust) {
-                                        {
-                                            VaultButton(
-                                                text = trustAction,
-                                                onClick = {
-                                                    trustDialogPkg = item.packageName
-                                                    trustDialogLabel = item.label
-                                                    trustMoreExpanded = false
-                                                },
-                                            )
-                                        }
-                                    } else null
-                                    Column(Modifier.fillMaxWidth()) {
-                                        BrowserBindingRow(
-                                            title = rowTitle,
-                                            summary = rowSummary,
-                                            dotColor = dotColor,
-                                            clickable = clickable,
-                                            onClick = {
-                                                expandedPackage = if (expanded) "" else item.packageName
-                                            },
-                                            trailing = trailingAction,
-                                        )
-                                        if (expanded) {
-                                            BrowserGuideSection(
-                                                item = item,
-                                                onOpenSystemSettings = {
-                                                    val opened = runCatching {
-                                                        ctx.startActivity(android.content.Intent(
-                                                            android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
-                                                            android.net.Uri.parse("package:${ctx.packageName}"),
-                                                        ))
-                                                    }.isSuccess
-                                                    if (!opened) {
-                                                        App.toast("请打开手机设置 → 自动填充服务，先选「无」再选回「PassVault 自动填充」")
-                                                    }
-                                                },
-                                                onOpenAppInfo = {
-                                                    val opened = runCatching {
-                                                        ctx.startActivity(android.content.Intent(
-                                                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                                            android.net.Uri.parse("package:${item.packageName}"),
-                                                        ))
-                                                    }.isSuccess
-                                                    if (!opened) App.toast("请到手机设置 → 应用管理中找到 ${item.label}，清除它的应用数据")
-                                                },
-                                                onRecheck = { refreshAutofillState() },
-                                            )
-                                        }
-                                    }
-                                }
-                                VaultDivider()
-                                Text(
-                                    "ⓘ 自检以 Android 系统绑定为准。浏览器界面上显示的选项可能与实际不一致，请以这里的结论为准。",
-                                    fontSize = VaultStyle.caption,
-                                    color = c.muted,
-                                    modifier = Modifier.padding(horizontal = VaultStyle.inset, vertical = 10.dp),
-                                )
-                            }
-                        }
                         VaultCard(modifier = Modifier.fillMaxWidth()) {
                             VaultSwitch(
                                 title = "启用自动填充",
@@ -1474,73 +1159,6 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     enabled = !davImporting,
                     colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                 ) { Text(if (davImporting) "导入中…" else "导入") }
-            }
-        }
-    }
-
-    // 信任浏览器二次确认（设计 v4 C.3，取消为默认焦点）
-    val pendingTrustPkg = trustDialogPkg
-    if (pendingTrustPkg != null) {
-        val cancelFocus = remember { FocusRequester() }
-        LaunchedEffect(pendingTrustPkg) {
-            runCatching { cancelFocus.requestFocus() }
-        }
-        VaultDialog(
-            show = true,
-            title = stringResource(R.string.browser_trust_dialog_title, trustDialogLabel),
-            onDismissRequest = { trustDialogPkg = null },
-        ) {
-            val c = vaultPalette()
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    stringResource(R.string.browser_trust_dialog_body),
-                    fontSize = VaultStyle.body,
-                    color = c.text,
-                )
-                Text(
-                    stringResource(R.string.browser_trust_dialog_signature),
-                    fontSize = VaultStyle.caption,
-                    color = c.muted,
-                )
-                Text(
-                    stringResource(R.string.browser_trust_dialog_more),
-                    fontSize = VaultStyle.caption,
-                    color = c.accent,
-                    modifier = Modifier.clickable { trustMoreExpanded = !trustMoreExpanded },
-                )
-                if (trustMoreExpanded) {
-                    listOf(
-                        R.string.browser_trust_dialog_change_1,
-                        R.string.browser_trust_dialog_change_2,
-                        R.string.browser_trust_dialog_change_3,
-                    ).forEach { res ->
-                        Text(
-                            "· " + stringResource(res),
-                            fontSize = VaultStyle.caption,
-                            color = c.muted,
-                        )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = { trustDialogPkg = null },
-                        modifier = Modifier.weight(1f).focusRequester(cancelFocus),
-                    ) { Text(stringResource(R.string.browser_trust_cancel)) }
-                    Button(
-                        onClick = {
-                            val pkg = pendingTrustPkg
-                            val ok = BrowserTrust.trust(ctx, pkg)
-                            trustDialogPkg = null
-                            refreshAutofillState()
-                            if (!ok) App.toast("读取不到签名，暂时无法信任这个浏览器")
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            color = vaultPalette().accent,
-                            contentColor = vaultPalette().onAccent,
-                        ),
-                    ) { Text(stringResource(R.string.browser_trust_confirm)) }
-                }
             }
         }
     }

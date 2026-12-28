@@ -149,17 +149,12 @@ internal object AutofillParser {
         )
     }
 
-    /** 纯 Kotlin 策略：只有判定为浏览器的调用方才保留规范化后的 webDomain。 */
+    /** 纯 Kotlin 策略：任何应用（浏览器或普通 App）的 webDomain 都规范化后参与匹配。 */
     internal fun effectiveWebDomain(
-        packageName: String?,
+        @Suppress("UNUSED_PARAMETER") packageName: String?,
         webDomain: String?,
-        isBrowserPackage: (String?) -> Boolean = AutofillMatcher::isBrowserPackage,
-    ): String? =
-        if (isBrowserPackage(packageName)) {
-            AutofillMatcher.normalizeDomain(webDomain)
-        } else {
-            null
-        }
+        @Suppress("UNUSED_PARAMETER") isBrowserPackage: (String?) -> Boolean = AutofillMatcher::isBrowserPackage,
+    ): String? = AutofillMatcher.normalizeDomain(webDomain)
 
     private fun traverse(
         node: AssistStructure.ViewNode,
