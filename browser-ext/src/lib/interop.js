@@ -78,7 +78,7 @@
       const folderId = (item.tags || [])[0] || null;
       const creationDate = iso(item.createdAt);
       const revisionDate = iso(item.updatedAt);
-      const fields = exportFieldEntries(item).map((fe) => ({ key: fe.key, value: fe.value, type: fe.secret ? 1 : 0 }));
+      const fields = exportFieldEntries(item).map((fe) => ({ name: fe.key, value: fe.value, type: fe.secret ? 1 : 0 }));
       if (item.type === 'note') {
         return {
           id: item.id,
@@ -193,7 +193,8 @@
     const fields = Array.isArray(obj.fields) ? obj.fields : [];
     for (const f of fields) {
       if (!f || typeof f !== 'object') continue;
-      const key = opt(f, 'key');
+      // Bitwarden 官方 JSON 用 name；兼容旧版 PassVault 导出的 key
+      const key = opt(f, 'name') || opt(f, 'key');
       if (key.trim()) item.entries.push({ key, value: opt(f, 'value'), secret: opt(f, 'type') === '1' });
     }
     for (const k of Object.keys(item.fields)) {

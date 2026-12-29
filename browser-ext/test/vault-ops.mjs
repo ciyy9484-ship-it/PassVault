@@ -179,7 +179,7 @@ async function main() {
   assert(jsonObj.items.length === 2, '导出 JSON 不含已删除条目');
   const gh = jsonObj.items.find((x) => x.name === 'GitHub');
   assert(gh.type === 1 && gh.login.username === 'alice' && gh.login.password === 'p@ss: word\nline2' && gh.login.totp.startsWith('otpauth://totp/'), '导出 JSON login 字段（含 TOTP otpauth）');
-  assert(gh.fields.some((f) => f.key === 'PIN' && f.type === 1), '导出 JSON 自定义字段含敏感标记');
+  assert(gh.fields.some((f) => f.name === 'PIN' && f.type === 1), '导出 JSON 自定义字段用官方 name 字段并含敏感标记');
   const noteJson = jsonObj.items.find((x) => x.name === '我的笔记');
   assert(noteJson.type === 2 && noteJson.notes === '# 标题\n正文' && noteJson.secureNote && noteJson.secureNote.type === 0, '导出 JSON 笔记 type=2 + secureNote');
   const back = interop.importBitwardenJson(jsonText);
@@ -189,6 +189,19 @@ async function main() {
   assert(ghBack.fields.totpSecret === 'JBSWY3DPEHPK3PXP', '导入 JSON 还原 TOTP 密钥');
   assert(ghBack.tags.join(',') === 'work' && ghBack.favorite === true, '导入 JSON 还原标签与收藏');
   assert(ghBack.entries.some((e) => e.key === 'PIN' && e.secret === true), '导入 JSON 还原自定义敏感字段');
+  // 真实 Bitwarden 明文导出用 fields[].name；旧版 PassVault 导出用 fields[].key，两种都要能导入
+  const officialBw = interop.importBitwardenJson(JSON.stringify({
+    encrypted: false, folders: [], items: [{
+      id: 'o1', type: 1, name: '官方格式', login: { username: 'u', password: 'p' },
+      fields: [{ name: 'PIN', value: '4321', type: 1 }, { name: '备用邮箱', value: 'a@b.c', type: 0 }],
+    }],
+  }));
+  assert(officialBw.items.length === 1 && officialBw.items[0].entries.some((e) => e.key === 'PIN' && e.value === '4321' && e.secret === true), '导入 Bitwarden 官方 JSON 的 name 隐藏字段');
+  assert(officialBw.items[0].entries.some((e) => e.key === '备用邮箱' && e.value === 'a@b.c' && e.secret === false), '导入 Bitwarden 官方 JSON 的 name 文本字段');
+  const legacyBw = interop.importBitwardenJson(JSON.stringify({
+    encrypted: false, items: [{ id: 'l1', type: 1, name: '旧格式', login: { username: 'u', password: 'p' }, fields: [{ key: 'PIN', value: '1234', type: 1 }] }],
+  }));
+  assert(legacyBw.items[0].entries.some((e) => e.key === 'PIN' && e.value === '1234' && e.secret === true), '兼容旧版 PassVault 导出的 key 自定义字段');
   const noteBack = back.items.find((x) => x.title === '我的笔记');
   assert(noteBack.type === 'note' && noteBack.fields.content === '# 标题\n正文', '导入 JSON 还原笔记内容');
   let threw = false;

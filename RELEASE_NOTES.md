@@ -1,3 +1,17 @@
+# PassVault ext-v0.4.12
+
+浏览器扩展 v0.4.12：修复 Bitwarden 明文 JSON 导入/导出时自定义字段用错字段名（`key` 而非官方的 `name`），导致与 Bitwarden 官方数据互通时自定义字段丢失的问题。Android 端同步发布 v1.17.15。
+
+## 修复
+
+- **导入 Bitwarden 官方明文 JSON 时自定义字段全部丢失**：官方导出 `fields` 每项是 `{name, value, type}`，扩展 `interop.parseBwJsonItem` 只读 `f.key`，真实 Bitwarden 导出的自定义字段（含隐藏字段）全部被跳过。现在优先读 `name`，同时兼容旧版 PassVault 导出的 `key`。
+- **导出的 Bitwarden JSON 自定义字段不被官方导入器识别**：`exportBitwardenJson` 把字段名写成 `key`，Bitwarden 官方导入器读 `name`，导出的自定义字段在 Bitwarden 侧丢失。现在按官方格式输出 `name`。
+
+## 测试
+
+- 扩展单测：`npm test`（fields 75、vault-ops 97、favicon 35、update 32、kdbx-roundtrip 45、webdav 22、edge-cases 78、service-worker 175 项）；`node test/browser-e2e.mjs` 66 项；`npm run test:auto` 9 个套件共 625 项全部通过。
+- vault-ops 新增 3 项：导入官方 `name` 隐藏/文本自定义字段、兼容旧版 `key` 字段导出。
+
 # PassVault v1.17.14
 
 Android 端修复中文域名（IDN）条目无法匹配浏览器自动填充的问题，域名归一化与扩展端完全对齐。
