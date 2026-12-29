@@ -4,6 +4,9 @@
 Release 工作流用它生成正文；本地也可用它重新生成某个版本的 Release 正文。
 正文只放本版说明：之前是把整份 RELEASE_NOTES.md 贴上去，所有版本的说明堆在一起，
 要翻到最底下才看到安装包。找不到该版本的小节时正文只放安装包链接和一句提示，不阻止发布。
+
+tag 以 `v` 开头（如 v1.17.9）是 APK 版本发布：正文顶部放 APK 与当前扩展 zip 的链接；
+tag 以 `ext-v` 开头（如 ext-v0.1.3）是只发浏览器扩展：只放扩展 zip 链接，不放 APK。
 """
 import json
 import os
@@ -49,11 +52,14 @@ def main():
     tag = sys.argv[1]
     path = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else "RELEASE_NOTES.md")
     # utf-8-sig：文件开头若有 BOM 也不影响匹配第一行
-    apk = "PassVault-%s.apk" % tag
-    print("**安装包：** [%s](https://github.com/%s/releases/download/%s/%s)" % (apk, REPO, tag, apk))
+    ext_only = tag.startswith("ext-v")
+    if not ext_only:
+        apk = "PassVault-%s.apk" % tag
+        print("**安装包：** [%s](https://github.com/%s/releases/download/%s/%s)" % (apk, REPO, tag, apk))
     ext = extension_zip()
     if ext:
-        print()
+        if not ext_only:
+            print()
         print("**浏览器扩展：** [%s](https://github.com/%s/releases/download/%s/%s)" % (ext, REPO, tag, ext))
     print()
     body = section(path.read_text(encoding="utf-8-sig"), tag)

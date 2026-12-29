@@ -43,17 +43,20 @@ jobs:
 
       # 用 JDK 21：miuix 0.8.8 的类文件是 Java 21 字节码，单测在宿主 JVM 上加载主题类，JDK 17 会报 UnsupportedClassVersionError
       - name: Set up JDK 21
+        if: startsWith(github.ref_name, 'v')
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Set up Gradle
+        if: startsWith(github.ref_name, 'v')
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
 
       - name: Decode release keystore
+        if: startsWith(github.ref_name, 'v')
         env:
           PV_KEYSTORE_BASE64: ${{ secrets.PV_KEYSTORE_BASE64 }}
           PV_KEYSTORE_PASSWORD: ${{ secrets.PV_KEYSTORE_PASSWORD }}
@@ -74,9 +77,11 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build release APK
+        if: startsWith(github.ref_name, 'v')
         run: gradle -p android assembleRelease --stacktrace --no-daemon
 
       - name: Check signing certificate
+        if: startsWith(github.ref_name, 'v')
         run: |
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           apksigner=$(find "$sdk/build-tools" -maxdepth 2 -type f -name apksigner 2>/dev/null | sort -V | tail -1)
@@ -94,6 +99,7 @@ jobs:
           fi
 
       - name: Rename APK
+        if: startsWith(github.ref_name, 'v')
         run: |
           VERSION="${GITHUB_REF_NAME}"
           cp android/app/build/outputs/apk/release/app-release.apk "PassVault-${VERSION}.apk"
