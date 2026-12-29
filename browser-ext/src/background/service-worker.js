@@ -15,6 +15,8 @@ import { callOffscreen, toBase64, fromBase64 } from './offscreen-client.js';
 const CONFIG_KEY = 'pvConfig';
 const CACHE_KEY = 'pvCache';
 const SESSION_KEY = 'pvSession';
+// 轻量解锁标记：popup 打开时直接读它判断是否已解锁，不必等 SW 冷启动或读整个 vault
+const SESSION_META_KEY = 'pvSessionMeta';
 
 const DEFAULT_CONFIG = { davUrl: '', davUser: '', davPass: '', davDir: 'passvault' };
 
@@ -55,8 +57,14 @@ async function getSession() {
 }
 
 async function setSession(session) {
-  if (session) await chrome.storage.session.set({ [SESSION_KEY]: session });
-  else await chrome.storage.session.remove(SESSION_KEY);
+  if (session) {
+    await chrome.storage.session.set({
+      [SESSION_KEY]: session,
+      [SESSION_META_KEY]: { unlockedAt: session.unlockedAt || Date.now(), count: activeCount(session.vault) },
+    });
+  } else {
+    await chrome.storage.session.remove([SESSION_KEY, SESSION_META_KEY]);
+  }
 }
 
 function makeDav(cfg) {

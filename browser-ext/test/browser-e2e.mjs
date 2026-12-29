@@ -330,6 +330,20 @@ async function main() {
     const listText = await popup.eval(`document.getElementById('list').textContent`);
     assert(listText.includes('Local Test'), 'popup 列表显示 Local Test 条目');
 
+    console.log('[3b] 重新打开 popup：保持解锁，不需要再次输入主密码');
+    popup.close();
+    const popup2 = await openTab('chrome-extension://' + extId + '/popup/popup.html');
+    await waitFor(
+      async () => (await popup2.eval(`document.getElementById('view-unlocked').hidden === false`)),
+      8000,
+      'popup 重开保持解锁',
+    );
+    const statusLine2 = await popup2.eval(`document.getElementById('status-line').textContent`);
+    assert(statusLine2.includes('已解锁'), '重开 popup 仍显示已解锁：' + statusLine2);
+    const listText2 = await popup2.eval(`document.getElementById('list').textContent`);
+    assert(listText2.includes('Local Test'), '重开 popup 列表仍显示条目');
+    popup2.close();
+
     console.log('[4] 测试登录页：自动填充与浮层');
     const page = await openTab('http://127.0.0.1:' + SITE_PORT + '/');
     await sleep(600);

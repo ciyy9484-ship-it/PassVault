@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "passvault",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "passvault 密码保险库浏览器伴侣：在网页里安全填充账号密码与 TOTP",
   "minimum_chrome_version": "116",
   "permissions": [

@@ -7,8 +7,17 @@
   function send(message) {
     return new Promise((resolve) => {
       chrome.runtime.sendMessage(message, (res) => {
-        if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
-        else resolve(res || { ok: false, error: '无响应' });
+        if (!chrome.runtime.lastError) {
+          resolve(res || { ok: false, error: '无响应' });
+          return;
+        }
+        // service worker 冷启动瞬间可能还没注册好消息监听：稍后重试一次
+        setTimeout(() => {
+          chrome.runtime.sendMessage(message, (res2) => {
+            if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
+            else resolve(res2 || { ok: false, error: '无响应' });
+          });
+        }, 250);
       });
     });
   }
@@ -42,6 +51,7 @@
   function render() {
     const st = state.status;
     if (!st) return;
+    $('view-loading').hidden = true;
     $('btn-sync').hidden = st.locked || !st.configured;
     $('btn-lock').hidden = st.locked;
     $('view-locked').hidden = !st.locked;
@@ -179,14 +189,28 @@
 
   async function refresh() {
     state.status = await send({ type: 'pv:status' });
+    if (!state.status || state.status.ok === false) {
+      const err = (state.status && state.status.error) || '无法连接扩展后台，请重试';
+      state.status = { locked: true, configured: false, davUrl: '', davDir: '', offline: false };
+      showMsg(err, 'error');
+    }
     render();
-    if (state.status && !state.status.locked) await loadItems();
+    if (!state.status.locked) await loadItems();
   }
 
   async function init() {
     try {
       const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
       state.tab = tabs && tabs[0] ? tabs[0] : null;
+    } catch (_) {}
+    // 已解锁时立刻显示解锁视图（不等 service worker 冷启动），避免先闪一下要输密码的锁定页
+    try {
+      const meta = await chrome.storage.session.get('pvSessionMeta');
+      if (meta && meta.pvSessionMeta) {
+        $('view-loading').hidden = true;
+        $('view-locked').hidden = true;
+        $('view-unlocked').hidden = false;
+      }
     } catch (_) {}
     await refresh();
   }
