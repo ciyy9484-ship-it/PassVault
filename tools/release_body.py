@@ -5,11 +5,24 @@ Release 工作流用它生成正文；本地也可用它重新生成某个版本
 正文只放本版说明：之前是把整份 RELEASE_NOTES.md 贴上去，所有版本的说明堆在一起，
 要翻到最底下才看到安装包。找不到该版本的小节时正文只放安装包链接和一句提示，不阻止发布。
 """
+import json
 import os
 import pathlib
 import sys
 
 REPO = "ciyy9484-ship-it/PassVault"
+
+
+def extension_zip():
+    """浏览器扩展 zip 文件名（版本取自 browser-ext/src/manifest.json）；文件不存在返回 None"""
+    manifest = pathlib.Path("browser-ext/src/manifest.json")
+    if not manifest.is_file():
+        return None
+    try:
+        version = json.loads(manifest.read_text(encoding="utf-8"))["version"]
+    except Exception:
+        return None
+    return "PassVault-BrowserExt-v%s.zip" % version
 
 
 def section(text, tag):
@@ -38,6 +51,10 @@ def main():
     # utf-8-sig：文件开头若有 BOM 也不影响匹配第一行
     apk = "PassVault-%s.apk" % tag
     print("**安装包：** [%s](https://github.com/%s/releases/download/%s/%s)" % (apk, REPO, tag, apk))
+    ext = extension_zip()
+    if ext:
+        print()
+        print("**浏览器扩展：** [%s](https://github.com/%s/releases/download/%s/%s)" % (ext, REPO, tag, ext))
     print()
     body = section(path.read_text(encoding="utf-8-sig"), tag)
     if body:

@@ -98,11 +98,20 @@ jobs:
           VERSION="${GITHUB_REF_NAME}"
           cp android/app/build/outputs/apk/release/app-release.apk "PassVault-${VERSION}.apk"
 
+      - name: Build browser extension zip
+        run: |
+          cd browser-ext
+          npm ci
+          npm run build
+          VERSION=$(node -p "require('./src/manifest.json').version")
+          (cd dist && zip -r "../PassVault-BrowserExt-v${VERSION}.zip" .)
+          mv "PassVault-BrowserExt-v${VERSION}.zip" ..
+
       - name: Write this version's release notes
         # 正文只放本版说明，安装包链接在最上面；整份 RELEASE_NOTES.md 太长，安装包会被挤到最底下
         run: python3 -I tools/release_body.py "$GITHUB_REF_NAME" > release-body.md
 
-      - name: Create Release and upload APK
+      - name: Create Release and upload APK and browser extension
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
@@ -110,4 +119,6 @@ jobs:
           body_path: release-body.md
           draft: false
           prerelease: false
-          files: PassVault-*.apk
+          files: |
+            PassVault-*.apk
+            PassVault-BrowserExt-*.zip

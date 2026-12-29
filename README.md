@@ -30,7 +30,7 @@
 
 ## 浏览器扩展（Chrome / Edge）
 
-浏览器扩展（Manifest V3）与 Android 端共用同一份 `passvault.kdbx`，支持网页账号密码 / TOTP 填充与登录后保存提示。安装包在 [`releases/PassVault-BrowserExt-v0.1.0.zip`](releases/PassVault-BrowserExt-v0.1.0.zip)。
+浏览器扩展（Manifest V3）与 Android 端共用同一份 `passvault.kdbx`，支持网页账号密码 / TOTP 填充与登录后保存提示。安装包在 [GitHub Releases](https://github.com/ciyy9484-ship-it/PassVault/releases) 页签下载（`PassVault-BrowserExt-vX.Y.Z.zip`，与 APK 一起挂在每个 Release 下）。
 
 安装：解压 zip 到任意目录，打开 `chrome://extensions`（Edge 为 `edge://extensions`）→ 开启「开发者模式」→「加载已解压的扩展程序」→ 选择解压后包含 `manifest.json` 的目录。详细说明见 [`browser-ext/README.md`](browser-ext/README.md)。
 
