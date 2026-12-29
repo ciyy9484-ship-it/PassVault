@@ -30,6 +30,7 @@ import com.passvault.app.data.Vault
 import com.passvault.app.data.VaultItem
 import com.passvault.app.data.UrlPolicy
 import com.passvault.app.data.VaultStore
+import com.passvault.app.data.sanitizeInPlace
 import com.passvault.app.data.WebDavClient
 import com.passvault.app.data.moveNote
 import com.passvault.app.data.sha256Hex
@@ -427,6 +428,7 @@ object App {
                 // 期间又锁定/解锁过：这次恢复作废。必须回调，否则恢复弹窗会一直卡在「恢复中」
                 if (session != authGeneration) { onDone("会话已变更，请重试"); return@launch }
                 setMasterPassword(localPw)
+                remote.items.forEach { it.sanitizeInPlace() }
                 vault = remote
                 stateGeneration++
                 // 恢复成功后才保存 WebDAV 配置，失败不会把错误地址留在本机
@@ -479,6 +481,7 @@ object App {
     private fun enter(pw: String, v: Vault) {
         authGeneration++
         setMasterPassword(pw)
+        v.items.forEach { it.sanitizeInPlace() }
         vault = v
         stateGeneration++
         unlocked = true
@@ -625,6 +628,8 @@ object App {
         }
 
     private fun putItem(v: Vault, item: VaultItem, isNew: Boolean): Boolean {
+        // 写入前清洗 XML 1.0 非法控制字符：KDBX 落盘时会丢弃它们，内存须与磁盘一致
+        item.sanitizeInPlace()
         item.touch()
         if (isNew) {
             v.items.add(0, item)
@@ -1597,6 +1602,7 @@ object App {
                     }
                 }
                 if (remote.items.isEmpty()) throw Exception("未从文件中解析出任何条目")
+                remote.items.forEach { it.sanitizeInPlace() }
                 val local = vault ?: Vault()
                 // 导入的文件不是同步对端，不能拿「上次同步基线」做三方合并：
                 // 旧备份里改过的条目会被当成远端修改，本地只要没再改过就会被整条覆盖成旧版本。

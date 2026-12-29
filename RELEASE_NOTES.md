@@ -1,3 +1,16 @@
+# PassVault v1.17.11
+
+Android 端修复含 XML 1.0 非法控制字符的字段保存后从 KDBX 静默丢失、内存与磁盘/同步不一致的问题。仅更新 Android，浏览器扩展版本未变。
+
+## 修复
+
+- **控制字符导致内存与磁盘不一致**：标题、用户名、网址、备注、自定义字段、标签、自定义数据里的 C0 控制字符（保留 \t \n \r）与 U+FFFE/U+FFFF 在写入 KDBX 时会被 kotpass 静默丢弃，而内存仍保留原值，保存/同步/重启后字符消失。新增 `sanitizeXmlText` 与 `VaultItem.sanitized()/sanitizeInPlace()`，在 KDBX 编码（标题、标准字段、自定义字段键值、标签、entry customData、图片/附件二进制名）与保存条目、解锁、WebDAV 恢复、导入四个入口统一清洗，内存与磁盘保持一致；`encode` 不修改调用方传入的 Vault。
+- 密码等加密字段同样清洗（KDBX 加密值虽能保留控制字符，但其他客户端/扩展端无法保存这类字符，统一后跨端一致）。
+
+## 测试
+
+- Android 单元测试 344 项全过（新增 `ControlCharTest` 4 项：清洗行为与保留空白/emoji、干净条目返回同一实例、KDBX 往返与清洗后内存一致、encode 不修改调用方对象）。
+
 # PassVault v1.17.10
 
 Android 端修复笔记 Markdown 预览与图片引用提取在极端输入下的 ReDoS（卡顿/ANR）及大量行内标记时的深递归风险。仅更新 Android，浏览器扩展版本未变。

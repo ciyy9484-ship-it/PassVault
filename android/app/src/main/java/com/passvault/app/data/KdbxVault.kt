@@ -109,13 +109,15 @@ object KdbxVault {
             UUID.nameUUIDFromBytes(item.id.toByteArray())
         }
 
-        fun buildEntryFor(item: VaultItem): Entry {
+        fun buildEntryFor(raw: VaultItem): Entry {
+            // KDBX 写入会静默丢弃 XML 1.0 非法控制字符：编码前统一清洗，保证输出合法且与内存一致
+            val item = raw.sanitized()
             val f = item.fields
             val notes = if (item.type == "note") f["content"].orEmpty() else f["notes"].orEmpty()
             // PassVault 元数据：写进 entry customData（KDBX 4.1），其他客户端的自定义字段列表看不到
             val entryMeta = linkedMapOf<String, CustomDataValue>()
             fun putMeta(key: String, value: String) {
-                entryMeta[key] = CustomDataValue(value, Instant.ofEpochMilli(item.updatedAt))
+                entryMeta[sanitizeXmlText(key)] = CustomDataValue(sanitizeXmlText(value), Instant.ofEpochMilli(item.updatedAt))
             }
             val standard = setOf("username", "password", "url", "notes", "content", "totpSecret")
             val extra = f.filterKeys { it !in standard && it != DATA_NOTE_ORDER && it != DATA_ENTRIES }
@@ -137,14 +139,14 @@ object KdbxVault {
                     }
                     val bs = finalBytes.toByteString()
                     binaries[bs] = BinaryData.Uncompressed(memoryProtection = false, rawContent = finalBytes)
-                    imageRefs += BinaryReference(bs, "$IMAGE_BINARY_PREFIX$imageId")
+                    imageRefs += BinaryReference(bs, "$IMAGE_BINARY_PREFIX${sanitizeXmlText(imageId)}")
                 }
                 // 附件（文件/文档）：att-<id>:<文件名>（导入/下载时已把 PNG 图片附件转成 WebP）
                 for (att in NoteAtts.parse(f["atts"])) {
                     val bytes = NoteFiles.read(com.passvault.app.App.appContext, att.id) ?: continue
                     val bs = bytes.toByteString()
                     binaries[bs] = BinaryData.Uncompressed(memoryProtection = false, rawContent = bytes)
-                    imageRefs += BinaryReference(bs, "$ATT_BINARY_PREFIX${att.id}:${att.name}")
+                    imageRefs += BinaryReference(bs, "$ATT_BINARY_PREFIX${att.id}:${sanitizeXmlText(att.name)}")
                 }
             }
 

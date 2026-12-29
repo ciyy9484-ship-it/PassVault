@@ -139,6 +139,35 @@ data class FieldEntry(
     var secret: Boolean = false,
 )
 
+/** XML 1.0 不允许的 C0 控制字符（保留 \t \n \r）与 U+FFFE/U+FFFF：写入 KDBX 时会被静默丢弃 */
+private val XML_ILLEGAL_CHARS = Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uFFFE\\uFFFF]")
+
+internal fun sanitizeXmlText(s: String): String = s.replace(XML_ILLEGAL_CHARS, "")
+
+/** 清洗条目里所有会写进 KDBX XML 的文本，保持内存与磁盘一致 */
+internal fun VaultItem.sanitized(): VaultItem {
+    val t = sanitizeXmlText(title)
+    val tg = tags.map { sanitizeXmlText(it) }
+    val f = LinkedHashMap<String, String>(fields.size)
+    for ((k, v) in fields) f[sanitizeXmlText(k)] = sanitizeXmlText(v)
+    val es = entries.map { it.copy(key = sanitizeXmlText(it.key), value = sanitizeXmlText(it.value)) }
+    if (t == title && tg == tags && f == fields && es == entries) return this
+    return copy(title = t, tags = tg, fields = f, entries = es.toMutableList())
+}
+
+internal fun VaultItem.sanitizeInPlace(): VaultItem {
+    val clean = sanitized()
+    if (clean !== this) {
+        title = clean.title
+        tags = clean.tags
+        fields.clear()
+        fields.putAll(clean.fields)
+        entries.clear()
+        entries.addAll(clean.entries)
+    }
+    return this
+}
+
 /** 条目密码修改历史（存 fields["history"] JSON，随 KDBX PV_Data 同步）；只保留密码修改记录 */
 @Serializable
 data class HistoryEntry(
