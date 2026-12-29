@@ -52,6 +52,13 @@ import '../lib/types.js';
     return n;
   }
 
+  function loadingEl(text) {
+    const n = el('div', 'empty');
+    n.appendChild(el('span', 'spinner'));
+    n.appendChild(document.createTextNode(text));
+    return n;
+  }
+
   function showMsg(text, kind) {
     const node = $('msg');
     if (!text) {
@@ -1415,7 +1422,7 @@ import '../lib/types.js';
 
   function renderAudit() {
     subShell('安全体检', [], (body) => {
-      const loading = el('div', 'empty', '正在体检…');
+      const loading = loadingEl('正在体检…');
       body.appendChild(loading);
       send({ type: 'pv:audit' }).then((res) => {
         if (!state.sub || state.sub.name !== 'audit') return;
@@ -1475,7 +1482,7 @@ import '../lib/types.js';
 
   function renderTrash() {
     subShell('回收站', [], (body) => {
-      const loading = el('div', 'empty', '读取中…');
+      const loading = loadingEl('读取中…');
       body.appendChild(loading);
       send({ type: 'pv:trash-list' }).then((res) => {
         if (!state.sub || state.sub.name !== 'trash') return;

@@ -1,3 +1,16 @@
+# PassVault ext-v0.2.1
+
+浏览器扩展 v0.2.1：界面小修，仅更新浏览器扩展，Android 版本号未变。
+
+## 改动
+
+- popup 打开时的「正在检查解锁状态…」、安全体检「正在体检…」、回收站「读取中…」提示加上旋转加载图标。
+- popup 左上角 logo 换成与扩展一致的蓝色锁图标（原来显示字母 P）。
+
+## 测试
+
+- 扩展单测：`npm test`（fields 75、vault-ops 79、update 31、kdbx-roundtrip 5、webdav、service-worker 96 项）；`node test/browser-e2e.mjs` 33 项。
+
 # PassVault ext-v0.2.0
 
 浏览器扩展 v0.2.0：按 APK 的功能与结构重做界面，popup 分为「密码 / 笔记 / 设置」三个 tab。本版只更新浏览器扩展，Android 版本号未变。
