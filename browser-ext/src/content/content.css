@@ -1,0 +1,4 @@
+/*
+ * 浮层与保存提示的样式都在 content.js 的 closed shadow DOM 里（CSS_TEXT），
+ * 这里只保留 manifest 声明的占位文件，避免页面样式影响扩展 UI。
+ */

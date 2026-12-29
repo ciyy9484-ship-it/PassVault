@@ -1,0 +1,428 @@
+/**
+ * 浏览器端到端实测（Edge headless + 真实扩展 dist/）：
+ * - 加载扩展，确认 service worker 注册
+ * - options 页面配置 WebDAV 并测试连接
+ * - popup 页面用主密码从 WebDAV 解锁
+ * - 测试登录页：聚焦密码框自动填充、浮层候选、OTP 字段显示 TOTP
+ * - 提交新密码 → 跨页面跳转后出现保存提示 → 点保存 → 校验 WebDAV 上的 KDBX 已更新
+ * 用法: node test/browser-e2e.mjs
+ */
+import { JSDOM } from 'jsdom';
+import { createRequire } from 'node:module';
+import { spawn, execFileSync } from 'node:child_process';
+import http from 'node:http';
+import { mkdirSync, rmSync } from 'node:fs';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const dom = new JSDOM('');
+globalThis.DOMParser = dom.window.DOMParser;
+globalThis.XMLSerializer = dom.window.XMLSerializer;
+globalThis.kdbxweb = require('kdbxweb');
+globalThis.PV = { totp: require('../src/lib/totp.js') };
+const kdbx = require('../src/lib/kdbx.js');
+const { WebDavClient } = require('../src/lib/webdav.js');
+
+const PASSWORD = 'test-master-password-2026';
+const DAV_PORT = 18330;
+const SITE_PORT = 18331;
+const CDP_PORT = 9336;
+const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const EXT_DIST = path.resolve('dist');
+const REPO = path.resolve('..', 'PassVault-v1.14.2');
+const SERVER = path.join(REPO, 'tools', 'dav_mock_server.py');
+const DAV_ROOT = path.resolve('test/tmp/e2e-davroot');
+const PROFILE = path.resolve('test/tmp/e2e-edge-profile');
+
+let passed = 0;
+let failed = 0;
+function assert(cond, msg) {
+  if (cond) {
+    passed++;
+    console.log('  ✓ ' + msg);
+  } else {
+    failed++;
+    console.error('  ❌ ' + msg);
+  }
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function waitFor(fn, timeoutMs, label) {
+  const start = Date.now();
+  let lastErr = null;
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const v = await fn();
+      if (v) return v;
+    } catch (e) {
+      lastErr = e;
+    }
+    await sleep(200);
+  }
+  throw new Error('等待超时：' + label + (lastErr ? '（' + lastErr.message + '）' : ''));
+}
+
+// ---------- CDP ----------
+
+class Cdp {
+  constructor(wsUrl) {
+    this.wsUrl = wsUrl;
+    this.seq = 0;
+    this.pending = new Map();
+  }
+  async connect() {
+    this.ws = new WebSocket(this.wsUrl);
+    await new Promise((resolve, reject) => {
+      this.ws.onopen = () => resolve();
+      this.ws.onerror = () => reject(new Error('CDP WebSocket 连接失败'));
+    });
+    this.ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const p = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) p.reject(new Error(msg.error.message));
+        else p.resolve(msg.result);
+      }
+    };
+  }
+  send(method, params) {
+    const id = ++this.seq;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params: params || {} }));
+    });
+  }
+  async eval(expression) {
+    const res = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (res.exceptionDetails) {
+      const desc =
+        (res.exceptionDetails.exception && res.exceptionDetails.exception.description) || res.exceptionDetails.text;
+      throw new Error('页面执行出错：' + desc);
+    }
+    return res.result ? res.result.value : undefined;
+  }
+  close() {
+    try {
+      this.ws.close();
+    } catch (_) {}
+  }
+}
+
+async function openTab(url) {
+  const res = await fetch('http://127.0.0.1:' + CDP_PORT + '/json/new?' + encodeURIComponent(url), { method: 'PUT' });
+  const target = await res.json();
+  const cdp = new Cdp(target.webSocketDebuggerUrl);
+  await cdp.connect();
+  await cdp.send('Runtime.enable');
+  await cdp.send('DOM.enable');
+  await waitFor(async () => (await cdp.eval('document.readyState')) === 'complete', 10000, '页面加载 ' + url);
+  return cdp;
+}
+
+function findNode(root, predicate) {
+  if (!root) return null;
+  if (predicate(root)) return root;
+  const lists = [];
+  if (root.shadowRoots) lists.push(...root.shadowRoots);
+  if (root.children) lists.push(...root.children);
+  if (root.contentDocument) lists.push(root.contentDocument);
+  for (const child of lists) {
+    const found = findNode(child, predicate);
+    if (found) return found;
+  }
+  return null;
+}
+
+function hasClass(node, cls) {
+  const attrs = node.attributes || [];
+  for (let i = 0; i < attrs.length; i += 2) {
+    if (attrs[i] === 'class' && String(attrs[i + 1]).split(/\s+/).includes(cls)) return true;
+  }
+  return false;
+}
+
+async function pierceDoc(cdp) {
+  const doc = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
+  return doc.root;
+}
+
+async function clickNode(cdp, node) {
+  const resolved = await cdp.send('DOM.resolveNode', { nodeId: node.nodeId });
+  await cdp.send('Runtime.callFunctionOn', {
+    objectId: resolved.object.objectId,
+    functionDeclaration: 'function() { this.click(); }',
+  });
+}
+
+// ---------- 测试页面 ----------
+
+function startSite() {
+  const page = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Local Test Login</title></head>
+<body>
+  <h1>Local Test Login</h1>
+  <form id="login-form" action="/welcome" method="get">
+    <label for="username">用户名</label>
+    <input id="username" name="username" type="text" autocomplete="username">
+    <label for="password">密码</label>
+    <input id="password" name="password" type="password" autocomplete="current-password">
+    <label for="otp">验证码</label>
+    <input id="otp" name="otp" type="text" autocomplete="one-time-code" inputmode="numeric">
+    <button type="submit">登录</button>
+  </form>
+</body></html>`;
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/welcome')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><html><head><meta charset="utf-8"><title>Welcome</title></head><body><h1>Welcome</h1></body></html>');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(page);
+  });
+  return new Promise((resolve) => server.listen(SITE_PORT, '127.0.0.1', () => resolve(server)));
+}
+
+function startDav() {
+  const child = spawn('python', ['-I', SERVER, String(DAV_PORT), DAV_ROOT], {
+    env: { ...process.env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('mock WebDAV 启动超时')), 8000);
+    child.stdout.on('data', (d) => {
+      if (String(d).includes('DAV mock on')) {
+        clearTimeout(timer);
+        resolve(child);
+      }
+    });
+    child.stderr.on('data', () => {});
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error('mock WebDAV 退出: ' + code));
+    });
+  });
+}
+
+async function waitReachable(port) {
+  for (let i = 0; i < 50; i++) {
+    try {
+      await fetch('http://127.0.0.1:' + port + '/');
+      return;
+    } catch (_) {
+      await sleep(100);
+    }
+  }
+  throw new Error('端口 ' + port + ' 不可达');
+}
+
+function toArrayBuffer(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+}
+
+async function main() {
+  rmSync(DAV_ROOT, { recursive: true, force: true });
+  rmSync(PROFILE, { recursive: true, force: true });
+  mkdirSync(DAV_ROOT, { recursive: true });
+  mkdirSync(PROFILE, { recursive: true });
+
+  const site = await startSite();
+  const davSrv = await startDav();
+  await waitReachable(DAV_PORT);
+
+  // 初始 KDBX：站点 http://127.0.0.1:18331
+  const vault0 = {
+    app: 'passvault',
+    format: 1,
+    rev: 1,
+    updatedAt: Date.now(),
+    items: [
+      {
+        id: '11111111-2222-4333-8444-555555555555',
+        type: 'password',
+        title: 'Local Test',
+        favorite: true,
+        tags: [],
+        deleted: false,
+        createdAt: 1,
+        updatedAt: 2,
+        fields: {
+          username: 'alice',
+          password: 'secret123',
+          url: 'http://127.0.0.1:' + SITE_PORT,
+          totpSecret: 'JBSWY3DPEHPK3PXP',
+        },
+        entries: [],
+      },
+    ],
+  };
+  const kdbxBytes = new Uint8Array(await kdbx.encode(vault0, PASSWORD));
+  const dav = new WebDavClient({ url: 'http://127.0.0.1:' + DAV_PORT, user: '', pass: '', dir: 'passvault' });
+  await dav.putKdbx(kdbxBytes, { createOnly: true });
+
+  const edge = spawn(
+    EDGE,
+    [
+      '--headless=new',
+      '--remote-debugging-port=' + CDP_PORT,
+      '--user-data-dir=' + PROFILE,
+      '--disable-extensions-except=' + EXT_DIST,
+      '--load-extension=' + EXT_DIST,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-gpu',
+      '--window-size=1000,800',
+      'about:blank',
+    ],
+    { stdio: 'ignore' },
+  );
+
+  let extId = null;
+  try {
+    console.log('[1] 扩展加载');
+    extId = await waitFor(async () => {
+      const res = await fetch('http://127.0.0.1:' + CDP_PORT + '/json/list');
+      const list = await res.json();
+      const sw = list.find((t) => t.type === 'service_worker' && /\/background\/service-worker\.js$/.test(t.url || ''));
+      if (!sw) return null;
+      const m = /^chrome-extension:\/\/([a-p]+)\//.exec(sw.url);
+      return m ? m[1] : null;
+    }, 20000, '扩展 service worker 注册');
+    assert(!!extId, '扩展 service worker 已注册，ID=' + extId);
+
+    console.log('[2] options 页面配置 WebDAV');
+    const options = await openTab('chrome-extension://' + extId + '/options/options.html');
+    await sleep(800);
+    await options.eval(`(() => {
+      document.getElementById('dav-url').value = 'http://127.0.0.1:${DAV_PORT}';
+      document.getElementById('dav-dir').value = 'passvault';
+      document.getElementById('btn-save').click();
+    })()`);
+    await waitFor(
+      async () => (await options.eval(`document.getElementById('config-msg').textContent`)).includes('配置已保存'),
+      8000,
+      '保存配置',
+    );
+    assert(true, 'options 保存 WebDAV 配置成功');
+    await options.eval(`document.getElementById('btn-test').click()`);
+    await waitFor(
+      async () => (await options.eval(`document.getElementById('config-msg').textContent`)).includes('连接成功'),
+      10000,
+      '测试连接',
+    );
+    assert(true, 'options 测试连接成功');
+
+    console.log('[3] popup 解锁（从 WebDAV 拉取 KDBX）');
+    const popup = await openTab('chrome-extension://' + extId + '/popup/popup.html');
+    await waitFor(async () => (await popup.eval(`document.getElementById('view-locked').hidden === false`)), 5000, 'popup 锁定视图');
+    await popup.eval(`(() => {
+      document.getElementById('password').value = ${JSON.stringify(PASSWORD)};
+      document.getElementById('unlock-form').requestSubmit();
+    })()`);
+    await waitFor(async () => (await popup.eval(`document.getElementById('view-unlocked').hidden === false`)), 15000, 'popup 解锁');
+    const statusLine = await popup.eval(`document.getElementById('status-line').textContent`);
+    assert(statusLine.includes('已解锁') && statusLine.includes('1 条'), 'popup 解锁成功：' + statusLine);
+    const listText = await popup.eval(`document.getElementById('list').textContent`);
+    assert(listText.includes('Local Test'), 'popup 列表显示 Local Test 条目');
+
+    console.log('[4] 测试登录页：自动填充与浮层');
+    const page = await openTab('http://127.0.0.1:' + SITE_PORT + '/');
+    await sleep(600);
+    // 无用户手势的脚本 focus() 不应自动填充（防恶意页面脚本诱导读取密码）
+    await page.eval(`document.getElementById('password').focus()`);
+    await sleep(900);
+    const noGesture = await page.eval(
+      `JSON.stringify({ u: document.getElementById('username').value, p: document.getElementById('password').value })`,
+    );
+    assert(noGesture === JSON.stringify({ u: '', p: '' }), '无用户手势的脚本 focus() 不会自动填充');
+    await page.eval(`document.getElementById('password').blur()`);
+    await sleep(300);
+    // 真实点击密码框（用户手势）→ 自动填充
+    const rect = JSON.parse(
+      await page.eval(
+        `(() => { const r = document.getElementById('password').getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`,
+      ),
+    );
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
+    await waitFor(
+      async () => (await page.eval(`document.getElementById('username').value`)) === 'alice',
+      8000,
+      '自动填充用户名',
+    );
+    const filled = await page.eval(`JSON.stringify({ u: document.getElementById('username').value, p: document.getElementById('password').value })`);
+    assert(filled === JSON.stringify({ u: 'alice', p: 'secret123' }), '聚焦密码框后自动填充账号密码');
+
+    const root1 = await pierceDoc(page);
+    const panel = findNode(root1, (n) => hasClass(n, 'pv-panel'));
+    assert(!!panel, '浮层 .pv-panel 已显示（closed shadow DOM）');
+    const itemNode = findNode(root1, (n) => hasClass(n, 'pv-item'));
+    assert(!!itemNode, '浮层里有候选条目');
+
+    console.log('[5] OTP 字段显示 TOTP');
+    await page.eval(`document.getElementById('otp').focus()`);
+    await sleep(1200);
+    const root2 = await pierceDoc(page);
+    const badge = findNode(root2, (n) => hasClass(n, 'pv-badge'));
+    let badgeText = '';
+    if (badge && badge.children && badge.children[0]) badgeText = badge.children[0].nodeValue || '';
+    assert(/^\d{6} · \d+s$/.test(badgeText), 'OTP 字段浮层显示 TOTP 码：' + badgeText);
+
+    console.log('[6] 提交新密码 → 跨页面保存提示 → 保存到 WebDAV');
+    await page.eval(`(() => {
+      const input = document.getElementById('password');
+      const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      desc.set.call(input, 'newpass456');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('#login-form button[type=submit]').click();
+    })()`);
+    await waitFor(async () => (await page.eval(`location.pathname`)) === '/welcome', 8000, '表单提交跳转');
+    await waitFor(async () => {
+      const root = await pierceDoc(page);
+      return !!findNode(root, (n) => hasClass(n, 'pv-savebar'));
+    }, 8000, '保存提示条出现');
+    assert(true, '提交后新页面出现保存提示条 .pv-savebar');
+
+    const root3 = await pierceDoc(page);
+    const saveBar = findNode(root3, (n) => hasClass(n, 'pv-savebar'));
+    const saveBtn = findNode(saveBar, (n) => n.nodeName === 'BUTTON');
+    assert(!!saveBtn, '保存提示条里有保存按钮');
+    await clickNode(page, saveBtn);
+    await sleep(2500);
+
+    const remote = await dav.getKdbx();
+    const decoded = await kdbx.decode(toArrayBuffer(remote.bytes), PASSWORD);
+    const item = decoded.items.find((i) => i.title === 'Local Test');
+    assert(!!item && item.fields.password === 'newpass456', 'WebDAV 上的 KDBX 密码已更新为 newpass456');
+    const history = JSON.parse((item && item.fields.history) || '[]');
+    assert(history.some((h) => h.a === '修改密码' && h.old === 'secret123'), '密码修改历史记录了旧密码');
+
+    options.close();
+    popup.close();
+    page.close();
+  } finally {
+    try {
+      execFileSync('taskkill', ['/PID', String(edge.pid), '/T', '/F'], { stdio: 'ignore' });
+    } catch (_) {}
+    try {
+      davSrv.kill();
+    } catch (_) {}
+    try {
+      site.close();
+    } catch (_) {}
+  }
+
+  console.log(`\n${failed === 0 ? '✓' : '❌'} browser-e2e: ${passed} 通过, ${failed} 失败`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -1,0 +1,842 @@
+/**
+ * Content script：网页里的填充浮层与保存提示。
+ *
+ * 职责：
+ * - 识别页面上的用户名 / 密码 / OTP 输入框（规则移植自 Android 端 AutofillParser.kt）
+ * - 聚焦输入框时向 background 请求当前域名的匹配条目，显示浮层候选
+ * - 点击候选填充账号密码；OTP 字段显示实时 TOTP 码并填充
+ * - 唯一精确匹配且用户手势激活时自动填充（否则只显示浮层，点击候选才填充）
+ * - 提交登录表单后提示保存（跨页面跳转通过 background 暂存）
+ *
+ * 所有 UI 放在 closed shadow DOM 里，避免页面 CSS/脚本干扰。
+ */
+import '../lib/fields.js';
+
+(function () {
+  'use strict';
+
+  const F = globalThis.PV.fields;
+
+  const HOST_ID = 'pv-extension-root';
+  const PANEL_WIDTH = 320;
+
+  const state = {
+    root: null,
+    panel: null,
+    saveBar: null,
+    activeField: null,
+    activeKind: null,
+    matches: [],
+    locked: false,
+    searchResults: null,
+    searchQuery: '',
+    totpTimer: null,
+    hideTimer: null,
+    lastSubmit: null,
+    autoFilled: new WeakSet(),
+  };
+
+  // ---------- 基础工具 ----------
+
+  function send(message) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(message, (res) => {
+          if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
+          else resolve(res || { ok: false, error: '无响应' });
+        });
+      } catch (e) {
+        resolve({ ok: false, error: (e && e.message) || String(e) });
+      }
+    });
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function detectBrowserName() {
+    const ua = navigator.userAgent || '';
+    if (/Edg\//.test(ua)) return 'Edge';
+    if (/OPR\//.test(ua)) return 'Opera';
+    if (/Firefox\//.test(ua)) return 'Firefox';
+    if (/Chrome\//.test(ua)) return 'Chrome';
+    return '';
+  }
+
+  // ---------- 字段识别 ----------
+
+  function isVisible(node) {
+    if (!node || !node.isConnected) return false;
+    const style = getComputedStyle(node);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+    if (parseFloat(style.opacity) === 0) return false;
+    const rect = node.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  function labelText(node) {
+    const parts = [];
+    if (node.id) {
+      try {
+        document.querySelectorAll('label[for="' + CSS.escape(node.id) + '"]').forEach((l) => parts.push(l.textContent || ''));
+      } catch (_) {}
+    }
+    const closest = node.closest('label');
+    if (closest) parts.push(closest.textContent || '');
+    const labelledBy = node.getAttribute('aria-labelledby');
+    if (labelledBy) {
+      for (const id of labelledBy.split(/\s+/)) {
+        const ref = document.getElementById(id);
+        if (ref) parts.push(ref.textContent || '');
+      }
+    }
+    return parts.join(' ').trim();
+  }
+
+  function fieldSignals(node) {
+    const signals = [];
+    for (const attr of ['name', 'id', 'placeholder', 'aria-label', 'autocomplete', 'title']) {
+      const v = node.getAttribute(attr);
+      if (v) signals.push(v);
+    }
+    const label = labelText(node);
+    if (label) signals.push(label);
+    return signals;
+  }
+
+  function classifyInput(node) {
+    if (!(node instanceof HTMLInputElement)) return null;
+    const type = (node.getAttribute('type') || 'text').toLowerCase();
+    if (['hidden', 'submit', 'button', 'checkbox', 'radio', 'file', 'image', 'reset'].includes(type)) return null;
+    if (node.disabled || node.readOnly) return null;
+    if (!isVisible(node)) return null;
+    const signals = fieldSignals(node);
+    const kind = F.classifyField({
+      autofillHints: [],
+      htmlInputType: type,
+      htmlAutocomplete: node.getAttribute('autocomplete') || null,
+      isPasswordInputType: type === 'password',
+      isEmailInputType: type === 'email',
+      signals,
+    });
+    if (!kind) return null;
+    const role = kind === 'password' ? F.passwordRole(signals) : null;
+    return { kind, role };
+  }
+
+  function formScope(node) {
+    if (node && node.form) return node.form;
+    let cur = node && node.parentElement;
+    for (let i = 0; i < 6 && cur; i++, cur = cur.parentElement) {
+      if (cur.querySelectorAll('input').length >= 2) return cur;
+    }
+    return document;
+  }
+
+  function findFields(scope) {
+    const out = { usernames: [], passwords: [], otps: [] };
+    const inputs = (scope || document).querySelectorAll('input');
+    for (const input of inputs) {
+      const info = classifyInput(input);
+      if (!info) continue;
+      const entry = { el: input, kind: info.kind, role: info.role };
+      if (info.kind === 'username') out.usernames.push(entry);
+      else if (info.kind === 'password') out.passwords.push(entry);
+      else if (info.kind === 'otp') out.otps.push(entry);
+    }
+    return out;
+  }
+
+  // ---------- 填充 ----------
+
+  function setNativeValue(node, value) {
+    const proto = node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (desc && desc.set) desc.set.call(node, value);
+    else node.value = value;
+    node.dispatchEvent(new Event('input', { bubbles: true }));
+    node.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  async function fillFromItem(itemId, focusEl) {
+    const res = await send({ type: 'pv:get-credential', id: itemId });
+    if (!res || !res.ok) {
+      toast((res && res.error) || '获取条目失败');
+      return { ok: false };
+    }
+    const cred = res.credential;
+    const scope = formScope(focusEl || document.activeElement);
+    const found = findFields(scope);
+    const active = document.activeElement;
+    const userEl =
+      found.usernames.find((f) => f.el === active)?.el || found.usernames[0]?.el || null;
+    const passEl =
+      found.passwords.find((f) => f.el === active)?.el ||
+      found.passwords.find((f) => f.role === 'password' || f.role === 'current')?.el ||
+      found.passwords[0]?.el ||
+      null;
+    if (!userEl && !passEl) {
+      toast('当前页面没有可填充的登录框');
+      return { ok: false };
+    }
+    if (userEl && cred.username) setNativeValue(userEl, cred.username);
+    if (passEl && cred.password) setNativeValue(passEl, cred.password);
+    hidePanel();
+    if (passEl) passEl.focus();
+    return { ok: true };
+  }
+
+  async function fillTotp(itemId, focusEl) {
+    const res = await send({ type: 'pv:totp', id: itemId });
+    if (!res || !res.ok) {
+      toast((res && res.error) || '获取 TOTP 失败');
+      return { ok: false };
+    }
+    const scope = formScope(focusEl || document.activeElement);
+    const found = findFields(scope);
+    const active = document.activeElement;
+    const otpEl = found.otps.find((f) => f.el === active)?.el || found.otps[0]?.el || null;
+    if (!otpEl) {
+      toast('当前页面没有验证码输入框');
+      return { ok: false };
+    }
+    setNativeValue(otpEl, res.code);
+    hidePanel();
+    return { ok: true };
+  }
+
+  // ---------- 浮层 UI ----------
+
+  const CSS_TEXT = `
+    :host { all: initial; }
+    * { box-sizing: border-box; }
+    .pv-panel {
+      position: fixed;
+      width: ${PANEL_WIDTH}px;
+      max-height: 360px;
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      color: #1f2328;
+      border: 1px solid #d0d7de;
+      border-radius: 10px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-size: 13px;
+      line-height: 1.4;
+      overflow: hidden;
+      z-index: 2147483647;
+    }
+    .pv-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      background: #f6f8fa;
+      border-bottom: 1px solid #e5e9ee;
+    }
+    .pv-brand { font-weight: 700; font-size: 13px; color: #0b5cad; letter-spacing: 0.2px; }
+    .pv-hint { font-size: 11px; color: #6e7781; }
+    .pv-search { padding: 8px 10px 4px; }
+    .pv-search input {
+      width: 100%;
+      padding: 6px 8px;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      font-size: 13px;
+      outline: none;
+      background: #fff;
+      color: #1f2328;
+    }
+    .pv-search input:focus { border-color: #0b5cad; box-shadow: 0 0 0 2px rgba(11, 92, 173, 0.15); }
+    .pv-list { overflow-y: auto; padding: 4px 6px 6px; flex: 1; }
+    .pv-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 8px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      cursor: pointer;
+      text-align: left;
+      font: inherit;
+      color: inherit;
+    }
+    .pv-item:hover, .pv-item:focus { background: #eef4fb; outline: none; }
+    .pv-item-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+    .pv-item-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pv-item-sub { font-size: 11px; color: #6e7781; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pv-badge {
+      flex: none;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: #ddf4ff;
+      color: #0969da;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    .pv-badge.fav { background: #fff8c5; color: #9a6700; }
+    .pv-empty { padding: 14px 10px; text-align: center; color: #6e7781; font-size: 12px; }
+    .pv-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      border-top: 1px solid #e5e9ee;
+      background: #f6f8fa;
+      font-size: 11px;
+      color: #6e7781;
+    }
+    .pv-foot button {
+      border: none;
+      background: transparent;
+      color: #0b5cad;
+      cursor: pointer;
+      font: inherit;
+      padding: 0;
+    }
+    .pv-toast {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      max-width: 320px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: #1f2328;
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-size: 12px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+      z-index: 2147483647;
+    }
+    .pv-savebar {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      width: 320px;
+      background: #ffffff;
+      color: #1f2328;
+      border: 1px solid #d0d7de;
+      border-radius: 10px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-size: 13px;
+      overflow: hidden;
+      z-index: 2147483647;
+    }
+    .pv-savebar-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px 4px;
+      font-weight: 700;
+      color: #0b5cad;
+    }
+    .pv-savebar-body { padding: 0 12px 8px; }
+    .pv-savebar-site { font-weight: 600; word-break: break-all; }
+    .pv-savebar-user { font-size: 12px; color: #6e7781; word-break: break-all; }
+    .pv-savebar-actions { display: flex; gap: 8px; padding: 8px 12px 10px; }
+    .pv-btn {
+      flex: 1;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid #d0d7de;
+      background: #fff;
+      color: #1f2328;
+      cursor: pointer;
+      font: inherit;
+      font-size: 12px;
+    }
+    .pv-btn.primary { background: #0b5cad; border-color: #0b5cad; color: #fff; font-weight: 600; }
+    .pv-btn:hover { filter: brightness(0.96); }
+    .pv-savebar-msg { padding: 8px 12px 10px; font-size: 12px; color: #1a7f37; }
+    .pv-savebar-msg.error { color: #cf222e; }
+  `;
+
+  function ensureRoot() {
+    if (state.root && state.root.host.isConnected) return state.root;
+    const host = document.createElement('div');
+    host.id = HOST_ID;
+    host.style.cssText = 'all: initial; position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2147483647;';
+    const shadow = host.attachShadow({ mode: 'closed' });
+    const style = document.createElement('style');
+    style.textContent = CSS_TEXT;
+    shadow.appendChild(style);
+    const layer = document.createElement('div');
+    layer.className = 'pv-layer';
+    shadow.appendChild(layer);
+    document.documentElement.appendChild(host);
+    state.root = { host, shadow, layer };
+    return state.root;
+  }
+
+  function toast(text) {
+    const root = ensureRoot();
+    const old = root.layer.querySelector('.pv-toast');
+    if (old) old.remove();
+    const node = el('div', 'pv-toast', text);
+    root.layer.appendChild(node);
+    setTimeout(() => node.remove(), 2600);
+  }
+
+  function positionPanel(anchor) {
+    const panel = state.panel;
+    if (!panel || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = PANEL_WIDTH;
+    let left = rect.left;
+    if (left + width > vw - 8) left = Math.max(8, vw - width - 8);
+    if (left < 8) left = 8;
+    const panelHeight = Math.min(360, panel.scrollHeight || 200);
+    let top = rect.bottom + 6;
+    if (top + panelHeight > vh - 8 && rect.top - panelHeight - 6 > 8) top = rect.top - panelHeight - 6;
+    if (top < 8) top = 8;
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+  }
+
+  function hidePanel() {
+    if (state.totpTimer) {
+      clearInterval(state.totpTimer);
+      state.totpTimer = null;
+    }
+    if (state.panel) {
+      state.panel.remove();
+      state.panel = null;
+    }
+    state.activeField = null;
+    state.activeKind = null;
+  }
+
+  function scheduleHide() {
+    if (state.hideTimer) clearTimeout(state.hideTimer);
+    state.hideTimer = setTimeout(() => {
+      const root = state.root;
+      if (!root) return;
+      const active = document.activeElement;
+      if (active && root.host.contains(active)) return;
+      hidePanel();
+    }, 180);
+  }
+
+  function renderPanel() {
+    const root = ensureRoot();
+    if (state.panel) state.panel.remove();
+    const panel = el('div', 'pv-panel');
+    state.panel = panel;
+
+    const head = el('div', 'pv-head');
+    head.appendChild(el('span', 'pv-brand', 'PassVault'));
+    head.appendChild(el('span', 'pv-hint', state.locked ? '已锁定' : '点击填充'));
+    panel.appendChild(head);
+
+    if (state.locked) {
+      const empty = el('div', 'pv-empty', 'PassVault 已锁定，点击浏览器工具栏的 PassVault 图标解锁');
+      panel.appendChild(empty);
+      root.layer.appendChild(panel);
+      positionPanel(state.activeField);
+      return;
+    }
+
+    const searchWrap = el('div', 'pv-search');
+    const searchInput = el('input');
+    searchInput.type = 'text';
+    searchInput.placeholder = '搜索保险库…';
+    searchInput.value = state.searchQuery;
+    searchInput.addEventListener('input', () => {
+      state.searchQuery = searchInput.value;
+      runSearch(state.searchQuery);
+    });
+    searchWrap.appendChild(searchInput);
+    panel.appendChild(searchWrap);
+
+    const list = el('div', 'pv-list');
+    const items = state.searchResults || state.matches;
+    if (!items || items.length === 0) {
+      list.appendChild(
+        el('div', 'pv-empty', state.searchQuery ? '没有匹配的条目' : '没有匹配当前网站的条目，试试搜索'),
+      );
+    } else {
+      for (const item of items) {
+        const btn = el('button', 'pv-item');
+        btn.type = 'button';
+        const main = el('span', 'pv-item-main');
+        main.appendChild(el('span', 'pv-item-title', item.title || '未命名'));
+        main.appendChild(el('span', 'pv-item-sub', item.subtitle || ''));
+        btn.appendChild(main);
+        if (item.hasTotp) {
+          const badge = el('span', 'pv-badge', state.activeKind === 'otp' ? 'TOTP' : '2FA');
+          btn.appendChild(badge);
+        }
+        if (item.favorite) btn.appendChild(el('span', 'pv-badge fav', '★'));
+        btn.addEventListener('mousedown', (e) => e.preventDefault());
+        btn.addEventListener('click', () => {
+          if (state.activeKind === 'otp') fillTotp(item.id, state.activeField);
+          else fillFromItem(item.id, state.activeField);
+        });
+        list.appendChild(btn);
+      }
+    }
+    panel.appendChild(list);
+
+    const foot = el('div', 'pv-foot');
+    foot.appendChild(el('span', '', state.searchResults ? '搜索结果' : '当前网站匹配'));
+    const lockBtn = el('button', '', '锁定');
+    lockBtn.type = 'button';
+    lockBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    lockBtn.addEventListener('click', async () => {
+      await send({ type: 'pv:lock' });
+      state.locked = true;
+      state.matches = [];
+      state.searchResults = null;
+      renderPanel();
+    });
+    foot.appendChild(lockBtn);
+    panel.appendChild(foot);
+
+    root.layer.appendChild(panel);
+    positionPanel(state.activeField);
+
+    if (state.activeKind === 'otp') startTotpRefresh();
+  }
+
+  async function runSearch(query) {
+    const q = (query || '').trim();
+    if (!q) {
+      state.searchResults = null;
+      renderPanel();
+      return;
+    }
+    const res = await send({ type: 'pv:search', query: q });
+    if (!res || !res.ok) return;
+    state.searchResults = res.items || [];
+    renderPanel();
+  }
+
+  function startTotpRefresh() {
+    if (state.totpTimer) clearInterval(state.totpTimer);
+    state.totpTimer = setInterval(() => {
+      if (!state.panel || state.activeKind !== 'otp') {
+        clearInterval(state.totpTimer);
+        state.totpTimer = null;
+        return;
+      }
+      refreshTotpBadges();
+    }, 1000);
+    refreshTotpBadges();
+  }
+
+  async function refreshTotpBadges() {
+    if (!state.panel) return;
+    const items = state.searchResults || state.matches;
+    if (!items) return;
+    const badges = state.panel.querySelectorAll('.pv-badge');
+    let idx = 0;
+    for (const item of items) {
+      if (!item.hasTotp) continue;
+      const badge = badges[idx++];
+      if (!badge) continue;
+      const res = await send({ type: 'pv:totp', id: item.id });
+      if (res && res.ok) badge.textContent = res.code + ' · ' + res.remaining + 's';
+    }
+  }
+
+  async function onFieldFocus(field, info) {
+    if (state.hideTimer) {
+      clearTimeout(state.hideTimer);
+      state.hideTimer = null;
+    }
+    state.activeField = field;
+    state.activeKind = info.kind;
+    state.searchQuery = '';
+    state.searchResults = null;
+    const domain = location.hostname;
+    const res = await send({ type: 'pv:get-matches', domain });
+    if (!res || !res.ok) return;
+    if (state.activeField !== field) return;
+    state.locked = !!res.locked;
+    state.matches = res.matches || [];
+    if (state.locked) {
+      renderPanel();
+      return;
+    }
+    if (state.matches.length === 0 && info.kind !== 'otp') {
+      hidePanel();
+      return;
+    }
+    renderPanel();
+    // 唯一精确匹配 + 用户手势激活时才自动填充（每个字段只自动填一次）：
+    // 页面脚本无手势 focus() 不会触发自动填充，避免恶意页面诱导读取密码
+    const gestureActive = !!(navigator.userActivation && navigator.userActivation.isActive);
+    if (
+      state.matches.length === 1 &&
+      state.matches[0].score >= 100 &&
+      gestureActive &&
+      (info.kind === 'password' || info.kind === 'username') &&
+      !state.autoFilled.has(field)
+    ) {
+      state.autoFilled.add(field);
+      const cred = await send({ type: 'pv:get-credential', id: state.matches[0].id });
+      if (cred && cred.ok) {
+        const scope = formScope(field);
+        const found = findFields(scope);
+        const userEl = found.usernames.find((f) => f.el === field)?.el || found.usernames[0]?.el;
+        const passEl =
+          found.passwords.find((f) => f.el === field)?.el ||
+          found.passwords.find((f) => f.role === 'password' || f.role === 'current')?.el ||
+          found.passwords[0]?.el;
+        if (userEl && cred.credential.username) setNativeValue(userEl, cred.credential.username);
+        if (passEl && cred.credential.password) setNativeValue(passEl, cred.credential.password);
+      }
+    }
+  }
+
+  // ---------- 保存提示 ----------
+
+  function showSaveBar(payload, check) {
+    const root = ensureRoot();
+    if (state.saveBar) state.saveBar.remove();
+    const bar = el('div', 'pv-savebar');
+    state.saveBar = bar;
+
+    const head = el('div', 'pv-savebar-head');
+    head.appendChild(el('span', '', 'PassVault'));
+    head.appendChild(el('span', '', check.action === 'update' ? '更新已保存的密码？' : '保存密码到 PassVault？'));
+    bar.appendChild(head);
+
+    const body = el('div', 'pv-savebar-body');
+    body.appendChild(el('div', 'pv-savebar-site', payload.origin.replace(/^https?:\/\//, '')));
+    body.appendChild(el('div', 'pv-savebar-user', payload.username || '（未填写账号）'));
+    bar.appendChild(body);
+
+    const actions = el('div', 'pv-savebar-actions');
+    const saveBtn = el('button', 'pv-btn primary', '保存');
+    saveBtn.type = 'button';
+    const dismissBtn = el('button', 'pv-btn', '不保存');
+    dismissBtn.type = 'button';
+    actions.appendChild(saveBtn);
+    actions.appendChild(dismissBtn);
+    bar.appendChild(actions);
+
+    const close = () => {
+      bar.remove();
+      if (state.saveBar === bar) state.saveBar = null;
+    };
+
+    saveBtn.addEventListener('click', async () => {
+      saveBtn.disabled = true;
+      saveBtn.textContent = '保存中…';
+      const res = await send({ type: 'pv:save-login', payload });
+      actions.remove();
+      const msg = el('div', 'pv-savebar-msg');
+      if (res && res.ok) {
+        if (!res.changed) msg.textContent = '密码未变化，无需保存';
+        else if (res.created) msg.textContent = '已保存到 PassVault';
+        else msg.textContent = '已更新 PassVault 中的密码';
+        if (res.warning) {
+          msg.textContent += '（' + res.warning + '）';
+          msg.className = 'pv-savebar-msg error';
+        }
+      } else {
+        msg.textContent = '保存失败：' + ((res && res.error) || '未知错误');
+        msg.className = 'pv-savebar-msg error';
+      }
+      bar.appendChild(msg);
+      send({ type: 'pv:clear-pending-save' });
+      setTimeout(close, 2200);
+    });
+
+    dismissBtn.addEventListener('click', () => {
+      close();
+      send({ type: 'pv:clear-pending-save' });
+    });
+
+    root.layer.appendChild(bar);
+  }
+
+  function collectLoginFromScope(scope) {
+    const found = findFields(scope);
+    const map = new Map();
+    found.passwords.forEach((f, i) => map.set(i, f.role || 'password'));
+    const selected = F.selectPasswordFields(map);
+    if (selected.length === 0) return null;
+    const passFields = selected.map((i) => found.passwords[i]);
+    const password = passFields[0].el.value || '';
+    if (!password) return null;
+    for (const f of passFields.slice(1)) {
+      if ((f.el.value || '') !== password) return null;
+    }
+    const userEl = found.usernames[0]?.el;
+    const username = userEl ? (userEl.value || '').trim() : '';
+    return { username, password };
+  }
+
+  async function onSubmit(scope) {
+    const login = collectLoginFromScope(scope || document);
+    if (!login) return;
+    const origin = F.loginOrigin(location.origin, null, false);
+    if (!origin) return;
+    const now = Date.now();
+    if (
+      state.lastSubmit &&
+      state.lastSubmit.password === login.password &&
+      state.lastSubmit.username === login.username &&
+      now - state.lastSubmit.at < 1500
+    ) {
+      return;
+    }
+    state.lastSubmit = { ...login, at: now };
+    const payload = {
+      origin,
+      url: location.href,
+      username: login.username,
+      password: login.password,
+      title: document.title || '',
+      browser: detectBrowserName(),
+    };
+    send({ type: 'pv:pending-save', payload }).catch(() => {});
+    const check = await send({ type: 'pv:check-login', payload });
+    if (!check || !check.ok) return;
+    if (check.action === 'unchanged' || check.action === 'locked' || check.action === 'blocked' || check.action === 'ambiguous') {
+      send({ type: 'pv:clear-pending-save' }).catch(() => {});
+      return;
+    }
+    showSaveBar(payload, check);
+  }
+
+  async function checkPendingSave() {
+    const res = await send({ type: 'pv:get-pending-save' });
+    if (!res || !res.ok || !res.pending) return;
+    const pending = res.pending;
+    const origin = F.loginOrigin(location.origin, null, false);
+    if (!origin || pending.origin !== origin) return;
+    // 同一页面已经显示过就不再重复
+    if (state.lastSubmit && state.lastSubmit.password === pending.password && state.lastSubmit.username === pending.username) {
+      return;
+    }
+    const check = await send({ type: 'pv:check-login', payload: pending });
+    if (!check || !check.ok) return;
+    if (check.action === 'unchanged' || check.action === 'locked' || check.action === 'blocked' || check.action === 'ambiguous') {
+      send({ type: 'pv:clear-pending-save' }).catch(() => {});
+      return;
+    }
+    showSaveBar(pending, check);
+  }
+
+  // ---------- 事件监听 ----------
+
+  document.addEventListener(
+    'focusin',
+    (e) => {
+      const target = e.target;
+      if (!(target instanceof HTMLInputElement)) return;
+      const root = state.root;
+      if (root && root.host.contains(target)) return;
+      const info = classifyInput(target);
+      if (!info) return;
+      onFieldFocus(target, info);
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'focusout',
+    (e) => {
+      const target = e.target;
+      if (!(target instanceof HTMLInputElement)) return;
+      if (state.activeField === target) scheduleHide();
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'mousedown',
+    (e) => {
+      const root = state.root;
+      if (!root) return;
+      const path = e.composedPath ? e.composedPath() : [];
+      if (path.includes(root.host)) return;
+      if (state.panel) hidePanel();
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && state.panel) hidePanel();
+      if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
+        const info = classifyInput(e.target);
+        if (info && info.kind === 'password') {
+          setTimeout(() => onSubmit(formScope(e.target)), 0);
+        }
+      }
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'submit',
+    (e) => {
+      const form = e.target;
+      if (form instanceof HTMLFormElement) onSubmit(form);
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      const path = e.composedPath ? e.composedPath() : [e.target];
+      for (const node of path) {
+        if (node instanceof HTMLButtonElement) {
+          const type = (node.getAttribute('type') || 'submit').toLowerCase();
+          if (type === 'button' || type === 'reset') break;
+          onSubmit(node.form || node.closest('form') || formScope(node));
+          break;
+        }
+        if (node instanceof HTMLInputElement && (node.type === 'submit' || node.type === 'image')) {
+          onSubmit(node.form || node.closest('form') || formScope(node));
+          break;
+        }
+      }
+    },
+    true,
+  );
+
+  window.addEventListener('resize', () => {
+    if (state.panel && state.activeField) positionPanel(state.activeField);
+  });
+
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (!msg || typeof msg.type !== 'string') return false;
+    if (msg.type === 'pv:fill') {
+      fillFromItem(msg.id, document.activeElement)
+        .then((r) => sendResponse(r))
+        .catch((e) => sendResponse({ ok: false, error: (e && e.message) || String(e) }));
+      return true;
+    }
+    if (msg.type === 'pv:fill-totp') {
+      fillTotp(msg.id, document.activeElement)
+        .then((r) => sendResponse(r))
+        .catch((e) => sendResponse({ ok: false, error: (e && e.message) || String(e) }));
+      return true;
+    }
+    return false;
+  });
+
+  // 页面加载后检查是否有跨页面跳转带来的待保存登录
+  setTimeout(() => {
+    checkPendingSave().catch(() => {});
+  }, 400);
+})();

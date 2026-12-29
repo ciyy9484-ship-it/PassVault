@@ -1,0 +1,103 @@
+# PassVault 浏览器扩展
+
+PassVault 密码保险库的浏览器伴侣：在网页里安全填充账号密码与 TOTP，与 Android 端共用同一份 `passvault.kdbx`（KDBX4 · Argon2d · AES-256）。
+
+## 目标浏览器与 Manifest 版本
+
+- **Manifest V3**，最低 Chromium 116（`minimum_chrome_version: "116"`）
+- 目标浏览器：**Chrome / Edge**（Chromium 内核，含 Brave、Vivaldi 等）
+- 需要 `offscreen` API（Chrome 109+）与 `storage.session`（Chrome 102+）
+
+## 功能范围与交互设计
+
+| 模块 | 行为 |
+| --- | --- |
+| 解锁 | 主密码从 WebDAV 拉取并解密 `passvault.kdbx`；WebDAV 不可用时回退到本地加密缓存；主密码只存在 `chrome.storage.session`（浏览器会话内存，不落盘） |
+| 网页填充 | 聚焦用户名 / 密码输入框时，按当前域名匹配条目并弹出浮层候选（closed shadow DOM）；唯一高匹配（score ≥ 80）自动填充；点击候选填充账号密码 |
+| TOTP | 聚焦 OTP 输入框时浮层显示实时 6 位码与剩余秒数（每 30 秒刷新），点击条目填入验证码；支持 Steam Guard 字母表 |
+| 保存提示 | 提交登录表单（含跨页面跳转）后，若密码与已保存的不同，在页面右上角提示「保存密码到 PassVault？」；按精确 origin + 同账号匹配更新，不拿主域/子域猜 |
+| 本地导入 | 设置页可导入 `.kdbx` 或 `.pvault`（PVLT 格式）离线解锁；不会自动写回 WebDAV |
+| 同步 | 写入前 `COPY` 备份 `.bak` → `PUT` 临时文件 → `MOVE` 覆盖，`MOVE` 前用 `PROPFIND` 复核 ETag，冲突（412）自动重试合并；不支持 `MOVE` 时回退条件 `PUT` |
+| 弹窗 | 解锁 / 搜索全库 / 填充当前页 / 复制账号、密码、TOTP / 立即同步 / 锁定 |
+
+字段识别规则移植自 Android 端 `AutofillParser.kt`：OTP > 密码 > 用户名；支付密码、安全码、CVV 不碰；英文关键词按 token 边界匹配（`hotel` 不会命中 `tel`）；改密表单只保存新密码 + 确认框且要求两者一致。
+
+## 目录结构与关键文件
+
+```
+browser-ext/
+├── build.mjs                     # esbuild 打包脚本：src/ → dist/
+├── src/
+│   ├── manifest.json             # MV3 清单
+│   ├── lib/
+│   │   ├── kdbx.js               # Vault ↔ KDBX4（PV_* customData 映射，对齐 Android 端 KdbxVault.kt）
+│   │   ├── pvlt.js               # .pvault（PVLT）本地备份格式
+│   │   ├── match.js              # 域名匹配（注册域 / 多租户后缀 / IPv4 整串比较）
+│   │   ├── totp.js               # RFC 6238 TOTP + Steam Guard
+│   │   ├── fields.js             # 网页字段分类 / 密码角色 / loginOrigin（移植自 AutofillParser.kt）
+│   │   ├── webdav.js             # WebDAV 客户端（ETag 条件写入、412 重试、备份与回滚）
+│   │   └── argon2-impl.js        # hash-wasm Argon2d/Argon2id → kdbxweb 注入
+│   ├── background/
+│   │   ├── service-worker.js     # 解锁状态、WebDAV 同步、保存登录、消息路由
+│   │   ├── offscreen.html/.js    # KDBX 编解码（kdbxweb 依赖 DOMParser/XMLSerializer）
+│   │   └── offscreen-client.js   # SW ↔ offscreen 通道（base64 传二进制）
+│   ├── content/
+│   │   ├── content.js            # 字段识别、浮层候选、填充、TOTP、保存提示
+│   │   └── content.css           # 占位（浮层样式在 closed shadow DOM 内）
+│   ├── popup/popup.html/.js      # 工具栏弹窗
+│   ├── options/options.html/.js  # 设置页（WebDAV 配置、本地导入、同步/锁定）
+│   └── icons/                    # 16/32/48/128 图标
+├── test/
+│   ├── fields.mjs                # 字段识别测试（移植 Android 端用例）
+│   ├── kdbx-roundtrip.mjs        # KDBX 双向交叉验证（pykeepass 独立读回）
+│   ├── webdav.mjs                # WebDAV 客户端测试（mock 服务器）
+│   ├── service-worker.mjs        # SW 端到端测试（mock chrome + 真实 offscreen + mock WebDAV）
+│   └── browser-e2e.mjs           # Edge headless 真实扩展实测
+└── dist/                         # 构建产物（加载已解压扩展时选这个目录）
+```
+
+## 加载、调试与运行方式
+
+```bash
+cd browser-ext
+npm install          # 首次安装依赖（kdbxweb / hash-wasm / esbuild / jsdom）
+npm run build        # 生成 dist/
+```
+
+1. 打开 Chrome / Edge 的 `chrome://extensions`（Edge 为 `edge://extensions`），开启「开发者模式」。
+2. 点「加载已解压的扩展程序」，选择 `browser-ext/dist` 目录。
+3. 点工具栏的 PassVault 图标 → 「设置」：
+   - 填写 WebDAV 地址（仅 https，本机 `localhost` / `127.0.0.1` 可用 http）、账号、密码、同步目录（默认 `passvault`），先「测试连接」再「保存配置」。
+   - 或直接选择本地 `.kdbx` / `.pvault` 文件 + 文件密码「导入并解锁」。
+4. 回到弹窗输入主密码解锁；打开任意登录页，聚焦输入框即可看到浮层候选或自动填充。
+5. 调试：`chrome://extensions` 里点扩展的「Service Worker」链接打开后台控制台；内容脚本在页面 DevTools 的 Sources → Content scripts 里；offscreen 文档可在 `chrome://inspect` 或扩展页面的「检查视图」里看到。
+
+开发时可用 `npm run watch` 监听 `src/` 改动自动重建，然后在扩展页点刷新按钮。
+
+## 测试
+
+```bash
+npm test             # 字段识别 + KDBX 交叉验证 + WebDAV + service worker 端到端
+npm run test:e2e     # Edge headless 加载真实扩展实测（需要本机 Edge 与 Python）
+```
+
+- `test/kdbx-roundtrip.mjs` 需要 `pykeepass`（`pip install pykeepass`）做独立第三方读回。
+- `test/webdav.mjs`、`test/service-worker.mjs`、`test/browser-e2e.mjs` 使用仓库里的 `tools/dav_mock_server.py` 作为本地 WebDAV 服务器。
+- `test/browser-e2e.mjs` 覆盖：扩展加载、options 配置与测试连接、popup 解锁、登录页自动填充、浮层候选、OTP 字段 TOTP 显示、提交新密码后跨页面保存提示、保存到 WebDAV 并校验 KDBX 更新与密码历史。
+
+## 与 Android 端的数据兼容
+
+- 同步文件为标准 KDBX4（Argon2d + AES-256），条目字段与 `PV_*` customData 约定与 Android 端 `KdbxVault.kt` 一致：
+  - 标准字段：`Title` / `UserName` / `Password`（受保护）/ `URL` / `Notes` / `otp`（受保护的 `otpauth://` URI）
+  - 元数据：`PV_Id` / `PV_Type` / `PV_Favorite` / `PV_CreatedAt` / `PV_UpdatedAt` / `PV_Data` / `PV_Deleted` 等写入 KDBX 4.1 条目 CustomData
+  - 分组：根组 `passvault` / `密码` / `笔记` / `其他` / `回收站`
+- 保存登录只按精确 origin + 同账号匹配已有条目（与 Android 端 `BrowserLogin.decide` 一致），子域、`www` 与裸域视为不同站点；同 origin 同账号多条时拒绝自动覆盖。
+- 密码修改会写入 `fields.history`（`a: "修改密码"`，保留旧密码，最多 20 条），与 Android 端历史格式一致。
+
+## 安全说明与已知限制
+
+- 主密码只保存在 `chrome.storage.session`（浏览器会话内存），关闭浏览器或点「锁定」即清除；本地缓存是加密后的 KDBX 字节（`chrome.storage.local`）。
+- 浮层与保存提示使用 closed shadow DOM，页面脚本无法读取其中的 DOM；但填充后的值会进入页面输入框，这是任何填充类扩展的固有边界。
+- 弹窗「复制密码 / TOTP」写入系统剪贴板后不会自动清除（Android 端有 45 秒自动清除；浏览器扩展受剪贴板权限限制未实现）。
+- 保存提示在提交登录表单时触发；若登录失败用户点「不保存」即可。跨页面跳转的待保存信息暂存在 `chrome.storage.session`，10 分钟过期。
+- 图标为脚本生成的简易锁形图标，可在 `src/icons/` 替换为正式设计稿。

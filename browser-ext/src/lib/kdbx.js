@@ -1,0 +1,439 @@
+/**
+ * Vault ↔ KDBX4 双向转换，严格对齐 Android 端 KdbxVault.kt 的字段约定。
+ *
+ * 关键约定（与 Android 端一致，不可随意改动，否则两端会互相读不到数据）：
+ * - 标准字段：Title / UserName / Password(加密) / URL / Notes / otp(加密的 otpauth:// URI)
+ * - 兼容旧版 TOTP 字段（明文 base32）
+ * - PV_* 元数据写入 entry customData（KDBX 4.1），不占自定义字段
+ * - notes 类型把正文放 Notes 字段，并把 content 写进 PV_Data
+ * - 分组：根组 passvault / 密码 / 笔记 / 其他 / 回收站
+ * - 条目 uuid 由 item.id 派生（UUID.fromString 失败则 nameUUIDFromBytes 等价）
+ */
+(function (root) {
+  'use strict';
+
+  // kdbxweb 由宿主注入：浏览器里是 offscreen.html 先加载的 kdbxweb.min.js，Node 测试脚本里是 global.kdbxweb
+  const kdbxweb = root.kdbxweb || null;
+
+  const FIELD_ID = 'PV_Id';
+  const FIELD_TYPE = 'PV_Type';
+  const FIELD_FAVORITE = 'PV_Favorite';
+  const FIELD_CREATED_AT = 'PV_CreatedAt';
+  const FIELD_UPDATED_AT = 'PV_UpdatedAt';
+  const FIELD_DATA = 'PV_Data';
+  const FIELD_DELETED = 'PV_Deleted';
+  const FIELD_TOTP = 'TOTP';
+  const FIELD_OTP = 'otp';
+  const FIELD_PV_OTP_SOURCE = 'PV_OtpSource';
+  const DATA_NOTE_ORDER = '_pvNoteOrder';
+  const DATA_ENTRIES = '_pvEntries';
+  const ROOT_GROUP = 'passvault';
+  const TRASH_GROUP = '回收站';
+
+  const RESERVED = new Set([
+    'Title', 'UserName', 'Password', 'URL', 'Notes',
+    FIELD_OTP, FIELD_TOTP, FIELD_ID, FIELD_TYPE, FIELD_FAVORITE,
+    FIELD_CREATED_AT, FIELD_UPDATED_AT, FIELD_DATA, FIELD_DELETED, FIELD_PV_OTP_SOURCE,
+  ]);
+
+  const PASSWORD_TYPES = new Set(['password', 'card', 'bank', 'identity']);
+  const NOTE_TYPES = new Set(['note']);
+  const OTHER_TYPES = new Set(['panel', 'vps', 'domain', 'cert', 'custom']);
+
+  // 内置敏感字段：Android 端会把它们以受保护字符串写入，并在 customData 记录实际键名
+  const PROTECTED_TYPE_FIELDS = {
+    card: ['cardNumber', 'cvv', 'pin'],
+    bank: ['accountNumber'],
+    identity: ['documentNumber'],
+  };
+  const PROTECTED_KEY_PREFIX = 'PV_Protected_';
+
+  // ---------- 工具 ----------
+
+  function text(field) {
+    if (field == null) return '';
+    if (typeof field === 'string') return field;
+    if (typeof field.getText === 'function') return field.getText();
+    return String(field);
+  }
+
+  /** UUID 文本（8-4-4-4-12）→ 16 字节 ArrayBuffer */
+  function uuidTextToBytes(text) {
+    const hex = String(text).replace(/-/g, '');
+    const out = new Uint8Array(16);
+    for (let i = 0; i < 16; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return out.buffer;
+  }
+
+  /** 16 字节 ArrayBuffer → UUID 文本 */
+  function uuidBytesToText(buffer) {
+    const b = new Uint8Array(buffer);
+    const hex = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+    return (
+      hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' +
+      hex.slice(16, 20) + '-' + hex.slice(20, 32)
+    );
+  }
+
+  /**
+   * item.id → KDBX 条目 UUID（16 字节 ArrayBuffer）。
+   * 与 Android 端一致：合法 UUID 直接用，否则用 MD5（UUID v3，等价 Java UUID.nameUUIDFromBytes）。
+   */
+  function uuidForItemId(itemId) {
+    const raw = String(itemId || '').trim();
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (uuidRe.test(raw)) return uuidTextToBytes(raw.toLowerCase());
+    // Java 的 UUID.nameUUIDFromBytes 是 MD5（v3），这里用 MD5 复刻保证跨端同一 id 映射到同一 uuid
+    const digest = md5(new TextEncoder().encode(raw));
+    digest[6] = (digest[6] & 0x0f) | 0x30; // version 3
+    digest[8] = (digest[8] & 0x3f) | 0x80; // IETF variant
+    return digest.buffer;
+  }
+
+  // 精简 MD5（RFC 1321），仅用于 UUID v3 派生
+  function md5(bytes) {
+    function add32(a, b) { return (a + b) & 0xffffffff; }
+    function rol(n, c) { return (n << c) | (n >>> (32 - c)); }
+    const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+      5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+      4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+      6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
+    const K = [];
+    for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0;
+
+    const ml = bytes.length * 8;
+    const withPad = (((bytes.length + 8) >> 6) + 1) * 64;
+    const buf = new Uint8Array(withPad);
+    buf.set(bytes);
+    buf[bytes.length] = 0x80;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(withPad - 8, ml >>> 0, true);
+    dv.setUint32(withPad - 4, Math.floor(ml / 4294967296), true);
+
+    let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+    for (let off = 0; off < withPad; off += 64) {
+      const M = [];
+      for (let i = 0; i < 16; i++) M[i] = dv.getUint32(off + i * 4, true);
+      let A = a0, B = b0, C = c0, D = d0;
+      for (let i = 0; i < 64; i++) {
+        let F, g;
+        if (i < 16) { F = (B & C) | (~B & D); g = i; }
+        else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+        else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+        else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+        const tmp = D;
+        D = C;
+        C = B;
+        B = add32(B, rol(add32(add32(A, F | 0), add32(K[i], M[g])), S[i]));
+        A = tmp;
+      }
+      a0 = add32(a0, A); b0 = add32(b0, B); c0 = add32(c0, C); d0 = add32(d0, D);
+    }
+    const out = new Uint8Array(16);
+    const odv = new DataView(out.buffer);
+    odv.setUint32(0, a0, true); odv.setUint32(4, b0, true);
+    odv.setUint32(8, c0, true); odv.setUint32(12, d0, true);
+    return out;
+  }
+
+  /** 把 Argon2 实现注入 kdbxweb（浏览器/Node 均可） */
+  let argon2Ready = false;
+  function ensureArgon2() {
+    if (argon2Ready) return;
+    const impl = root.__pvArgon2 || (typeof require === 'function' ? tryRequireArgon2() : null);
+    if (!impl) throw new Error('Argon2 实现未加载：无法解密 KDBX4');
+    kdbxweb.CryptoEngine.setArgon2Impl(impl);
+    argon2Ready = true;
+  }
+
+  function tryRequireArgon2() {
+    try {
+      // Node 侧验证脚本用 hash-wasm
+      const { argon2d, argon2id } = require('hash-wasm');
+      return async (password, salt, memory, iterations, length, parallelism, type) => {
+        const kind = type === 2 ? argon2id : argon2d;
+        const hash = await kind({
+          password: new Uint8Array(password),
+          salt: new Uint8Array(salt),
+          parallelism,
+          iterations,
+          memorySize: memory,
+          hashLength: length,
+          outputType: 'binary',
+        });
+        return hash.buffer.slice(hash.byteOffset, hash.byteOffset + hash.byteLength);
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---------- Vault → KDBX ----------
+
+  async function encode(vault, password) {
+    ensureArgon2();
+    const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(password));
+    const db = kdbxweb.Kdbx.create(creds, ROOT_GROUP);
+
+    const pvGroup = db.createGroup(db.getDefaultGroup(), '密码');
+    const noteGroup = db.createGroup(db.getDefaultGroup(), '笔记');
+    const otherGroup = db.createGroup(db.getDefaultGroup(), '其他');
+    const trashGroup = db.createGroup(db.getDefaultGroup(), TRASH_GROUP);
+    trashGroup.icon = 43; // TrashBin
+
+    const items = (vault && vault.items) || [];
+    for (const item of items) {
+      const group = item.deleted
+        ? trashGroup
+        : PASSWORD_TYPES.has(item.type) ? pvGroup
+          : NOTE_TYPES.has(item.type) ? noteGroup
+            : otherGroup;
+      await addEntry(db, group, item);
+    }
+
+    // 回收站 UUID：Android 端用 meta.recycleBinUuid 标识
+    db.meta.recycleBinEnabled = true;
+    db.meta.recycleBinUuid = trashGroup.uuid;
+
+    return db.save();
+  }
+
+  async function addEntry(db, group, item) {
+    const entry = db.createEntry(group);
+    const f = item.fields || {};
+
+    entry.uuid = new kdbxweb.KdbxUuid(uuidForItemId(item.id));
+    // kdbxweb 用 ", " 拼接标签，但 KeePass 生态（pykeepass / KeePassXC / Android 端 kotpass）按 ";" 拆分。
+    // 塞成单元素数组可让 kdbxweb 原样写入 "a;b"；读回时它自己的分隔正则也认 ";",两端都正确。
+    const tags = Array.isArray(item.tags) ? item.tags.filter((t) => t && String(t).trim()) : [];
+    entry.tags = tags.length ? [tags.map((t) => String(t).replace(/[;,:]/g, ' ').trim()).join(';')] : [];
+    entry.icon = item.type === 'note' ? 3 : 0;
+
+    const notes = item.type === 'note' ? (f.content || '') : (f.notes || '');
+    entry.fields.set('Title', item.title || '');
+    entry.fields.set('UserName', f.username || '');
+    entry.fields.set('Password', kdbxweb.ProtectedValue.fromString(f.password || ''));
+    entry.fields.set('URL', f.url || '');
+    entry.fields.set('Notes', notes);
+
+    const totpSecret = f.totpSecret || '';
+    if (totpSecret) {
+      const isSteam = /^steam:\/\//i.test(totpSecret);
+      const value = isSteam ? totpSecret : toOtpauth(totpSecret, item.title);
+      const protectedOtp = kdbxweb.ProtectedValue.fromString(value);
+      entry.fields.set(FIELD_TOTP, protectedOtp);
+      if (!isSteam) {
+        entry.fields.set(FIELD_OTP, protectedOtp);
+      }
+    }
+
+    // 自定义字段（entries），跳过保留名并加后缀避免覆盖
+    const standard = new Set(['username', 'password', 'url', 'notes', 'content', 'totpSecret']);
+    for (const e of item.entries || []) {
+      const base = (e.key || '').trim() || '自定义字段';
+      let key = base;
+      let suffix = 2;
+      while (RESERVED.has(key) || entry.fields.has(key)) key = base + ' (' + suffix++ + ')';
+      entry.fields.set(key, e.secret
+        ? kdbxweb.ProtectedValue.fromString(e.value || '')
+        : (e.value || ''));
+    }
+
+    // PV_Data：非标准字段 + noteOrder（Android 端把额外字段塞这里）
+    const extra = {};
+    for (const k of Object.keys(f)) {
+      if (standard.has(k) || k === 'atts' || k === 'isMarkdown') continue;
+      if (f[k] == null || String(f[k]) === '') continue;
+      extra[k] = f[k];
+    }
+    if (typeof item.noteOrder === 'number') extra[DATA_NOTE_ORDER] = String(item.noteOrder);
+
+    // 内置敏感字段：以受保护字符串写入并记录映射
+    for (const key of PROTECTED_TYPE_FIELDS[item.type] || []) {
+      if (extra[key] == null) continue;
+      const actual = key;
+      entry.fields.set(actual, kdbxweb.ProtectedValue.fromString(extra[key]));
+      setCustomData(entry, PROTECTED_KEY_PREFIX + key, actual);
+      delete extra[key];
+    }
+
+    const now = new Date();
+    setCustomData(entry, FIELD_ID, item.id);
+    setCustomData(entry, FIELD_TYPE, item.type || 'password');
+    setCustomData(entry, FIELD_FAVORITE, item.favorite ? '1' : '0');
+    if (item.deleted) setCustomData(entry, FIELD_DELETED, '1');
+    setCustomData(entry, FIELD_CREATED_AT, String(item.createdAt || now.getTime()));
+    setCustomData(entry, FIELD_UPDATED_AT, String(item.updatedAt || now.getTime()));
+    if (Object.keys(extra).length) setCustomData(entry, FIELD_DATA, JSON.stringify(extra));
+    if (totpSecret && !/^steam:\/\//i.test(totpSecret)) {
+      setCustomData(entry, FIELD_PV_OTP_SOURCE, FIELD_OTP);
+    }
+
+    const created = new Date(item.createdAt || now.getTime());
+    const updated = new Date(item.updatedAt || now.getTime());
+    entry.times.creationTime = created;
+    entry.times.lastModTime = updated;
+    entry.times.lastAccessTime = updated;
+    entry.times.locationChanged = updated;
+  }
+
+  function setCustomData(entry, key, value) {
+    const map = entry.customData || (entry.customData = new Map());
+    map.set(key, { value: String(value) });
+  }
+
+  function toOtpauth(secret, title) {
+    if (root.PV && root.PV.totp) return root.PV.totp.toOtpauth(secret, title);
+    const s = String(secret || '');
+    if (/^otpauth:\/\//i.test(s)) return s;
+    return 'otpauth://totp/' + encodeURIComponent(title || 'passvault') +
+      '?secret=' + s.replace(/\s+/g, '').toUpperCase();
+  }
+
+  // ---------- KDBX → Vault ----------
+
+  async function decode(bytes, password) {
+    ensureArgon2();
+    const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(password));
+    const db = await kdbxweb.Kdbx.load(bytes, creds);
+
+    const meta = db.meta || {};
+    const trashUuid = meta.recycleBinEnabled !== false && meta.recycleBinUuid
+      ? String(meta.recycleBinUuid)
+      : null;
+
+    const items = [];
+    const rootGroup = db.groups[0];
+    if (!rootGroup) return { app: 'passvault', format: 1, rev: 1, updatedAt: Date.now(), items: [] };
+
+    walk(rootGroup, false, null);
+
+    function walk(group, inTrash, parentTrashAt) {
+      const groupIsTrash = inTrash || (trashUuid && String(group.uuid) === trashUuid);
+      for (const entry of group.entries || []) {
+        try {
+          items.push(entryToItem(entry, groupIsTrash));
+        } catch (_) {
+          // 单条损坏不阻塞整体
+        }
+      }
+      for (const child of group.groups || []) walk(child, groupIsTrash, null);
+    }
+
+    return { app: 'passvault', format: 1, rev: 1, updatedAt: Date.now(), items };
+  }
+
+  function customData(entry, key) {
+    const item = entry.customData && entry.customData.get ? entry.customData.get(key) : null;
+    if (item && item.value != null) return String(item.value);
+    // 旧版把 PV_* 写在字符串字段
+    return text(entry.fields.get(key));
+  }
+
+  function entryToItem(entry, inTrash) {
+    const title = text(entry.fields.get('Title'));
+    const notes = text(entry.fields.get('Notes'));
+    const password = text(entry.fields.get('Password'));
+
+    const rawType = customData(entry, FIELD_TYPE) ||
+      ((notes && !password && !entry.fields.get('UserName')) ? 'note' : 'password');
+    const type = rawType === 'passkey' ? 'custom' : rawType;
+
+    let extra = {};
+    const rawData = customData(entry, FIELD_DATA);
+    if (rawData) {
+      try { extra = JSON.parse(rawData) || {}; } catch (_) { extra = {}; }
+    }
+
+    const fields = {
+      username: text(entry.fields.get('UserName')),
+      password,
+      url: text(entry.fields.get('URL')),
+    };
+
+    if (type === 'note') {
+      fields.content = notes;
+      fields.isMarkdown = '1';
+    } else if (notes) {
+      fields.notes = notes;
+    }
+
+    const otp = text(entry.fields.get(FIELD_OTP));
+    const legacyOtp = text(entry.fields.get(FIELD_TOTP));
+    const hasPairedOtp = customData(entry, FIELD_PV_OTP_SOURCE) === FIELD_OTP;
+    const totpField = hasPairedOtp ? otp : (otp || legacyOtp);
+    if (totpField) {
+      fields.totpSecret = otpauthToSecret(totpField);
+    }
+
+    for (const k of Object.keys(extra)) {
+      if (k === DATA_NOTE_ORDER || k === DATA_ENTRIES) continue;
+      fields[k] = extra[k];
+    }
+
+    // 只还原带映射的内置敏感字段
+    for (const key of PROTECTED_TYPE_FIELDS[type] || []) {
+      const actual = customData(entry, PROTECTED_KEY_PREFIX + key);
+      if (actual && entry.fields.has(actual)) fields[key] = text(entry.fields.get(actual));
+    }
+
+    for (const k of Object.keys(fields)) {
+      if (fields[k] == null || fields[k] === '') delete fields[k];
+    }
+
+    // 自定义字段（entries）
+    const entries = [];
+    for (const [key, value] of entry.fields) {
+      if (RESERVED.has(key)) continue;
+      if (isProtectedMapped(key, type, entry)) continue;
+      entries.push({ key, value: text(value), secret: typeof value !== 'string' });
+    }
+
+    const item = {
+      id: customData(entry, FIELD_ID) || String(entry.uuid),
+      type,
+      title: title || '未命名',
+      favorite: customData(entry, FIELD_FAVORITE) === '1',
+      tags: Array.isArray(entry.tags) ? entry.tags.slice() : [],
+      deleted: customData(entry, FIELD_DELETED) === '1' || !!inTrash,
+      createdAt: Number(customData(entry, FIELD_CREATED_AT)) ||
+        (entry.times && entry.times.creationTime ? entry.times.creationTime.getTime() : Date.now()),
+      updatedAt: Number(customData(entry, FIELD_UPDATED_AT)) ||
+        (entry.times && entry.times.lastModTime ? entry.times.lastModTime.getTime() : Date.now()),
+      fields,
+      entries,
+    };
+
+    const noteOrder = extra[DATA_NOTE_ORDER];
+    if (noteOrder != null && noteOrder !== '') {
+      const n = Number(noteOrder);
+      if (Number.isFinite(n)) item.noteOrder = n;
+    }
+    return item;
+  }
+
+  function isProtectedMapped(key, type, entry) {
+    for (const k of PROTECTED_TYPE_FIELDS[type] || []) {
+      if (customData(entry, PROTECTED_KEY_PREFIX + k) === key) return true;
+    }
+    return false;
+  }
+
+  function otpauthToSecret(raw) {
+    if (root.PV && root.PV.totp) return root.PV.totp.otpauthToSecret(raw);
+    const t = String(raw || '').trim();
+    if (/^steam:\/\//i.test(t)) return t;
+    if (!/^otpauth:\/\//i.test(t)) return t;
+    const m = /[?&]secret=([^&]+)/i.exec(t);
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+
+  const api = {
+    FIELD_ID, FIELD_TYPE, FIELD_FAVORITE, FIELD_CREATED_AT, FIELD_UPDATED_AT,
+    FIELD_DATA, FIELD_DELETED, ROOT_GROUP, TRASH_GROUP,
+    encode, decode, uuidForItemId, ensureArgon2,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  (root.PV = root.PV || {}).kdbx = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

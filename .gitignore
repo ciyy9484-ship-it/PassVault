@@ -14,3 +14,9 @@ tools/dav_root/
 # 杂项
 *.log
 .DS_Store
+
+# 浏览器扩展
+browser-ext/node_modules/
+browser-ext/dist/
+browser-ext/test/tmp/
+browser-ext/*.zip

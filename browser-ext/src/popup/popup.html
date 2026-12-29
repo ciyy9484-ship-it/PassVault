@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PassVault</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    width: 360px;
+    min-height: 180px;
+    max-height: 560px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+    color: #1f2328;
+    background: #ffffff;
+  }
+  #app { display: flex; flex-direction: column; max-height: 560px; }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    background: #f6f8fa;
+    border-bottom: 1px solid #e5e9ee;
+  }
+  .brand { font-weight: 700; font-size: 15px; color: #0b5cad; letter-spacing: 0.2px; }
+  .head-actions { display: flex; gap: 6px; align-items: center; }
+  .icon-btn {
+    border: 1px solid #d0d7de;
+    background: #fff;
+    color: #1f2328;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .icon-btn:hover { background: #eef4fb; }
+  .msg {
+    margin: 8px 12px 0;
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    background: #ddf4ff;
+    color: #0969da;
+    word-break: break-word;
+  }
+  .msg.error { background: #ffebe9; color: #cf222e; }
+  .msg.ok { background: #dafbe1; color: #1a7f37; }
+  section { padding: 12px; }
+  .tip { margin: 0 0 8px; color: #57606a; font-size: 12px; }
+  .hint { margin: 8px 0 0; color: #6e7781; font-size: 11px; line-height: 1.5; }
+  form { display: flex; gap: 6px; }
+  input[type="password"], input[type="search"], input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 9px;
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    font-size: 13px;
+    outline: none;
+    background: #fff;
+    color: #1f2328;
+  }
+  input:focus { border-color: #0b5cad; box-shadow: 0 0 0 2px rgba(11, 92, 173, 0.15); }
+  button.primary {
+    border: none;
+    background: #0b5cad;
+    color: #fff;
+    border-radius: 6px;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.primary:disabled { opacity: 0.6; cursor: default; }
+  #view-unlocked { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+  .list { overflow-y: auto; max-height: 380px; display: flex; flex-direction: column; gap: 2px; }
+  .item { border: 1px solid transparent; border-radius: 8px; }
+  .item.open { border-color: #d0d7de; background: #f6f8fa; }
+  .item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 8px;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    border-radius: 8px;
+  }
+  .item-head:hover { background: #eef4fb; }
+  .item-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .item-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item-sub { font-size: 11px; color: #6e7781; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge {
+    flex: none;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: #ddf4ff;
+    color: #0969da;
+  }
+  .badge.fav { background: #fff8c5; color: #9a6700; }
+  .item-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px 8px; }
+  .item-actions button {
+    border: 1px solid #d0d7de;
+    background: #fff;
+    color: #1f2328;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .item-actions button:hover { background: #eef4fb; }
+  .item-actions button.fill { background: #0b5cad; border-color: #0b5cad; color: #fff; font-weight: 600; }
+  .empty { padding: 18px 8px; text-align: center; color: #6e7781; font-size: 12px; }
+  footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-top: 1px solid #e5e9ee;
+    background: #f6f8fa;
+    font-size: 11px;
+    color: #6e7781;
+  }
+  footer a { color: #0b5cad; text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">PassVault</div>
+    <div class="head-actions">
+      <button id="btn-sync" class="icon-btn" title="立即同步" hidden>同步</button>
+      <button id="btn-lock" class="icon-btn" title="锁定保险库" hidden>锁定</button>
+      <button id="btn-options" class="icon-btn" title="设置">设置</button>
+    </div>
+  </header>
+  <div id="msg" class="msg" hidden></div>
+
+  <section id="view-locked">
+    <p class="tip" id="lock-tip">输入保险库主密码解锁</p>
+    <form id="unlock-form">
+      <input id="password" type="password" placeholder="主密码" autocomplete="current-password" autofocus>
+      <button type="submit" id="btn-unlock" class="primary">解锁</button>
+    </form>
+    <p class="hint" id="lock-hint"></p>
+  </section>
+
+  <section id="view-unlocked" hidden>
+    <input id="search" type="search" placeholder="搜索标题、账号、网址…">
+    <div id="list" class="list"></div>
+  </section>
+
+  <footer>
+    <span id="status-line">未连接</span>
+    <a href="#" id="link-options">设置 / 本地导入</a>
+  </footer>
+</div>
+<script src="popup.js"></script>
+</body>
+</html>

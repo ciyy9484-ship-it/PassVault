@@ -1,0 +1,24 @@
+{
+  "name": "browser-ext",
+  "version": "1.0.0",
+  "description": "PassVault 密码保险库浏览器扩展（MV3）：网页填充账号密码与 TOTP，与 Android 端共用 passvault.kdbx",
+  "main": "index.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "test": "node test/fields.mjs && node test/kdbx-roundtrip.mjs && node test/webdav.mjs && node test/service-worker.mjs",
+    "test:e2e": "node test/browser-e2e.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "argon2-browser": "^1.18.0",
+    "hash-wasm": "^4.13.0",
+    "kdbxweb": "^2.1.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.3.0"
+  }
+}

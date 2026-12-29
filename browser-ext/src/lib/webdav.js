@@ -1,0 +1,473 @@
+/**
+ * WebDAV 客户端：与 Android 端 WebDavClient.kt 行为对齐。
+ *
+ * 关键行为（保证多端同时用同一份 KDBX 不互相覆盖）：
+ * - 默认只允许 https；本机回环（localhost/127.0.0.1/::1）允许 http
+ * - GET 跟随重定向（最多 3 跳）：同源保留 Authorization，跨源剥离认证头（302 到 CDN 场景）
+ * - 下载时记录同源的强 ETag / Last-Modified，用于条件写入
+ * - 写入：COPY 备份 .bak（尽力）→ PUT 临时文件 → MOVE 覆盖（不支持时回退直接条件 PUT）
+ * - MOVE 前用 PROPFIND 复核正式文件元数据，与下载时不一致则 412
+ * - 新建（远端不存在）用 PUT If-None-Match: *
+ * - 上传后回读校验 KDBX 文件头，失败尽量回滚
+ */
+(function (root) {
+  'use strict';
+
+  class DavError extends Error {
+    constructor(code, message) {
+      super(message);
+      this.name = 'DavError';
+      this.code = code;
+    }
+  }
+
+  const KDBX_MAGIC = [0x03, 0xd9, 0xa2, 0x9a];
+  const GZIP_MAGIC = [0x1f, 0x8b];
+
+  function isKdbx(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (b.length < 64) return false;
+    // KDBX4 文件可能是 gzip 压缩的（kdbxweb 保存默认会压缩）
+    const magic = b[0] === GZIP_MAGIC[0] && b[1] === GZIP_MAGIC[1] ? null : KDBX_MAGIC;
+    if (magic === null) return true; // gzip 头看起来正常，进一步校验交给解码环节
+    return magic.every((v, i) => b[i] === v);
+  }
+
+  function toUint8(value) {
+    if (value instanceof Uint8Array) return value;
+    if (value instanceof ArrayBuffer) return new Uint8Array(value);
+    if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    throw new Error('期望二进制数据');
+  }
+
+  function isLoopback(host) {
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  }
+
+  /** 服务器地址策略（对齐 UrlPolicy.kt） */
+  function validateServerUrl(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return '请填写服务器地址';
+    let url;
+    try {
+      url = new URL(text);
+    } catch (_) {
+      return '地址格式不正确（需要完整 URL，例如 https://dav.example.com）';
+    }
+    if (url.protocol === 'https:') return null;
+    if (url.protocol === 'http:' && isLoopback(url.hostname)) return null;
+    if (url.protocol === 'http:') return '只允许 https://（本机 localhost / 127.0.0.1 可用 http）';
+    return '只支持 http(s) 地址';
+  }
+
+  function normalizeDir(dir) {
+    const clean = String(dir || '').trim().replace(/^\/+/, '').replace(/\/+$/, '');
+    return clean || 'passvault';
+  }
+
+  function base64Utf8(str) {
+    const bytes = new TextEncoder().encode(str);
+    let binary = '';
+    for (const b of bytes) binary += String.fromCharCode(b);
+    return btoa(binary);
+  }
+
+  function friendly(code, action) {
+    switch (code) {
+      case 401: return action + '失败：账号或密码错误（401）';
+      case 403: return action + '失败：服务器拒绝访问（403）';
+      case 404: return action + '失败：文件或目录不存在（404）';
+      case 409: return action + '失败：目录不存在（409）';
+      case 412: return action + '失败：文件已被其他设备更新（412）';
+      case 423: return action + '失败：文件被锁定（423）';
+      case 507: return action + '失败：网盘空间不足（507）';
+      default:
+        if (code >= 500 && code <= 599) return action + '失败：服务器错误（' + code + '）';
+        return action + '失败：HTTP ' + code;
+    }
+  }
+
+  function stripQuery(url) {
+    try {
+      return new URL(url).origin + new URL(url).pathname;
+    } catch (_) {
+      return url;
+    }
+  }
+
+  function strongEtag(etag) {
+    if (!etag) return null;
+    const t = etag.trim();
+    if (t.startsWith('W/')) return null; // 弱 ETag 不能用于 If-Match
+    return t;
+  }
+
+  function sameEtag(a, b) {
+    return String(a || '').trim() === String(b || '').trim();
+  }
+
+  class WebDavClient {
+    /**
+     * @param {{url:string,user?:string,pass?:string,dir?:string}} config
+     */
+    constructor(config) {
+      const err = validateServerUrl(config && config.url);
+      if (err) throw new Error(err);
+      this.cfg = {
+        url: String(config.url).trim().replace(/\/+$/, ''),
+        user: config.user || '',
+        pass: config.pass || '',
+        dir: normalizeDir(config.dir),
+      };
+    }
+
+    base() { return this.cfg.url; }
+    dirUrl() { return this.cfg.url + '/' + this.cfg.dir; }
+    kdbxUrl() { return this.dirUrl() + '/passvault.kdbx'; }
+    backupUrl() { return this.dirUrl() + '/passvault.kdbx.bak'; }
+    tmpUrl() {
+      const id = Math.random().toString(36).slice(2, 10);
+      return this.dirUrl() + '/passvault.kdbx.upload-' + id;
+    }
+
+    authHeader() {
+      if (!this.cfg.user && !this.cfg.pass) return null;
+      return 'Basic ' + base64Utf8(this.cfg.user + ':' + this.cfg.pass);
+    }
+
+    async request(url, method, body, headers, opts) {
+      const options = opts || {};
+      const auth = this.authHeader();
+      const h = new Headers(headers || {});
+      if (!h.has('User-Agent')) h.set('User-Agent', 'passvault/Extension');
+      if (auth && options.withAuth !== false) h.set('Authorization', auth);
+      // 用普通对象传头：Node undici 对 Headers 实例的 content-length 处理有 bug（invalid content-length header）
+      const init = { method, headers: Object.fromEntries(h.entries()), redirect: 'manual' };
+      if (body != null) init.body = body;
+      try {
+        return await fetch(url, init);
+      } catch (e) {
+        const cause = e && e.cause ? (e.cause.code || e.cause.message || String(e.cause)) : '';
+        throw new Error('网络请求失败（' + method + '）：' + ((e && e.message) || e) + (cause ? ' · ' + cause : ''));
+      }
+    }
+
+    async readBody(resp, limit) {
+      const max = limit || 64 * 1024 * 1024;
+      const buf = await resp.arrayBuffer();
+      if (buf.byteLength > max) throw new Error('响应过大');
+      return new Uint8Array(buf);
+    }
+
+    /** 跟随 3xx，最多 3 跳；同源保留认证，跨源剥离 */
+    async follow(resp, action) {
+      let current = resp;
+      let hops = 0;
+      while (current.status >= 300 && current.status < 400 && hops < 3) {
+        const loc = current.headers.get('Location');
+        if (!loc) break;
+        const fromUrl = new URL(current.url);
+        const nextUrl = new URL(loc, current.url);
+        const sameOrigin =
+          nextUrl.protocol === fromUrl.protocol &&
+          nextUrl.hostname === fromUrl.hostname &&
+          nextUrl.port === fromUrl.port;
+        // 销毁旧响应体
+        try { await current.arrayBuffer(); } catch (_) {}
+        current = await this.request(
+          nextUrl.toString(),
+          'GET',
+          null,
+          sameOrigin ? {} : { Authorization: '' }, // 跨源剥离认证
+          { withAuth: sameOrigin },
+        );
+        hops++;
+      }
+      return current;
+    }
+
+    /** 读取文件元数据（PROPFIND Depth: 0），不存在返回 null，服务器不支持返回 null */
+    async metaOf(url) {
+      try {
+        const resp = await this.request(url, 'PROPFIND', null, { Depth: '0' });
+        if (resp.status === 404) return null;
+        if (resp.status !== 207 && resp.status >= 400) return null;
+        const xml = await resp.text();
+        return parseMultistatusMeta(xml);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    /** 文件是否存在（用于 404 时区分「真没有」和「下载被拦截」） */
+    async exists() {
+      try {
+        const resp = await this.request(this.kdbxUrl(), 'PROPFIND', null, { Depth: '0' });
+        return resp.status === 207 || resp.ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    /**
+     * 下载远端 KDBX。
+     * @returns {Promise<{bytes:Uint8Array, etag:string|null, lastModified:string|null}|null>}
+     */
+    async getKdbx() {
+      const target = new URL(this.kdbxUrl());
+      let resp = await this.request(this.kdbxUrl(), 'GET', null, { Accept: 'application/octet-stream' });
+      resp = await this.follow(resp, '下载');
+      if (resp.status === 404) {
+        if (await this.exists()) {
+          throw new Error('下载失败：文件存在但读取被拒绝（404），请稍后重试或检查网盘权限');
+        }
+        return null;
+      }
+      if (!resp.ok) throw new DavError(resp.status, friendly(resp.status, '下载'));
+      const bytes = await this.readBody(resp);
+      const finalUrl = new URL(resp.url || this.kdbxUrl());
+      const sameOrigin =
+        finalUrl.protocol === target.protocol &&
+        finalUrl.hostname === target.hostname &&
+        finalUrl.port === target.port;
+      return {
+        bytes,
+        etag: sameOrigin ? strongEtag(resp.headers.get('ETag')) : null,
+        lastModified: sameOrigin ? resp.headers.get('Last-Modified') : null,
+      };
+    }
+
+    /** 创建目录（支持多级 dir）；已存在等情况忽略 */
+    async ensureDir() {
+      const segments = this.cfg.dir.split('/').filter(Boolean);
+      let acc = this.base();
+      for (const seg of segments) {
+        acc += '/' + seg;
+        try {
+          const resp = await this.request(acc, 'MKCOL');
+          if (!resp.ok && resp.status !== 405 && resp.status !== 301 && resp.status !== 302) {
+            // 忽略，由后续上传报错
+          }
+          await resp.arrayBuffer().catch(() => {});
+        } catch (_) {
+          // 创建目录失败继续尝试上传
+        }
+      }
+    }
+
+    async putBytes(url, bytes, headers, action) {
+      const h = new Headers(headers || {});
+      h.set('Content-Type', 'application/x-kdbx');
+      // 不手动设 Content-Length：浏览器把它当 forbidden header 忽略，Node undici 对显式 content-length 有校验 bug
+      const resp = await this.request(url, 'PUT', bytes, h);
+      if (!resp.ok) throw new DavError(resp.status, friendly(resp.status, action || '上传'));
+      await resp.arrayBuffer().catch(() => {});
+    }
+
+    async deleteQuiet(url) {
+      try {
+        const resp = await this.request(url, 'DELETE');
+        await resp.arrayBuffer().catch(() => {});
+        return resp.ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async verifyUploaded(rollback) {
+      let ok = false;
+      try {
+        let resp = await this.request(this.kdbxUrl(), 'GET', null, { Accept: 'application/x-kdbx' });
+        resp = await this.follow(resp, '校验上传');
+        if (resp.ok) {
+          const bytes = await this.readBody(resp);
+          ok = isKdbx(bytes);
+        }
+      } catch (_) {
+        ok = false;
+      }
+      if (ok) return;
+      const rolledBack = rollback ? await rollback().catch(() => false) : false;
+      throw new Error(
+        rolledBack
+          ? '上传后校验失败，已回滚到上传前的状态；请检查网盘状态后重试'
+          : '上传后校验失败（远端文件可能不完整），且无法回滚；请手动检查 passvault.kdbx 与 .bak',
+      );
+    }
+
+    /**
+     * 上传 KDBX。
+     * @param {Uint8Array|ArrayBuffer} bytes
+     * @param {{ifMatch?:string|null, ifUnmodifiedSince?:string|null, createOnly?:boolean}} opts
+     */
+    async putKdbx(bytes, opts) {
+      const b = toUint8(bytes);
+      const { ifMatch = null, ifUnmodifiedSince = null, createOnly = false } = opts || {};
+
+      await this.ensureDir();
+
+      if (createOnly) {
+        const meta = await this.metaOf(this.kdbxUrl());
+        if (meta) throw new DavError(412, '文件已被其他设备创建（412），本次未覆盖；请重新同步合并');
+        const h = new Headers();
+        h.set('If-None-Match', '*');
+        let resp;
+        try {
+          resp = await this.request(this.kdbxUrl(), 'PUT', b, h);
+        } catch (e) {
+          throw e;
+        }
+        if (resp.status === 412) throw new DavError(412, '文件已被其他设备创建（412），本次未覆盖；请重新同步合并');
+        if (!resp.ok) throw new DavError(resp.status, friendly(resp.status, '上传'));
+        await resp.arrayBuffer().catch(() => {});
+        await this.verifyUploaded(async () => this.deleteQuiet(this.kdbxUrl()));
+        return;
+      }
+
+      // 1) 尽力留一份服务端备份
+      await this.backupBestEffort();
+
+      // 2) 上传临时文件
+      const tmp = this.tmpUrl();
+      try {
+        await this.putBytes(tmp, b, null, '上传临时文件');
+      } catch (e) {
+        await this.deleteQuiet(tmp);
+        throw e;
+      }
+
+      // 3) MOVE 前用 PROPFIND 复核正式文件没被别人改过
+      const meta = await this.metaOf(this.kdbxUrl());
+      const etagMismatch = ifMatch != null && meta && meta.etag != null && !sameEtag(meta.etag, ifMatch);
+      const timeMismatch =
+        ifMatch == null && ifUnmodifiedSince != null && meta && meta.lastModified != null &&
+        meta.lastModified !== ifUnmodifiedSince;
+      if (etagMismatch || timeMismatch) {
+        await this.deleteQuiet(tmp);
+        throw new DavError(412, '文件已被其他设备更新（412），本次未覆盖；请重新同步合并');
+      }
+
+      // 4) MOVE 覆盖
+      if (await this.safeMove(tmp, false)) {
+        await this.verifyUploaded(async () => {
+          // 回滚：从 .bak 恢复（仅当备份存在）
+          return this.restoreFromBackup();
+        });
+        return;
+      }
+
+      // 5) MOVE 不支持 → 回退直接条件 PUT
+      await this.deleteQuiet(tmp);
+      await this.putDirect(b, meta, ifMatch, ifUnmodifiedSince);
+      await this.verifyUploaded(async () => this.restoreFromBackup());
+    }
+
+    /** COPY 正式文件 → .bak；不支持就放弃 */
+    async backupBestEffort() {
+      try {
+        const h = new Headers();
+        h.set('Destination', this.backupUrl());
+        h.set('Overwrite', 'T');
+        const resp = await this.request(this.kdbxUrl(), 'COPY', null, h);
+        await resp.arrayBuffer().catch(() => {});
+        return resp.ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async restoreFromBackup() {
+      try {
+        // 先把 .bak 复制回临时文件再 MOVE 覆盖（部分服务器 MOVE 到已存在文件需要 Overwrite）
+        const tmp = this.tmpUrl();
+        const h1 = new Headers();
+        h1.set('Destination', tmp);
+        h1.set('Overwrite', 'T');
+        const c = await this.request(this.backupUrl(), 'COPY', null, h1);
+        await c.arrayBuffer().catch(() => {});
+        if (!c.ok) return false;
+        const h2 = new Headers();
+        h2.set('Destination', this.kdbxUrl());
+        h2.set('Overwrite', 'T');
+        const m = await this.request(tmp, 'MOVE', null, h2);
+        await m.arrayBuffer().catch(() => {});
+        if (!m.ok) {
+          await this.deleteQuiet(tmp);
+          return false;
+        }
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    /** 尝试 MOVE；成功后返回 true，不支持（405/501/500 等）返回 false */
+    async safeMove(fromUrl, overwrite) {
+      try {
+        const h = new Headers();
+        h.set('Destination', this.kdbxUrl());
+        h.set('Overwrite', overwrite ? 'T' : 'T');
+        const resp = await this.request(fromUrl, 'MOVE', null, h);
+        await resp.arrayBuffer().catch(() => {});
+        return resp.ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    /** 直接条件 PUT 覆盖正式文件（MOVE 不可用时的回退） */
+    async putDirect(bytes, meta, ifMatch, ifUnmodifiedSince) {
+      const h = new Headers();
+      const etag = ifMatch != null ? (meta && meta.etag ? meta.etag : ifMatch) : null;
+      if (etag != null) h.set('If-Match', etag);
+      else if (ifUnmodifiedSince != null) h.set('If-Unmodified-Since', ifUnmodifiedSince);
+      const resp = await this.request(this.kdbxUrl(), 'PUT', bytes, h);
+      if (resp.status === 412) {
+        await resp.arrayBuffer().catch(() => {});
+        throw new DavError(412, '文件已被其他设备更新（412），本次未覆盖；请重新同步合并');
+      }
+      if (!resp.ok) throw new DavError(resp.status, friendly(resp.status, '上传'));
+      await resp.arrayBuffer().catch(() => {});
+    }
+
+    /** 测试连接：PROPFIND 目标目录（404 也视为服务器可达） */
+    async test() {
+      const resp = await this.request(this.dirUrl(), 'PROPFIND', null, { Depth: '0' });
+      await resp.arrayBuffer().catch(() => {});
+      if (resp.status === 207 || resp.ok) return;
+      if (resp.status === 404) return;
+      throw new DavError(resp.status, friendly(resp.status, '测试连接'));
+    }
+
+    async mkcol() {
+      await this.ensureDir();
+    }
+  }
+
+  /** 解析 PROPFIND multistatus 响应体里的 getetag / getlastmodified */
+  function parseMultistatusMeta(xml) {
+    if (!xml) return null;
+    // 取第一个 <response> 里的属性
+    const responseMatch = /<(?:[\w-]+:)?response[\s>][\s\S]*?<\/(?:[\w-]+:)?response>/i.exec(xml);
+    const body = responseMatch ? responseMatch[0] : xml;
+    const etagMatch = /<(?:[\w-]+:)?getetag[^>]*>([^<]*)<\/(?:[\w-]+:)?getetag>/i.exec(body);
+    const lastModMatch = /<(?:[\w-]+:)?getlastmodified[^>]*>([^<]*)<\/(?:[\w-]+:)?getlastmodified>/i.exec(body);
+    const decode = (s) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+    return {
+      etag: etagMatch ? decode(etagMatch[1]) || null : null,
+      lastModified: lastModMatch ? decode(lastModMatch[1]) || null : null,
+    };
+  }
+
+  const api = {
+    WebDavClient,
+    DavError,
+    validateServerUrl,
+    normalizeDir,
+    isKdbx,
+    parseMultistatusMeta,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  (root.PV = root.PV || {}).webdav = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
