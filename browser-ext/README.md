@@ -136,7 +136,9 @@ npm run test:e2e     # Edge headless 加载真实扩展实测（需要本机 Edg
 ## 安全说明与已知限制
 
 - 主密码只保存在 `chrome.storage.session`（浏览器会话内存），关闭浏览器或点「锁定」即清除；本地缓存是加密后的 KDBX 字节（`chrome.storage.local`）。
+- WebDAV 应用密码用主密码（PVLT：PBKDF2-HMAC-SHA256 310000 次 + AES-256-GCM）加密后存为 `pvConfig.davPassEnc`，`chrome.storage.local` 里不存明文；解锁后明文只放 `chrome.storage.session`（内存），锁定即清除。未解锁时保存的新密码先暂存在 `storage.session`，解锁后用主密码加密落盘；旧版明文配置在解锁时自动迁移为密文。
 - 浮层与保存提示使用 closed shadow DOM，页面脚本无法读取其中的 DOM；但填充后的值会进入页面输入框，这是任何填充类扩展的固有边界。
-- 弹窗「复制密码 / TOTP」写入系统剪贴板后不会自动清除（Android 端有 45 秒自动清除；浏览器扩展受剪贴板权限限制未实现）。
+- 弹窗「复制密码 / TOTP」等复制后会调度 30 秒后自动清空剪贴板（`clipboardRead` + `clipboardWrite`）：后台 alarm 到期先尝试 offscreen 清空（多数浏览器里 offscreen 不是聚焦文档写不了剪贴板，会保留待清除记录），popup 仍打开时 30 秒定时清，或在下次打开 popup / 点「锁定」时校验剪贴板内容仍是复制的那段文本后清空（内容已被替换则不动）。
+- 详情页点「显示」查看密码/敏感字段后，明文 30 秒自动隐藏回掩码。
 - 保存提示在提交登录表单时触发；若登录失败用户点「不保存」即可。跨页面跳转的待保存信息暂存在 `chrome.storage.session`，10 分钟过期。
 - 图标为脚本生成的简易锁形图标，可在 `src/icons/` 替换为正式设计稿。

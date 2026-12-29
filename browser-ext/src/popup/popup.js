@@ -142,11 +142,41 @@ import '../lib/types.js';
   }
 
   async function copyText(text, label) {
+    const value = String(text == null ? '' : text);
     try {
-      await navigator.clipboard.writeText(String(text == null ? '' : text));
-      toast('已复制' + (label || ''), 'ok');
+      await navigator.clipboard.writeText(value);
+      if (value) {
+        send({ type: 'pv:clipboard-clear-later', text: value });
+        setTimeout(() => clearClipboardIfPending(false), 30000);
+      }
+      toast('已复制' + (label || '') + '（30 秒后自动清空剪贴板）', 'ok');
     } catch (e) {
       toast('复制失败：' + ((e && e.message) || e), 'error');
+    }
+  }
+
+  // 剪贴板里还留着待清除的敏感内容时（超过 30 秒，或 force）清空；popup 打开时 / 复制后 30 秒触发
+  async function clearClipboardIfPending(force) {
+    try {
+      const r = await chrome.storage.session.get('pvClipboardPending');
+      const pending = r && r.pvClipboardPending;
+      if (!pending || !pending.text) return false;
+      if (!force && Date.now() - (pending.at || 0) < 30000) return false;
+      let cur = '';
+      try {
+        cur = await navigator.clipboard.readText();
+      } catch (_) {
+        return false;
+      }
+      if (cur !== pending.text) {
+        await send({ type: 'pv:clipboard-clear-done' });
+        return false;
+      }
+      await navigator.clipboard.writeText('');
+      await send({ type: 'pv:clipboard-clear-done' });
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -717,11 +747,20 @@ import '../lib/types.js';
           if (row.kind === 'SECRET') {
             const toggle = el('button', null, '显示');
             toggle.type = 'button';
-            toggle.addEventListener('click', () => {
-              shown = !shown;
+            let hideTimer = null;
+            const applyShown = (next) => {
+              shown = next;
               valueEl.textContent = shown ? row.value : '••••••';
               toggle.textContent = shown ? '隐藏' : '显示';
-            });
+              if (hideTimer) clearTimeout(hideTimer);
+              hideTimer = null;
+              if (shown) {
+                // 明文只显示 30 秒，之后自动隐藏
+                hideTimer = setTimeout(() => applyShown(false), 30000);
+                state.timers.push(hideTimer);
+              }
+            };
+            toggle.addEventListener('click', () => applyShown(!shown));
             acts.appendChild(toggle);
           }
           const copy = el('button', null, '复制');
@@ -1682,6 +1721,7 @@ import '../lib/types.js';
         url.value = cfg.davUrl || '';
         user.value = cfg.davUser || '';
         pass.value = cfg.davPass || '';
+        pass.placeholder = !cfg.davPass && cfg.hasDavPass ? '已保存（留空保持不变）' : '';
         dir.value = cfg.davDir || 'passvault';
       });
       const formCfg = () => ({ davUrl: url.value.trim(), davUser: user.value, davPass: pass.value, davDir: dir.value.trim() || 'passvault' });
@@ -1698,7 +1738,7 @@ import '../lib/types.js';
         const res = await send({ type: 'pv:config-save', config: formCfg() });
         save.disabled = false;
         if (res && res.ok) {
-          setMsg('配置已保存', 'ok');
+          setMsg(res.pendingPassEncrypt ? '配置已保存（解锁后加密保存 WebDAV 密码）' : '配置已保存', 'ok');
           await refreshStatusOnly();
         } else setMsg((res && res.error) || '保存失败', 'error');
       });
@@ -2123,6 +2163,7 @@ import '../lib/types.js';
     }
 
     $('btn-lock').addEventListener('click', async () => {
+      await clearClipboardIfPending(true);
       await send({ type: 'pv:lock' });
       state.sub = null;
       state.subHistory = [];
@@ -2201,6 +2242,7 @@ import '../lib/types.js';
       }
     } catch (_) {}
     await refresh();
+    clearClipboardIfPending(false);
   }
 
   init();

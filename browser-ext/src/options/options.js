@@ -68,6 +68,7 @@
     $('dav-url').value = cfg.davUrl || '';
     $('dav-user').value = cfg.davUser || '';
     $('dav-pass').value = cfg.davPass || '';
+    $('dav-pass').placeholder = !cfg.davPass && cfg.hasDavPass ? '已保存（留空保持不变）' : '';
     $('dav-dir').value = cfg.davDir || 'passvault';
   }
 
@@ -87,7 +88,7 @@
     const res = await send({ type: 'pv:config-save', config: cfg });
     $('btn-save').disabled = false;
     if (res && res.ok) {
-      showMsg('config-msg', '配置已保存', 'ok');
+      showMsg('config-msg', res.pendingPassEncrypt ? '配置已保存（解锁后加密保存 WebDAV 密码）' : '配置已保存', 'ok');
       await refreshStatus();
     } else {
       showMsg('config-msg', (res && res.error) || '保存失败', 'error');

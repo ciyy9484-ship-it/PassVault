@@ -592,6 +592,60 @@ async function main() {
       const detailText = await p.eval(`document.getElementById('subpage').textContent`);
       assert(detailText.includes('e2euser') && detailText.includes('https://e2e.example.com'), '详情页显示账号与网址');
       assert(detailText.includes('••••••'), '详情页密码默认掩码');
+
+      // 点「显示」看明文，30 秒后自动隐藏（测试里把 30000ms 的 setTimeout 加速到 400ms）
+      {
+        await p.eval(`(() => {
+          window.__origSetTimeout = window.setTimeout;
+          window.setTimeout = function (fn, ms) {
+            return window.__origSetTimeout(fn, ms === 30000 ? 400 : ms);
+          };
+          const row = [...document.querySelectorAll('#subpage .field-row')].find((r) => { const l = r.querySelector('.field-label'); return l && l.textContent === '密码'; });
+          const btn = [...row.querySelectorAll('.field-actions button')].find((b) => b.textContent === '显示');
+          btn.click();
+        })()`);
+        await waitFor(async () => (await p.eval(`document.getElementById('subpage').textContent.includes('e2epass#2026')`)), 3000, '点击显示出现明文密码');
+        assert(true, '点「显示」后显示明文密码');
+        await waitFor(
+          async () => (await p.eval(`!document.getElementById('subpage').textContent.includes('e2epass#2026') && document.getElementById('subpage').textContent.includes('••••••')`)),
+          3000,
+          '明文自动隐藏',
+        );
+        assert(true, '显示 30 秒后自动隐藏回掩码');
+        await p.eval(`window.setTimeout = window.__origSetTimeout`);
+      }
+
+      // 复制密码后调度 30 秒自动清空剪贴板（记录只放 storage.session，并创建清除 alarm）
+      {
+        await p.eval(`(() => {
+          const row = [...document.querySelectorAll('#subpage .field-row')].find((r) => { const l = r.querySelector('.field-label'); return l && l.textContent === '密码'; });
+          const btn = [...row.querySelectorAll('.field-actions button')].find((b) => b.textContent === '复制');
+          btn.click();
+        })()`);
+        await waitFor(
+          async () =>
+            await p.eval(
+              `chrome.storage.session.get('pvClipboardPending').then((r) => !!(r.pvClipboardPending && r.pvClipboardPending.text === 'e2epass#2026'))`,
+            ),
+          5000,
+          '剪贴板待清除记录',
+        );
+        assert(true, '复制密码后写入待清除剪贴板记录（storage.session）');
+        const hasAlarm = await p.eval(`chrome.alarms.get('pv-clipboard-clear').then((a) => !!a)`);
+        assert(hasAlarm === true, '复制后创建剪贴板清除 alarm');
+        // 模拟 30 秒到期后重新打开 popup：popup 打开时清空剪贴板里的敏感内容
+        await p.eval(`chrome.storage.session.get('pvClipboardPending').then((r) => chrome.storage.session.set({ pvClipboardPending: { text: r.pvClipboardPending.text, at: Date.now() - 60000 } }))`);
+        const p2 = await openTab('chrome-extension://' + extId + '/popup/popup.html');
+        await waitFor(
+          async () => (await p2.eval(`navigator.clipboard.readText().then((t) => t === '').catch(() => false)`)),
+          8000,
+          '打开 popup 时清理过期剪贴板',
+        );
+        const pendingAfter = await p2.eval(`chrome.storage.session.get('pvClipboardPending').then((r) => !r.pvClipboardPending)`);
+        assert(pendingAfter === true, '过期剪贴板内容在打开 popup 时被清空并删除待清除记录');
+        p2.close();
+      }
+
       await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
       await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
 

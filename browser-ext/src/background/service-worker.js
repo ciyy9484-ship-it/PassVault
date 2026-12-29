@@ -38,6 +38,14 @@ const PENDING_BINARIES_KEY = 'pvPendingBinaries';
 const LAST_ACTIVE_KEY = 'pvLastActiveAt';
 
 const DEFAULT_CONFIG = { davUrl: '', davUser: '', davPass: '', davDir: 'passvault' };
+// 解锁后解密出的 WebDAV 密码（仅 storage.session 内存，锁定时清除）
+const DAV_PASS_KEY = 'pvDavPass';
+// 未解锁时保存的新 WebDAV 密码暂存（仅 storage.session 内存），解锁后用主密码加密写入 pvConfig
+const PENDING_DAV_PASS_KEY = 'pvPendingDavPass';
+// 复制敏感内容后待清除的剪贴板记录（storage.session，仅内存）
+const CLIPBOARD_PENDING_KEY = 'pvClipboardPending';
+const CLIPBOARD_ALARM = 'pv-clipboard-clear';
+const CLIPBOARD_CLEAR_DELAY_MS = 30 * 1000;
 
 function pv() {
   return globalThis.PV;
@@ -45,20 +53,81 @@ function pv() {
 
 // ---------- 存储 ----------
 
-async function getConfig() {
+async function getRawConfig() {
   const r = await chrome.storage.local.get(CONFIG_KEY);
   return { ...DEFAULT_CONFIG, ...(r[CONFIG_KEY] || {}) };
 }
 
-async function setConfig(cfg) {
+async function encryptDavPass(mainPassword, davPass) {
+  // pvlt.decrypt 会把明文 JSON.parse 回值，所以这里 JSON.stringify 一下
+  const bytes = await pv().pvlt.encrypt(mainPassword, JSON.stringify(String(davPass)));
+  return toBase64(bytes);
+}
+
+async function decryptDavPass(mainPassword, enc) {
+  if (!mainPassword || !enc) return '';
+  try {
+    const v = await pv().pvlt.decrypt(mainPassword, fromBase64(enc));
+    return typeof v === 'string' ? v : String(v == null ? '' : v);
+  } catch (_) {
+    return '';
+  }
+}
+
+/** 写配置：WebDAV 密码只存主密码加密后的密文（davPassEnc），不把明文写进 storage.local */
+async function storeConfig(cfg, davPassEnc, legacyDavPass) {
   const clean = {
     davUrl: String(cfg.davUrl || '').trim(),
     davUser: String(cfg.davUser || ''),
-    davPass: String(cfg.davPass || ''),
     davDir: String(cfg.davDir || 'passvault').trim() || 'passvault',
   };
+  if (davPassEnc) clean.davPassEnc = davPassEnc;
+  if (legacyDavPass) clean.davPass = legacyDavPass;
   await chrome.storage.local.set({ [CONFIG_KEY]: clean });
   return clean;
+}
+
+/**
+ * 取配置（含解密后的 davPass，供扩展内部使用）：
+ * - 已解锁：从 session 内存（pvDavPass）取；旧版明文/密文兜底
+ * - 未解锁：只返回未解锁前暂存的新密码；已保存的密文无法解密 → davPass 为空、hasDavPass=true
+ * - 兼容旧版明文 pvConfig.davPass：原样返回，解锁成功后迁移为密文
+ */
+async function getConfig() {
+  const raw = await getRawConfig();
+  const out = {
+    davUrl: raw.davUrl || '',
+    davUser: raw.davUser || '',
+    davDir: raw.davDir || 'passvault',
+    davPass: '',
+    hasDavPass: !!(raw.davPassEnc || raw.davPass),
+  };
+  const r = await chrome.storage.session.get([DAV_PASS_KEY, PENDING_DAV_PASS_KEY, SESSION_META_KEY]);
+  if (r[SESSION_META_KEY]) {
+    if (r[DAV_PASS_KEY]) out.davPass = r[DAV_PASS_KEY];
+    else if (raw.davPass) {
+      out.davPass = raw.davPass;
+      if (!raw.davPassEnc) {
+        // 升级场景：已解锁时顺手把旧版明文迁移为密文，之后 local 里不再留明文
+        const s = await chrome.storage.session.get(SESSION_KEY);
+        const session = s[SESSION_KEY] || null;
+        if (session && session.password) {
+          try {
+            const enc = await encryptDavPass(session.password, raw.davPass);
+            await storeConfig(raw, enc);
+            await chrome.storage.session.set({ [DAV_PASS_KEY]: raw.davPass });
+          } catch (_) {}
+        }
+      }
+    } else if (raw.davPassEnc) {
+      const s = await chrome.storage.session.get(SESSION_KEY);
+      const session = s[SESSION_KEY] || null;
+      if (session && session.password) out.davPass = await decryptDavPass(session.password, raw.davPassEnc);
+    }
+  } else if (r[PENDING_DAV_PASS_KEY]) {
+    out.davPass = r[PENDING_DAV_PASS_KEY];
+  }
+  return out;
 }
 
 async function getCache() {
@@ -110,7 +179,14 @@ async function setSession(session) {
       [SESSION_META_KEY]: { unlockedAt: session.unlockedAt || Date.now(), count: activeCount(session.vault) },
     });
   } else {
-    await chrome.storage.session.remove([SESSION_KEY, SESSION_META_KEY, LAST_ACTIVE_KEY]);
+    await chrome.storage.session.remove([
+      SESSION_KEY,
+      SESSION_META_KEY,
+      LAST_ACTIVE_KEY,
+      DAV_PASS_KEY,
+      PENDING_DAV_PASS_KEY,
+      CLIPBOARD_PENDING_KEY,
+    ]);
     invalidateBinariesCache();
   }
 }
@@ -213,6 +289,7 @@ async function maybeAutoLock() {
     const r = await chrome.storage.session.get(LAST_ACTIVE_KEY);
     const last = Number(r[LAST_ACTIVE_KEY]) || session.unlockedAt || 0;
     if (last && Date.now() - last > prefs.autoLockMin * 60000) {
+      await clearPendingClipboard().catch(() => {});
       await setSession(null);
       return true;
     }
@@ -536,6 +613,7 @@ function initUpdateScheduling() {
     if (chrome.alarms && chrome.alarms.onAlarm) {
       chrome.alarms.onAlarm.addListener((alarm) => {
         if (alarm && alarm.name === UPDATE_ALARM) checkForUpdate().catch(() => {});
+        if (alarm && alarm.name === CLIPBOARD_ALARM) clearPendingClipboard().catch(() => {});
       });
     }
   } catch (_) {}
@@ -546,7 +624,7 @@ function initUpdateScheduling() {
 // ---------- 业务 ----------
 
 async function getStatus() {
-  const cfg = await getConfig();
+  const cfg = await getRawConfig();
   const session = await getSession();
   const cache = await getCache();
   const prefs = await getPrefs();
@@ -572,15 +650,50 @@ async function getStatus() {
   };
 }
 
+async function saveConfig(msg) {
+  const incoming = msg.config || {};
+  const raw = await getRawConfig();
+  const meta = await chrome.storage.session.get(SESSION_META_KEY);
+  const unlocked = !!meta[SESSION_META_KEY];
+  const newPass = String(incoming.davPass || '');
+  let enc = raw.davPassEnc || '';
+  if (newPass) {
+    if (unlocked) {
+      const s = await chrome.storage.session.get(SESSION_KEY);
+      const session = s[SESSION_KEY] || null;
+      if (!session || !session.password) return { ok: false, error: '保险库已锁定，无法加密保存密码' };
+      enc = await encryptDavPass(session.password, newPass);
+      await chrome.storage.session.set({ [DAV_PASS_KEY]: newPass });
+      await chrome.storage.session.remove(PENDING_DAV_PASS_KEY);
+    } else {
+      // 未解锁时拿不到主密码：新密码先只放 storage.session（内存），解锁后加密写入 pvConfig
+      await chrome.storage.session.set({ [PENDING_DAV_PASS_KEY]: newPass });
+    }
+  }
+  // 留空保持原值：已有密文保留密文；旧版明文（无密文）原样保留，等解锁后迁移
+  const legacy = !newPass && !enc && raw.davPass ? raw.davPass : '';
+  await storeConfig(incoming, enc, legacy);
+  const status = await getStatus();
+  return { ...status, pendingPassEncrypt: !!newPass && !unlocked };
+}
+
 async function testConfig(cfg) {
   const webdav = pv().webdav;
   const err = webdav.validateServerUrl(cfg && cfg.davUrl);
   if (err) return { ok: false, error: err };
+  let pass = String((cfg && cfg.davPass) || '');
+  if (!pass) {
+    const saved = await getConfig();
+    pass = saved.davPass || '';
+    if (!pass && saved.hasDavPass) {
+      return { ok: false, error: '已保存的 WebDAV 密码需要先解锁保险库才能测试' };
+    }
+  }
   try {
     const client = new webdav.WebDavClient({
       url: cfg.davUrl,
       user: cfg.davUser,
-      pass: cfg.davPass,
+      pass,
       dir: cfg.davDir || 'passvault',
     });
     await client.test();
@@ -590,9 +703,37 @@ async function testConfig(cfg) {
   }
 }
 
+/** 解锁成功后收尾：明文 WebDAV 密码只放 storage.session；首次保存 / 旧明文 / 未解锁暂存的密码用主密码加密写入 pvConfig */
+async function finishUnlock(password, davPass, passSource, raw) {
+  if (davPass) await chrome.storage.session.set({ [DAV_PASS_KEY]: davPass });
+  if (davPass && passSource !== 'enc') {
+    const enc = await encryptDavPass(password, davPass);
+    await storeConfig(raw, enc);
+  } else if (raw.davPass) {
+    // 旧版明文：解锁后删掉明文（有密文则保留密文）
+    await storeConfig(raw, raw.davPassEnc || '');
+  }
+  if (passSource === 'pending') await chrome.storage.session.remove(PENDING_DAV_PASS_KEY);
+}
+
 async function unlock(password) {
   if (!password) return { ok: false, error: '请输入保险库密码' };
-  const cfg = await getConfig();
+  const raw = await getRawConfig();
+  const pendingR = await chrome.storage.session.get(PENDING_DAV_PASS_KEY);
+  let davPass = '';
+  let passSource = 'none';
+  if (pendingR[PENDING_DAV_PASS_KEY]) {
+    davPass = pendingR[PENDING_DAV_PASS_KEY];
+    passSource = 'pending';
+  } else if (raw.davPassEnc) {
+    davPass = await decryptDavPass(password, raw.davPassEnc);
+    if (!davPass) return { ok: false, error: '保险库密码错误' };
+    passSource = 'enc';
+  } else if (raw.davPass) {
+    davPass = raw.davPass;
+    passSource = 'legacy';
+  }
+  const cfg = { davUrl: raw.davUrl, davUser: raw.davUser, davDir: raw.davDir, davPass };
   const cache = await getCache();
 
   let remote = null;
@@ -617,6 +758,7 @@ async function unlock(password) {
       unlockedAt: Date.now(),
       offline: false,
     });
+    await finishUnlock(password, davPass, passSource, raw);
     await setCache({
       kdbx: toBase64(remote.bytes),
       etag: remote.etag || null,
@@ -644,6 +786,7 @@ async function unlock(password) {
       unlockedAt: Date.now(),
       offline: !!remoteErr,
     });
+    await finishUnlock(password, davPass, passSource, raw);
     return {
       ok: true,
       source: 'cache',
@@ -663,6 +806,47 @@ async function unlock(password) {
     ok: false,
     error: '尚未配置 WebDAV，也没有本地缓存；请先在设置里配置 WebDAV 或导入本地备份文件',
   };
+}
+
+// ---------- 剪贴板自动清除（复制敏感内容 30 秒后，若剪贴板内容未变则清空） ----------
+
+async function scheduleClipboardClear(text) {
+  const value = String(text == null ? '' : text);
+  if (!value) return { ok: true, scheduled: false };
+  await chrome.storage.session.set({ [CLIPBOARD_PENDING_KEY]: { text: value, at: Date.now() } });
+  try {
+    if (chrome.alarms && chrome.alarms.create) {
+      chrome.alarms.create(CLIPBOARD_ALARM, { when: Date.now() + CLIPBOARD_CLEAR_DELAY_MS });
+    }
+  } catch (_) {}
+  return { ok: true, scheduled: true };
+}
+
+async function clearPendingClipboard() {
+  const r = await chrome.storage.session.get(CLIPBOARD_PENDING_KEY);
+  const pending = r[CLIPBOARD_PENDING_KEY];
+  if (!pending) return { ok: true, cleared: false };
+  if (!pending.text || Date.now() - (pending.at || 0) > 10 * 60 * 1000) {
+    await chrome.storage.session.remove(CLIPBOARD_PENDING_KEY);
+    return { ok: true, cleared: false };
+  }
+  // offscreen document 不是聚焦文档，多数浏览器里写不了剪贴板；成功就清掉记录，失败则保留给 popup 打开时清理
+  try {
+    const res = await callOffscreen({ type: 'offscreen:clipboard-clear', text: pending.text });
+    if (res && res.cleared) {
+      await chrome.storage.session.remove(CLIPBOARD_PENDING_KEY);
+      return { ok: true, cleared: true };
+    }
+  } catch (_) {}
+  return { ok: true, cleared: false };
+}
+
+async function ackClipboardCleared() {
+  await chrome.storage.session.remove(CLIPBOARD_PENDING_KEY);
+  try {
+    if (chrome.alarms && chrome.alarms.clear) chrome.alarms.clear(CLIPBOARD_ALARM);
+  } catch (_) {}
+  return { ok: true };
 }
 
 async function getMatches(domain) {
@@ -1453,6 +1637,13 @@ async function changePassword(msg) {
   await setBaseHashes(vault);
   await setCache({ kdbx: enc.kdbx, etag, lastModified });
   await clearPendingBinaries(Object.keys(pending));
+  // 已保存的 WebDAV 密码密文是用旧主密码加密的，换成新主密码重新加密
+  if (cfg.davPass) {
+    try {
+      const newEnc = await encryptDavPass(newPw, cfg.davPass);
+      await storeConfig(cfg, newEnc);
+    } catch (_) {}
+  }
   return { ok: true };
 }
 
@@ -1597,16 +1788,16 @@ async function savePrefs(msg) {
 const HANDLERS = {
   'pv:status': () => getStatus(),
   'pv:config-get': async () => ({ ok: true, config: await getConfig() }),
-  'pv:config-save': async (msg) => {
-    await setConfig(msg.config || {});
-    return { ...(await getStatus()) };
-  },
+  'pv:config-save': (msg) => saveConfig(msg),
   'pv:config-test': (msg) => testConfig(msg.config || {}),
   'pv:unlock': (msg) => unlock(msg.password),
   'pv:lock': async () => {
+    await clearPendingClipboard().catch(() => {});
     await setSession(null);
     return { ok: true };
   },
+  'pv:clipboard-clear-later': (msg) => scheduleClipboardClear(msg.text),
+  'pv:clipboard-clear-done': () => ackClipboardCleared(),
   'pv:get-matches': (msg) => getMatches(msg.domain),
   'pv:get-credential': (msg) => getCredential(msg.id),
   'pv:totp': (msg) => getTotp(msg.id),

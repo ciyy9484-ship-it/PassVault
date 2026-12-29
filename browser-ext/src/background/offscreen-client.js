@@ -38,7 +38,7 @@ export async function ensureOffscreen() {
   try {
     await chrome.offscreen.createDocument({
       url: 'background/offscreen.html',
-      reasons: ['DOM_PARSER'],
+      reasons: ['DOM_PARSER', 'CLIPBOARD'],
       justification: 'KDBX 文件加解密需要 DOMParser/XMLSerializer',
     });
   } catch (e) {

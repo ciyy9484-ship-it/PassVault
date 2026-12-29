@@ -877,6 +877,88 @@ async function main() {
         '受保护二进制读出原始字节（不是 XOR 混淆数据）',
       );
     }
+
+    console.log('[13] WebDAV 密码加密存储与剪贴板自动清除');
+    {
+      const saveRes = await sendToSw({
+        type: 'pv:config-save',
+        config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: 'u@example.com', davPass: 'dav-secret-pass-1', davDir: 'passvault' },
+      });
+      assert(saveRes.ok === true, '已解锁时保存配置成功');
+      const rawCfg = store.local.get('pvConfig') || {};
+      assert(!rawCfg.davPass, 'pvConfig 不存明文 WebDAV 密码');
+      assert(typeof rawCfg.davPassEnc === 'string' && rawCfg.davPassEnc.length > 20, 'pvConfig 存了加密后的 davPassEnc');
+      assert(rawCfg.davUser === 'u@example.com' && String(rawCfg.davUrl).includes('127.0.0.1'), '其余配置字段照常保存');
+      const gotCfg = await sendToSw({ type: 'pv:config-get' });
+      assert(gotCfg.ok && gotCfg.config.davPass === 'dav-secret-pass-1', '已解锁时 config-get 返回解密后的密码（供表单回填）');
+      assert(gotCfg.config.hasDavPass === true, 'config-get 标记 hasDavPass');
+      assert(!('davPassEnc' in gotCfg.config), 'config-get 不向页面暴露密文字段');
+
+      await sendToSw({ type: 'pv:lock' });
+      const lockedCfg = await sendToSw({ type: 'pv:config-get' });
+      assert(
+        lockedCfg.ok && lockedCfg.config.davPass === '' && lockedCfg.config.hasDavPass === true,
+        '锁定后 config-get 不返回明文（hasDavPass=true）',
+      );
+      const lockedTest = await sendToSw({
+        type: 'pv:config-test',
+        config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: 'u@example.com', davPass: '', davDir: 'passvault' },
+      });
+      assert(
+        lockedTest.ok === false && /解锁/.test(lockedTest.error || ''),
+        '锁定且表单留空时测试连接提示先解锁：' + (lockedTest.error || ''),
+      );
+
+      const preSave = await sendToSw({
+        type: 'pv:config-save',
+        config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: 'u@example.com', davPass: 'dav-secret-pass-2', davDir: 'passvault' },
+      });
+      assert(preSave.ok === true && preSave.pendingPassEncrypt === true, '未解锁保存新密码：提示解锁后加密保存');
+      const rawCfg2 = store.local.get('pvConfig') || {};
+      assert(!rawCfg2.davPass && rawCfg2.davPassEnc === rawCfg.davPassEnc, '未解锁保存的新密码不写进 storage.local（保留旧密文）');
+      assert(store.session.get('pvPendingDavPass') === 'dav-secret-pass-2', '未解锁保存的新密码暂存在 storage.session');
+      const lockedCfg2 = await sendToSw({ type: 'pv:config-get' });
+      assert(lockedCfg2.config.davPass === 'dav-secret-pass-2', '未解锁时 config-get 返回暂存的新密码（用于解锁连 WebDAV）');
+
+      const un3 = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(un3.ok === true && un3.source === 'remote', '用暂存的新 WebDAV 密码解锁成功');
+      const rawCfg3 = store.local.get('pvConfig') || {};
+      assert(
+        !rawCfg3.davPass && typeof rawCfg3.davPassEnc === 'string' && rawCfg3.davPassEnc !== rawCfg.davPassEnc,
+        '解锁后新密码用主密码加密写入 pvConfig',
+      );
+      assert(store.session.get('pvPendingDavPass') === undefined, '解锁后清除暂存的明文密码');
+      assert(store.session.get('pvDavPass') === 'dav-secret-pass-2', '解锁后明文只保存在 storage.session（内存）');
+      const dec3 = await pvlt.decrypt(PASSWORD, Buffer.from(rawCfg3.davPassEnc, 'base64'));
+      assert(dec3 === 'dav-secret-pass-2', 'davPassEnc 可用主密码解密回原密码');
+
+      store.local.set('pvConfig', { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: 'legacy-plain-pass', davDir: 'passvault' });
+      store.session.delete('pvDavPass');
+      store.session.delete('pvSession');
+      store.session.delete('pvSessionMeta');
+      const un4 = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(un4.ok === true, '旧版明文配置解锁成功');
+      const rawCfg4 = store.local.get('pvConfig') || {};
+      assert(!rawCfg4.davPass && typeof rawCfg4.davPassEnc === 'string', '解锁后旧版明文 davPass 迁移为密文并删除明文');
+      const dec4 = await pvlt.decrypt(PASSWORD, Buffer.from(rawCfg4.davPassEnc, 'base64'));
+      assert(dec4 === 'legacy-plain-pass', '迁移后的密文可用主密码解密');
+
+      const clipRes = await sendToSw({ type: 'pv:clipboard-clear-later', text: 'super-secret-clip' });
+      assert(clipRes.ok === true && clipRes.scheduled === true, '复制后调度剪贴板清除');
+      const pendingClip = store.session.get('pvClipboardPending');
+      assert(pendingClip && pendingClip.text === 'super-secret-clip', '待清除的剪贴板内容只在 storage.session');
+      const clipAlarm = alarmsCreated.filter((a) => a.name === 'pv-clipboard-clear').pop();
+      assert(!!clipAlarm && clipAlarm.info && clipAlarm.info.when > Date.now(), '创建 30 秒后触发的清除 alarm');
+      for (const fn of alarmListeners) fn({ name: 'pv-clipboard-clear' });
+      await new Promise((r) => setTimeout(r, 300));
+      assert(!!store.session.get('pvClipboardPending'), 'alarm 触发后 offscreen 清不掉时保留待清除记录（等 popup 清理）');
+      await sendToSw({ type: 'pv:clipboard-clear-done' });
+      assert(store.session.get('pvClipboardPending') === undefined, 'popup 清理完成后删除待清除记录');
+      const clipLock = await sendToSw({ type: 'pv:clipboard-clear-later', text: 'lock-secret-clip' });
+      await sendToSw({ type: 'pv:lock' });
+      assert(clipLock.ok && store.session.get('pvClipboardPending') === undefined, '锁定时清除待清除记录');
+      assert(store.session.get('pvDavPass') === undefined, '锁定时清除 session 里的 WebDAV 明文密码');
+    }
   } finally {
     srv.kill();
   }

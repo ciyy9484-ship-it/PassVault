@@ -1,3 +1,26 @@
+# PassVault ext-v0.4.4
+
+浏览器扩展 v0.4.4：安全加固——WebDAV 应用密码加密存储、复制敏感内容 30 秒自动清空剪贴板、显示密码 30 秒自动隐藏。仅更新浏览器扩展，Android 版本号未变。
+
+## 安全加固
+
+- **WebDAV 密码加密存储**：之前 `pvConfig.davPass` 以明文存在扩展本地存储（`chrome.storage.local`）里，读到 LevelDB 即可拿到坚果云应用密码。现在用主密码（PVLT：PBKDF2-HMAC-SHA256 310000 次 + AES-256-GCM）加密后存为 `davPassEnc`，`storage.local` 不再保存明文；解锁后明文只放 `chrome.storage.session`（内存），锁定即清除。
+  - 已解锁时保存配置立即加密写入；未解锁时保存的新密码先暂存在 `storage.session`（内存），解锁后加密落盘（提示「解锁后加密保存 WebDAV 密码」）。
+  - 未解锁时配置表单不回填密码，显示占位「已保存（留空保持不变）」；留空保存保留原密码；测试连接时留空会使用已保存的密码（未解锁会提示先解锁）。
+  - 旧版明文配置在解锁后自动迁移为密文并删除明文。
+  - 修改同步库密码（主密码）时用新主密码重新加密已保存的 WebDAV 密码。
+- **剪贴板 30 秒自动清空**：复制密码 / TOTP / 敏感字段后调度 30 秒清除（`clipboardRead` + `clipboardWrite` 权限）。后台 alarm 到期先尝试 offscreen 清空（多数浏览器里 offscreen 不是聚焦文档写不了剪贴板，会保留待清除记录）；popup 仍打开时 30 秒定时清，或下次打开 popup / 点「锁定」时校验剪贴板内容仍是复制的那段文本后清空（内容已被替换则不动）。
+- **显示密码 30 秒自动隐藏**：详情页点「显示」查看密码/敏感字段，明文 30 秒后自动隐藏回掩码。
+- 锁定时同时清除 `storage.session` 里的 WebDAV 明文密码与待清除剪贴板记录。
+
+## 权限变更
+
+- 新增 `clipboardRead`（校验剪贴板内容未变后再清空）与 `clipboardWrite`（清空剪贴板）。更新后需在扩展页点「重新加载」（雨见浏览器重启生效），再重新解锁一次。
+
+## 测试
+
+- 扩展单测：`npm test`（fields 75、vault-ops 79、favicon 35、update 31、kdbx-roundtrip 5、webdav、service-worker 141 项，新增 28 项：WebDAV 密码只存密文、未解锁暂存/解锁加密、旧明文迁移、剪贴板调度与清理）；`node test/browser-e2e.mjs` 59 项（新增：显示密码 30 秒自动隐藏、复制密码调度剪贴板清除、打开 popup 清理过期剪贴板）。
+
 # PassVault ext-v0.4.3
 
 浏览器扩展 v0.4.3：修复删除标签等确认操作弹出原生对话框导致整个界面卡住。仅更新浏览器扩展，Android 版本号未变。

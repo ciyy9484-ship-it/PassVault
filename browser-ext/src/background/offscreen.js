@@ -64,6 +64,57 @@ async function handle(msg) {
       const vault = await pvlt.decrypt(msg.password, fromBase64(msg.pvault));
       return { ok: true, vault };
     }
+    case 'offscreen:clipboard-clear': {
+      const out = { ok: true, cleared: false, readOk: false, writeOk: false };
+      let cur = null;
+      try {
+        cur = await navigator.clipboard.readText();
+        out.readOk = true;
+      } catch (e1) {
+        out.readErr = (e1 && e1.message) || String(e1);
+        try {
+          const ta = document.createElement('textarea');
+          ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+          document.body.appendChild(ta);
+          ta.focus();
+          const ok = document.execCommand('paste');
+          out.execPasteOk = ok;
+          if (ok) {
+            cur = ta.value;
+            out.readOk = true;
+          }
+          ta.remove();
+        } catch (e2) {
+          out.execPasteErr = (e2 && e2.message) || String(e2);
+        }
+      }
+      if (!out.readOk) return out;
+      if (cur !== msg.text) {
+        out.mismatch = String(cur == null ? '' : cur).slice(0, 30);
+        return out;
+      }
+      try {
+        await navigator.clipboard.writeText('');
+        out.writeOk = true;
+        out.cleared = true;
+      } catch (e3) {
+        out.writeErr = (e3 && e3.message) || String(e3);
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = '';
+          ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          out.execCopyOk = document.execCommand('copy');
+          out.cleared = !!out.execCopyOk;
+          ta.remove();
+        } catch (e4) {
+          out.execCopyErr = (e4 && e4.message) || String(e4);
+        }
+      }
+      return out;
+    }
     default:
       return { ok: false, error: '未知 offscreen 消息：' + msg.type };
   }
