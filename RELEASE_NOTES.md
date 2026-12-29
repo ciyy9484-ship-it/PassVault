@@ -1,3 +1,17 @@
+# PassVault v1.17.16
+
+Android 端修复 TOTP 的两个问题：动态码生成不解析 otpauth:// URI（粘贴 otpauth 链接保存后显示错误验证码），以及导出/推送 Steam 令牌时被包成错误的 otpauth URI。
+
+## 修复
+
+- **otpauth:// URI 直接保存后生成错误验证码**：编辑页粘贴 `otpauth://totp/...?secret=XXX` 保存后，`Totp.code` 直接把整串 URI 当 Base32 解码（`otpauth`/`secret` 等字母都在 Base32 字母表内），生成看似正常却错误的动态码，直到重启解锁/KDBX 读回才恢复。现在 `Totp.normalizeSecret` 统一归一化 otpauth URI、steam:// 前缀与带空格密钥，`Totp.code` 开头先归一化（与扩展端 `totp.code` 一致）；`KdbxVault.otpauthToSecret` 改为委托同一实现，消除重复逻辑。
+- **Steam 令牌导出/推送被包成 otpauth URI**：`KdbxVault.totpToOtpauth` 只对 `otpauth://` 原样返回，对 `steam://XXX` 会生成 `otpauth://totp/title?secret=STEAM://XXX`，导致导出的 Bitwarden JSON/CSV 与推送给 Bitwarden 的 Steam 令牌格式错误（扩展端 `totp.toOtpauth` 对 steam 原样保留）。现在 `steam://` 同样原样返回。
+
+## 测试
+
+- Android 单元测试 350 项全过（`TotpSteamTest` 新增 otpauth URI 归一化断言：普通/Steam/中文标签/无 secret 返回 null；`KdbxVaultTest` 新增 `totpToOtpauth("steam://...")` 原样保留断言）。
+- 扩展端 9 套件 625 项基线全过（扩展端 `totp.code`/`totp.toOtpauth` 行为本来就正确，无需改动）。
+
 # PassVault v1.17.15
 
 Android 端修复 Bitwarden 数据互通的两处问题：明文 JSON 自定义字段用错字段名（`key` 而非官方 `name`）导致导入/导出丢字段，以及从 Bitwarden API 拉取银行卡/证件条目时丢失备注。浏览器扩展同步发布 v0.4.12。

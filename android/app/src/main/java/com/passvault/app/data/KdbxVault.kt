@@ -447,35 +447,12 @@ object KdbxVault {
     // ---------- TOTP 互转：PassVault 存裸 Base32 种子，KeePass 惯例 otpauth:// URI ----------
 
     fun totpToOtpauth(secret: String, title: String): String {
-        if (secret.startsWith("otpauth://", true)) return secret
+        if (secret.startsWith("otpauth://", true) || secret.startsWith("steam://", true)) return secret
         val label = java.net.URLEncoder.encode(title.ifBlank { "PassVault" }, "UTF-8")
         return "otpauth://totp/$label?secret=${secret.replace(" ", "").uppercase(Locale.ROOT)}"
     }
 
-    fun otpauthToSecret(v: String): String {
-        val t = v.trim()
-        // Steam Guard：Bitwarden/KeePassXC 用 steam://<base32> 存储令牌
-        if (t.startsWith("steam://", true)) return t.replace(" ", "")
-        if (t.startsWith("otpauth://", true)) {
-            return try {
-                val uri = java.net.URI(t)
-                val query = uri.query ?: return ""
-                val q = query.split("&").mapNotNull {
-                    val i = it.indexOf('=')
-                    if (i <= 0) null else it.substring(0, i) to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
-                }.toMap()
-                val secret = q["secret"] ?: return ""
-                val issuer = q["issuer"].orEmpty()
-                // issuer=Steam 的 otpauth 码同样按 Steam 令牌处理
-                if (issuer.equals("Steam", true) || java.net.URLDecoder.decode(uri.path.removePrefix("/"), "UTF-8").contains("Steam", true)) {
-                    "steam://" + secret.replace(" ", "")
-                } else secret
-            } catch (_: Exception) {
-                t
-            }
-        }
-        return t.replace(" ", "")
-    }
+    fun otpauthToSecret(v: String): String = com.passvault.app.crypto.Totp.normalizeSecret(v)
 
     /** 扫码/粘贴的 2FA 密钥是否像 TOTP 密钥：Steam 令牌或纯 Base32（至少 8 位）。
      *  任意二维码文本不能直接当密钥——不然扫错码会得到一个「看起来正常」的错误验证码。 */

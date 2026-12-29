@@ -2,6 +2,7 @@ package com.passvault.app.crypto
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,6 +69,18 @@ class TotpSteamTest {
         val fromB32 = Totp.code("steam://$b32", 1700000000L)
         val fromB64 = Totp.code("steam://$b64", 1700000000L)
         assertEquals(fromB32, fromB64)
+    }
+
+    @Test
+    fun `otpauth uri is normalized before generating code`() {
+        val plain = Totp.code("JBSWY3DPEHPK3PXP", 1700000000L)
+        assertEquals(plain, Totp.code("otpauth://totp/GitHub:alice?issuer=GitHub&secret=JBSWY3DPEHPK3PXP", 1700000000L))
+        assertEquals(plain, Totp.code("otpauth://totp/示例:alice?secret=jbswy3dpehpk3pxp", 1700000000L))
+        // Steam: issuer=Steam 的 otpauth 与 steam:// 等价
+        assertEquals(Totp.code("steam://JBSWY3DPEHPK3PXP", 1700000000L), Totp.code("otpauth://totp/Steam:alice?issuer=Steam&secret=JBSWY3DPEHPK3PXP", 1700000000L))
+        // 无 secret 的 otpauth 返回 null，不能把 URI 文本当密钥解出垃圾码
+        assertNull(Totp.code("otpauth://totp/x", 1700000000L))
+        assertEquals("JBSWY3DPEHPK3PXP", Totp.normalizeSecret(" otpauth://totp/alice?secret=JBSWY3DPEHPK3PXP "))
     }
 
     @Test

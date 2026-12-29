@@ -33,9 +33,36 @@ object Totp {
         return out.toByteArray()
     }
 
+    /** 把 otpauth:// URI、steam:// 前缀与带空格密钥归一化成 code() 可直接使用的形式（与扩展端 otpauthToSecret 一致） */
+    fun normalizeSecret(raw: String): String {
+        val t = raw.trim()
+        // Steam Guard：Bitwarden/KeePassXC 用 steam://<base32> 存储令牌
+        if (t.startsWith(STEAM_PREFIX, true)) return t.replace(" ", "")
+        if (t.startsWith("otpauth://", true)) {
+            return try {
+                val uri = java.net.URI(t)
+                val query = uri.query ?: return ""
+                val q = query.split("&").mapNotNull {
+                    val i = it.indexOf('=')
+                    if (i <= 0) null else it.substring(0, i) to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
+                }.toMap()
+                val secret = q["secret"] ?: return ""
+                val issuer = q["issuer"].orEmpty()
+                // issuer=Steam 的 otpauth 码同样按 Steam 令牌处理
+                if (issuer.equals("Steam", true) || java.net.URLDecoder.decode(uri.path.removePrefix("/"), "UTF-8").contains("Steam", true)) {
+                    STEAM_PREFIX + secret.replace(" ", "")
+                } else secret
+            } catch (_: Exception) {
+                t
+            }
+        }
+        return t.replace(" ", "")
+    }
+
     fun code(secret: String, atSeconds: Long = System.currentTimeMillis() / 1000): String? {
-        val isSteam = secret.startsWith(STEAM_PREFIX, true)
-        val raw = if (isSteam) secret.substring(STEAM_PREFIX.length).trim() else secret
+        val normalized = normalizeSecret(secret)
+        val isSteam = normalized.startsWith(STEAM_PREFIX, true)
+        val raw = if (isSteam) normalized.substring(STEAM_PREFIX.length).trim() else normalized
         // Steam maFile 的 shared_secret 是 Base64；steam:// 约定（Bitwarden/KeePassXC）是 Base32。
         // 含小写字母 → Base64，否则按 Base32。
         val key = if (isSteam && raw.any { it in 'a'..'z' }) {

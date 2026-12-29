@@ -421,6 +421,8 @@ class KdbxVaultTest {
         assertEquals("JBSWY3DPEHPK3PXP", KdbxVault.otpauthToSecret(uri))
         // 已是 otpauth 的输入原样保留
         assertEquals("otpauth://totp/x?secret=ABC", KdbxVault.totpToOtpauth("otpauth://totp/x?secret=ABC", "t"))
+        // Steam 令牌原样保留（与扩展端 totp.toOtpauth 一致），不能包成 otpauth?secret=STEAM://...
+        assertEquals("steam://JBSWY3DPEHPK3PXP", KdbxVault.totpToOtpauth("steam://JBSWY3DPEHPK3PXP", "Steam"))
         // Steam 令牌：issuer=Steam 或 Steam: 标签的 otpauth 转 steam://，生成 5 位 Steam 字母码（对齐扩展端）
         assertEquals("steam://JBSWY3DPEHPK3PXP", KdbxVault.otpauthToSecret("otpauth://totp/Steam:alice?issuer=Steam&secret=JBSWY3DPEHPK3PXP"))
         assertEquals("steam://JBSWY3DPEHPK3PXP", KdbxVault.otpauthToSecret("otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP"))
