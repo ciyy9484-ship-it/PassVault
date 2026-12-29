@@ -675,6 +675,11 @@ import '../lib/pwgen.js';
   }
 
   async function onFieldFocus(field, info) {
+    // 已经自动填充过的字段（同表单的账号/密码框）再次聚焦时不弹候选面板，避免「填好了又弹一次」
+    if (state.autoFilled.has(field) && field.value) {
+      hidePanel();
+      return;
+    }
     if (state.hideTimer) {
       clearTimeout(state.hideTimer);
       state.hideTimer = null;
@@ -709,15 +714,18 @@ import '../lib/pwgen.js';
       !state.autoFilled.has(field)
     ) {
       state.autoFilled.add(field);
+      const scope = formScope(field);
+      const found = findFields(scope);
+      const userEl = found.usernames.find((f) => f.el === field)?.el || found.usernames[0]?.el;
+      const passEl =
+        found.passwords.find((f) => f.el === field)?.el ||
+        found.passwords.find((f) => f.role === 'password' || f.role === 'current')?.el ||
+        found.passwords[0]?.el;
+      // 同表单里一起被填充的账号/密码框也记为已自动填充：之后再聚焦它们不再弹候选面板
+      if (userEl) state.autoFilled.add(userEl);
+      if (passEl) state.autoFilled.add(passEl);
       const cred = await send({ type: 'pv:get-credential', id: state.matches[0].id });
       if (cred && cred.ok) {
-        const scope = formScope(field);
-        const found = findFields(scope);
-        const userEl = found.usernames.find((f) => f.el === field)?.el || found.usernames[0]?.el;
-        const passEl =
-          found.passwords.find((f) => f.el === field)?.el ||
-          found.passwords.find((f) => f.role === 'password' || f.role === 'current')?.el ||
-          found.passwords[0]?.el;
         if (userEl && cred.credential.username) setNativeValue(userEl, cred.credential.username);
         if (passEl && cred.credential.password) setNativeValue(passEl, cred.credential.password);
       }

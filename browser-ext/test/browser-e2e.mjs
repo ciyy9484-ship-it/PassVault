@@ -466,6 +466,16 @@ async function main() {
     const itemNode = findNode(root1, (n) => hasClass(n, 'pv-item'));
     assert(!!itemNode, '浮层里有候选条目');
 
+    // 已自动填充的账号/密码框再次聚焦不再弹候选面板（避免「填好了又弹一次让我填充」）
+    await page.eval(`document.getElementById('username').focus()`);
+    await sleep(500);
+    const rootNoPanel = await pierceDoc(page);
+    assert(!findNode(rootNoPanel, (n) => hasClass(n, 'pv-panel')), '已自动填充的账号框聚焦不再弹面板');
+    await page.eval(`document.getElementById('password').focus()`);
+    await sleep(500);
+    const rootNoPanel2 = await pierceDoc(page);
+    assert(!findNode(rootNoPanel2, (n) => hasClass(n, 'pv-panel')), '已自动填充的密码框聚焦不再弹面板');
+
     console.log('[5] OTP 字段显示 TOTP');
     await page.eval(`document.getElementById('otp').focus()`);
     await sleep(1200);
