@@ -155,6 +155,56 @@ import '../lib/types.js';
     state.timers = [];
   }
 
+  // ---------- 页内确认弹层 ----------
+  // 不用 window.confirm：扩展 popup 里原生对话框会让 popup 失焦被隐藏（雨见/Electron 扩展弹窗）或直接卡住。
+
+  let confirmClose = null;
+
+  function confirmDialog(message, opts) {
+    const o = opts || {};
+    if (confirmClose) confirmClose(false);
+    return new Promise((resolve) => {
+      const overlay = el('div', 'confirm-overlay');
+      const card = el('div', 'confirm-card');
+      card.setAttribute('role', 'dialog');
+      card.setAttribute('aria-modal', 'true');
+      card.appendChild(el('div', 'confirm-msg', message));
+      const row = el('div', 'confirm-actions');
+      const cancelBtn = el('button', 'ghost', o.cancelText || '取消');
+      cancelBtn.type = 'button';
+      const okBtn = el('button', o.danger ? 'danger-btn' : 'primary', o.okText || '确定');
+      okBtn.type = 'button';
+      row.appendChild(cancelBtn);
+      row.appendChild(okBtn);
+      card.appendChild(row);
+      overlay.appendChild(card);
+
+      const finish = (val) => {
+        if (confirmClose !== finish) return;
+        confirmClose = null;
+        document.removeEventListener('keydown', onKey, true);
+        overlay.remove();
+        resolve(val);
+      };
+      const onKey = (ev) => {
+        if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          finish(false);
+        }
+      };
+      confirmClose = finish;
+      cancelBtn.addEventListener('click', () => finish(false));
+      okBtn.addEventListener('click', () => finish(true));
+      overlay.addEventListener('click', (ev) => {
+        if (ev.target === overlay) finish(false);
+      });
+      document.addEventListener('keydown', onKey, true);
+      $('app').appendChild(overlay);
+      cancelBtn.focus();
+    });
+  }
+
   function canFillTab() {
     const tab = state.tabInfo;
     return !!(tab && tab.id != null && /^https?:/i.test(tab.url || ''));
@@ -451,7 +501,7 @@ import '../lib/types.js';
   }
 
   async function removeTagConfirm(tag) {
-    if (!window.confirm('删除标签「' + tag + '」？会从所有条目上移除并同步到其他设备。')) return;
+    if (!(await confirmDialog('删除标签「' + tag + '」？会从所有条目上移除并同步到其他设备。', { danger: true, okText: '删除' }))) return;
     const res = await send({ type: 'pv:tag-remove', tag });
     if (res && res.ok) {
       if (state.category.password === 'tag:' + tag) state.category.password = 'all';
@@ -881,7 +931,7 @@ import '../lib/types.js';
   }
 
   async function deleteItemConfirm(item) {
-    if (!window.confirm('删除「' + (item.title || '未命名') + '」？删除会同步到其他设备，可在 设置 → 回收站 恢复。')) return;
+    if (!(await confirmDialog('删除「' + (item.title || '未命名') + '」？删除会同步到其他设备，可在 设置 → 回收站 恢复。', { danger: true, okText: '删除' }))) return;
     const res = await send({ type: 'pv:item-delete', id: item.id });
     if (res && res.ok) {
       toast('已删除', 'ok');
@@ -1537,7 +1587,7 @@ import '../lib/types.js';
         const emptyBtn = el('button', 'danger-btn', '清空回收站（' + res.items.length + '）');
         emptyBtn.type = 'button';
         emptyBtn.addEventListener('click', async () => {
-          if (!window.confirm('永久删除回收站里的 ' + res.items.length + ' 条？此操作不可恢复。')) return;
+          if (!(await confirmDialog('永久删除回收站里的 ' + res.items.length + ' 条？此操作不可恢复。', { danger: true, okText: '永久删除' }))) return;
           const r = await send({ type: 'pv:trash-empty' });
           if (r && r.ok) {
             toast('已永久删除 ' + (r.removed || 0) + ' 条', 'ok');
@@ -1570,7 +1620,7 @@ import '../lib/types.js';
           const purge = el('button', 'small danger', '彻底删除');
           purge.type = 'button';
           purge.addEventListener('click', async () => {
-            if (!window.confirm('永久删除「' + it.title + '」？不可恢复。')) return;
+            if (!(await confirmDialog('永久删除「' + it.title + '」？不可恢复。', { danger: true, okText: '永久删除' }))) return;
             const r = await send({ type: 'pv:item-purge', id: it.id });
             if (r && r.ok) {
               toast('已永久删除', 'ok');
@@ -1897,7 +1947,7 @@ import '../lib/types.js';
           toast('新密码至少 6 位', 'error');
           return;
         }
-        if (!window.confirm('修改后 WebDAV 上的 passvault.kdbx 会用新密码重新加密，Android 端需要输入新密码解锁。继续？')) return;
+        if (!(await confirmDialog('修改后 WebDAV 上的 passvault.kdbx 会用新密码重新加密，Android 端需要输入新密码解锁。继续？', { okText: '继续' }))) return;
         btn.disabled = true;
         const res = await send({ type: 'pv:change-password', oldPassword: oldPw.value, newPassword: newPw.value });
         btn.disabled = false;
@@ -2118,7 +2168,7 @@ import '../lib/types.js';
       });
     }
     $('btn-clear-local').addEventListener('click', async () => {
-      if (!window.confirm('清空本机数据：删除本机缓存、WebDAV 配置与设置（不影响 WebDAV 上的 passvault.kdbx）。继续？')) return;
+      if (!(await confirmDialog('清空本机数据：删除本机缓存、WebDAV 配置与设置（不影响 WebDAV 上的 passvault.kdbx）。继续？', { danger: true, okText: '清空' }))) return;
       const res = await send({ type: 'pv:clear-local' });
       if (res && res.ok) {
         state.sub = null;

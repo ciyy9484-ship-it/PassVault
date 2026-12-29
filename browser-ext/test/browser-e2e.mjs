@@ -595,6 +595,42 @@ async function main() {
       await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
       await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
 
+      // 删除标签：右键标签 chip → 页内确认弹层（不能调用原生 window.confirm：雨见 Electron 扩展弹窗会失焦隐藏/卡住）
+      {
+        await waitFor(async () => (await p.eval(`!!document.querySelector('#pw-cats button[data-cat="tag:e2e"]')`)), 5000, '标签 chip 出现');
+        await p.eval(`window.__confirmCalled = false; window.confirm = () => { window.__confirmCalled = true; return false; }`);
+        const rightClickTag = () =>
+          p.eval(`document.querySelector('#pw-cats button[data-cat="tag:e2e"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
+        await rightClickTag();
+        await waitFor(async () => (await p.eval(`!!document.querySelector('.confirm-overlay')`)), 3000, '删除标签确认弹层');
+        const confirmMsg = await p.eval(`document.querySelector('.confirm-msg').textContent`);
+        assert(confirmMsg.includes('删除标签「e2e」'), '右键标签弹出页内确认弹层：' + confirmMsg);
+        assert((await p.eval(`window.__confirmCalled`)) === false, '删除标签不调用原生 window.confirm');
+        await p.eval(`document.querySelector('.confirm-actions button.ghost').click()`);
+        await waitFor(async () => (await p.eval(`!document.querySelector('.confirm-overlay')`)), 3000, '取消后弹层关闭');
+        assert((await p.eval(`!!document.querySelector('#pw-cats button[data-cat="tag:e2e"]')`)) === true, '点取消不删除标签，界面仍可操作');
+        await p.eval(`document.querySelector('#pw-cats button[data-cat="tag:e2e"]').click()`);
+        await waitFor(async () => (await p.eval(`document.querySelector('#pw-cats button[data-cat="tag:e2e"]').className.includes('active')`)), 3000, '取消后标签筛选可点击');
+        await p.eval(`document.querySelector('#pw-cats button[data-cat="all"]').click()`);
+        await waitFor(async () => (await p.eval(`document.querySelector('#pw-cats button[data-cat="all"]').className.includes('active')`)), 3000, '切回全部分类');
+        await rightClickTag();
+        await waitFor(async () => (await p.eval(`!!document.querySelector('.confirm-overlay')`)), 3000, '确认弹层再次出现');
+        await p.eval(`document.querySelector('.confirm-actions button.danger-btn').click()`);
+        await waitFor(async () => (await p.eval(`!document.querySelector('#pw-cats button[data-cat="tag:e2e"]')`)), 15000, '标签从分类栏消失');
+        assert((await p.eval(`window.__confirmCalled`)) === false, '确认删除标签也不调用原生 window.confirm');
+        assert((await p.eval(`!!document.querySelector('.confirm-overlay')`)) === false, '删除标签后确认弹层关闭');
+        const tagList = await p.eval(`new Promise((resolve) => chrome.runtime.sendMessage({ type: 'pv:list', tab: 'password', category: 'all', query: '', sort: 'title' }, resolve))`);
+        const itemAfter = (tagList && tagList.items || []).find((x) => x.title === 'E2E 新站点');
+        assert(
+          !!itemAfter && Array.isArray(itemAfter.tags) && !itemAfter.tags.includes('e2e') && itemAfter.tags.includes('测试'),
+          '删除标签后条目只移除 e2e，保留其他标签：' + JSON.stringify(itemAfter && itemAfter.tags),
+        );
+        const remoteTag = await dav.getKdbx();
+        const decTag = await kdbx.decode(toArrayBuffer(remoteTag.bytes), PASSWORD);
+        const itTag = decTag.items.find((i) => i.title === 'E2E 新站点');
+        assert(!!itTag && !itTag.tags.includes('e2e') && itTag.tags.includes('测试'), 'WebDAV 上的 KDBX 已移除 e2e 标签');
+      }
+
       await p.eval(`document.getElementById('btn-pwgen').click()`);
       await waitFor(async () => (await p.eval(`!!document.querySelector('#subpage .pw-box') && document.querySelector('#subpage .pw-box').textContent.length >= 12`)), 5000, '生成器显示密码');
       const pw = await p.eval(`document.querySelector('#subpage .pw-box').textContent`);

@@ -1,3 +1,16 @@
+# PassVault ext-v0.4.3
+
+浏览器扩展 v0.4.3：修复删除标签等确认操作弹出原生对话框导致整个界面卡住。仅更新浏览器扩展，Android 版本号未变。
+
+## 修复
+
+- 删除标签、删除条目、清空回收站、彻底删除、修改同步库密码、清空本机数据不再调用浏览器原生 `window.confirm`，改为 popup 内确认弹层（取消 / 确定按钮，Esc 或点遮罩取消）。
+- 根因：雨见浏览器（Electron）的扩展弹窗在 webview 失焦时立即隐藏，右键标签触发 `window.confirm` 弹出原生对话框会让弹窗失焦被隐藏 / 卡住，操作没有执行、界面像卡死。页内弹层不离开 popup 焦点，取消后界面仍可正常操作。
+
+## 测试
+
+- 扩展单测：`npm test`（fields 75、vault-ops 79、favicon 35、update 31、kdbx-roundtrip 5、webdav、service-worker 113 项）；`node test/browser-e2e.mjs` 54 项（新增：右键标签弹出页内确认弹层、不调用原生 window.confirm、点取消不删除且界面仍可操作、确认后标签从分类栏与 WebDAV KDBX 移除）。
+
 # PassVault ext-v0.4.2
 
 浏览器扩展 v0.4.2：修复自动填充后点密码框又弹一次候选面板。仅更新浏览器扩展，Android 版本号未变。
