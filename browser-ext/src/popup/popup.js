@@ -57,6 +57,14 @@
     $('view-locked').hidden = !st.locked;
     $('view-unlocked').hidden = st.locked;
 
+    const upd = st.update;
+    if (upd && upd.latest) {
+      $('update-text').textContent = '发现新版本 v' + upd.latest + '（当前 v' + (st.version || '') + '）';
+      $('update-bar').hidden = false;
+    } else {
+      $('update-bar').hidden = true;
+    }
+
     if (st.locked) {
       $('lock-tip').textContent = st.configured ? '输入保险库主密码解锁（从 WebDAV 同步）' : '输入保险库主密码解锁';
       $('lock-hint').textContent = st.configured
@@ -258,6 +266,12 @@
     state.expandedId = null;
     showMsg('');
     await refresh();
+  });
+
+  $('btn-update').addEventListener('click', () => {
+    const upd = state.status && state.status.update;
+    if (!upd) return;
+    chrome.tabs.create({ url: upd.url || upd.releaseUrl || 'https://github.com/ciyy9484-ship-it/PassVault/releases/latest' });
   });
 
   $('btn-options').addEventListener('click', () => chrome.runtime.openOptionsPage());

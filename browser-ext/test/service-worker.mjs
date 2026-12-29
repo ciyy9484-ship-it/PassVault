@@ -8,7 +8,7 @@
 import { JSDOM } from 'jsdom';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -26,6 +26,7 @@ const pvlt = require('../src/lib/pvlt.js');
 const { WebDavClient } = require('../src/lib/webdav.js');
 
 const PASSWORD = 'test-master-password-2026';
+const VERSION = JSON.parse(readFileSync('src/manifest.json', 'utf8')).version;
 const PORT = 18323;
 const REPO = path.resolve('..', 'PassVault-v1.14.2');
 const SERVER = path.join(REPO, 'tools', 'dav_mock_server.py');
@@ -71,10 +72,23 @@ function makeArea(map) {
 }
 
 const listeners = [];
+const alarmListeners = [];
+const alarmsCreated = [];
 globalThis.chrome = {
   storage: { local: makeArea(store.local), session: makeArea(store.session) },
+  alarms: {
+    create(name, info) {
+      alarmsCreated.push({ name, info });
+    },
+    get(name, cb) {
+      const found = alarmsCreated.find((a) => a.name === name) || null;
+      if (typeof cb === 'function') cb(found);
+    },
+    onAlarm: { addListener(fn) { alarmListeners.push(fn); } },
+  },
   runtime: {
     lastError: undefined,
+    getManifest: () => ({ version: VERSION }),
     onMessage: { addListener(fn) { listeners.push(fn); } },
     sendMessage(msg, cb) {
       const p = new Promise((resolve) => {
@@ -100,6 +114,35 @@ globalThis.chrome = {
     getContexts: async () => [{ contextType: 'OFFSCREEN_DOCUMENT' }],
   },
   offscreen: { createDocument: async () => {} },
+};
+
+// GitHub API mock：service worker 顶部会自动检查更新（maybeAutoCheckUpdate），导入 bundle 前就位
+const realFetch = globalThis.fetch.bind(globalThis);
+let ghMode = 'same'; // same | newer | fail
+let ghFetchCount = 0;
+globalThis.fetch = async (url, init) => {
+  const u = String(url);
+  if (u.startsWith('https://api.github.com/')) {
+    ghFetchCount++;
+    if (ghMode === 'fail') throw new Error('github unreachable');
+    const version = ghMode === 'newer' ? '1.0.0' : VERSION;
+    const body = [
+      {
+        tag_name: 'v' + (ghMode === 'newer' ? '9.9.9' : '0.0.1'),
+        html_url: 'https://github.com/ciyy9484-ship-it/PassVault/releases/tag/test',
+        draft: false,
+        assets: [
+          { name: 'PassVault-vtest.apk', browser_download_url: 'https://example.com/PassVault.apk' },
+          {
+            name: 'PassVault-BrowserExt-v' + version + '.zip',
+            browser_download_url: 'https://example.com/PassVault-BrowserExt-v' + version + '.zip',
+          },
+        ],
+      },
+    ];
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  return realFetch(url, init);
 };
 
 function sendToSw(msg) {
@@ -509,6 +552,53 @@ async function main() {
     await sendToSw({ type: 'pv:clear-pending-save' });
     const cleared = await sendToSw({ type: 'pv:get-pending-save' });
     assert(cleared.ok && cleared.pending === null, '清除后待保存为空');
+
+    console.log('[7] 检查更新（GitHub Release 扩展 zip 版本比较）');
+    {
+      // SW 顶部 maybeAutoCheckUpdate 已自动检查一次（ghMode=same → 与当前同版本）
+      const waitInfo = async () => {
+        for (let i = 0; i < 60; i++) {
+          if (store.local.has('pvUpdateInfo')) return store.local.get('pvUpdateInfo');
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        return null;
+      };
+      const auto = await waitInfo();
+      assert(!!auto && auto.current === VERSION && auto.hasUpdate === false, 'SW 启动后自动检查更新并写入 pvUpdateInfo：' + JSON.stringify(auto));
+      const st0 = await sendToSw({ type: 'pv:status' });
+      assert(st0.ok && st0.version === VERSION && st0.update === null, 'status 带当前版本，且无更新时 update 为 null');
+      assert(
+        alarmsCreated.some((a) => a.name === 'pv-update-check' && a.info && a.info.periodInMinutes === 720),
+        '注册 12 小时一次的 pv-update-check 定时器',
+      );
+
+      ghMode = 'newer';
+      const chk = await sendToSw({ type: 'pv:check-update' });
+      assert(chk.ok && chk.hasUpdate === true && chk.latest === '1.0.0' && chk.current === VERSION, '检查更新发现 1.0.0：' + JSON.stringify(chk));
+      assert(chk.url === 'https://example.com/PassVault-BrowserExt-v1.0.0.zip', '返回新版 zip 下载链接');
+      const st1 = await sendToSw({ type: 'pv:status' });
+      assert(st1.update && st1.update.latest === '1.0.0' && st1.update.url === chk.url, 'status 带更新信息供 popup/options 显示');
+
+      // 定时器触发也会重新检查
+      const before = ghFetchCount;
+      for (const fn of alarmListeners) fn({ name: 'pv-update-check' });
+      for (let i = 0; i < 50 && ghFetchCount === before; i++) await new Promise((r) => setTimeout(r, 50));
+      assert(ghFetchCount > before, 'pv-update-check 定时器触发后重新检查');
+
+      // 断网：检查失败，不覆盖上次结果
+      ghMode = 'fail';
+      const failed = await sendToSw({ type: 'pv:check-update' });
+      assert(failed.ok === false && /github unreachable/.test(failed.error || ''), '网络失败时返回错误不抛异常');
+      const kept = store.local.get('pvUpdateInfo');
+      assert(!!kept && kept.latest === '1.0.0', '检查失败不覆盖上次成功结果');
+
+      // 恢复且无更新：status.update 清空
+      ghMode = 'same';
+      const same = await sendToSw({ type: 'pv:check-update' });
+      assert(same.ok && same.hasUpdate === false, '恢复后检查为已是最新');
+      const st2 = await sendToSw({ type: 'pv:status' });
+      assert(st2.update === null, '已是最新时 status.update 为 null');
+    }
   } finally {
     srv.kill();
   }

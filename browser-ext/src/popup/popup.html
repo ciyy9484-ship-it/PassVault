@@ -56,6 +56,20 @@
   }
   .msg.error { background: #ffebea; color: #e5484d; }
   .msg.ok { background: #e8f7ef; color: #1fb673; }
+  .update-bar {
+    margin: 6px 16px 0;
+    padding: 6px 8px 6px 14px;
+    border-radius: 18px;
+    background: #e8f7ef;
+    color: #1fb673;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .update-bar[hidden] { display: none; }
+  .update-bar button { padding: 6px 12px; font-size: 12px; flex: none; }
   section { padding: 4px 12px 8px; }
   .card {
     background: #ffffff;
@@ -186,6 +200,10 @@
     </div>
   </header>
   <div id="msg" class="msg" hidden></div>
+  <div id="update-bar" class="update-bar" hidden>
+    <span id="update-text"></span>
+    <button id="btn-update" class="pill-btn" type="button">下载新版</button>
+  </div>
   <p class="tip" id="view-loading" style="padding: 14px 16px; margin: 0;">正在检查解锁状态…</p>
 
   <section id="view-locked" hidden>

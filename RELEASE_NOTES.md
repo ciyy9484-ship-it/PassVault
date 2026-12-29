@@ -1,3 +1,21 @@
+# PassVault v1.17.9
+
+本版给浏览器扩展（v0.1.2）加了「固定扩展 ID + 检查更新」，解决未打包扩展每次更新都变成新扩展、要重新配置和解锁的问题。Android 端本版无功能改动（版本号随扩展一起发布）。
+
+## 浏览器扩展 v0.1.2
+
+- **固定扩展 ID**：`manifest.json` 写入固定公钥（`key`），扩展 ID 恒为 `ohepbpdjokaepbigedianeoagfmalmej`，与解压目录无关。以后更新把新版解压覆盖到同一个扩展目录（或任意新目录）再加载，Edge/Chrome 都认作同一个扩展，WebDAV 配置、本地缓存、同步基线都会保留，不再「每次新建一个」。
+- **检查更新**：service worker 在安装/启动时以及每 12 小时（`chrome.alarms`）检查 GitHub Releases 里最新的 `PassVault-BrowserExt-v*.zip`，与当前版本比较；有新版本时 popup 顶部显示「发现新版本 vX.Y.Z」+「下载新版」按钮，设置页「版本与更新」显示当前版本并提供「检查更新」按钮与下载链接。断网 / API 限流静默忽略，不影响使用。
+- **一键更新脚本**：新增 `tools/update-browser-ext.ps1`：下载最新扩展 zip 并清空覆盖到固定扩展目录（默认 `%USERPROFILE%\PassVault-Extension`，`-Dir` 可改、`-Zip` 可离线），覆盖后到扩展页点「重新加载」即可。
+- 说明：未打包（加载解压缩目录）扩展浏览器本身不支持自动升级（只有商店安装或企业策略安装的扩展才会自动更新）；需要真正全自动更新时再考虑上架 Edge 加载项商店 / Chrome 网上应用店。
+- 从旧版（1.9.1 等非本项目扩展）首次切换过来时扩展 ID 会变，需要删除旧条目、重新加载一次并重新填一次 WebDAV 配置；之后更新都保持同一 ID。
+
+## 测试
+
+- 扩展测试：`npm test`（新增 `test/update.mjs` 31 项：版本号比较、Release 附件解析、mock GitHub API 的成功/无更新/无 zip/HTTP 错误/网络异常；`service-worker.mjs` 56 项新增自动检查、定时器、断网不覆盖结果、status 更新信息）+ `browser-e2e.mjs` 21 项（新增：扩展 ID 由 manifest.key 固定、复制到不同目录加载 ID 不变、options 版本显示、popup 新版本提示）。
+- 更新脚本实测：本地 zip 覆盖旧目录（清空残留文件、检测旧版本、解压 0.1.2）；网络模式从 GitHub Release 下载最新 zip 并覆盖。
+- Android 本版无功能改动（1.17.9 / versionCode 87），单元测试 336 项全过。
+
 # PassVault v1.17.8
 
 本版给笔记图片 / 图片附件加了压缩：新插入图片、上传写入 KDBX、从 WebDAV 下载落盘三个环节都会把 PNG 转成 WebP（质量 90，保持原分辨率），明显减小 KDBX 体积与同步流量。

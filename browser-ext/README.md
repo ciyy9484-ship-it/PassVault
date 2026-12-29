@@ -36,6 +36,7 @@ browser-ext/
 │   │   ├── totp.js               # RFC 6238 TOTP + Steam Guard
 │   │   ├── fields.js             # 网页字段分类 / 密码角色 / loginOrigin（移植自 AutofillParser.kt）
 │   │   ├── webdav.js             # WebDAV 客户端（ETag 条件写入、412 重试、备份与回滚）
+│   │   ├── update.js             # 检查 GitHub Releases 最新扩展 zip 版本（版本号比较）
 │   │   └── argon2-impl.js        # hash-wasm Argon2d/Argon2id → kdbxweb 注入
 │   ├── background/
 │   │   ├── service-worker.js     # 解锁状态、WebDAV 同步、保存登录、消息路由
@@ -49,11 +50,15 @@ browser-ext/
 │   └── icons/                    # 16/32/48/128 图标
 ├── test/
 │   ├── fields.mjs                # 字段识别测试（移植 Android 端用例）
+│   ├── update.mjs                # 更新检查测试（版本比较、Release 附件解析、mock GitHub API）
 │   ├── kdbx-roundtrip.mjs        # KDBX 双向交叉验证（pykeepass 独立读回）
 │   ├── webdav.mjs                # WebDAV 客户端测试（mock 服务器）
 │   ├── service-worker.mjs        # SW 端到端测试（mock chrome + 真实 offscreen + mock WebDAV）
 │   └── browser-e2e.mjs           # Edge headless 真实扩展实测
 └── dist/                         # 构建产物（加载已解压扩展时选这个目录）
+```
+
+仓库根目录的 `tools/update-browser-ext.ps1` 是 Windows 一键更新脚本（下载最新扩展 zip 并覆盖固定扩展目录）。
 ```
 
 ## 加载、调试与运行方式
@@ -74,6 +79,26 @@ npm run build        # 生成 dist/
 
 开发时可用 `npm run watch` 监听 `src/` 改动自动重建，然后在扩展页点刷新按钮。
 
+## 更新扩展（不新建扩展 / 检查更新）
+
+未打包（「加载已解压的扩展程序」）的扩展浏览器**不会自动升级**——只有从 Chrome 网上应用店 / Edge 加载项商店安装，或通过企业策略安装的扩展才会由浏览器自动更新。为了让手动更新不丢配置，扩展做了两件事：
+
+- **固定扩展 ID**：`src/manifest.json` 里写了 `key`（RSA 公钥，私钥不在仓库里），扩展 ID 恒为 `ohepbpdjokaepbigedianeoagfmalmej`，与解压目录无关。无论把新版解压到原目录覆盖，还是解压到新目录再加载，Edge/Chrome 都认作同一个扩展，`chrome.storage.local` 里的 WebDAV 配置、本地缓存、同步基线都会保留（重新加载会清空 `chrome.storage.session`，需要再输一次主密码解锁）。
+- **检查更新**：service worker 在安装/启动时以及每 12 小时（`chrome.alarms`，`pv-update-check`）请求 GitHub Releases，找出 `PassVault-BrowserExt-v*.zip` 里版本号最大的一个与当前 `manifest.version` 比较；有新版本时 popup 顶部显示「发现新版本 vX.Y.Z」+「下载新版」按钮，设置页「版本与更新」里有「检查更新」按钮和下载链接。检查失败（断网 / API 限流）静默忽略，不覆盖上次结果，不影响使用。
+
+更新步骤（任选其一）：
+
+1. **手动**：下载最新 `PassVault-BrowserExt-v*.zip` → 解压覆盖到扩展加载目录（建议固定一个目录，例如 `%USERPROFILE%\PassVault-Extension`，不要每次换新文件夹）→ 打开 `edge://extensions`（或 `chrome://extensions`）点 PassVault 的「重新加载」。
+2. **脚本（Windows）**：
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\update-browser-ext.ps1
+   ```
+
+   脚本会查最新 Release、下载扩展 zip、清空并解压覆盖到 `%USERPROFILE%\PassVault-Extension`（可用 `-Dir` 指定其他目录，`-Zip` 用本地 zip 离线更新），然后提示去扩展页点「重新加载」。首次使用脚本时把扩展加载目录设成同一个目录即可。
+
+> 首次从旧版（1.9.1 等非本项目的扩展）切换过来时扩展 ID 会变，需要删除旧扩展条目并重新加载一次、重新填一次 WebDAV 配置；之后所有更新都用同一 ID，不会再新建扩展。
+
 ## 测试
 
 ```bash
@@ -83,7 +108,7 @@ npm run test:e2e     # Edge headless 加载真实扩展实测（需要本机 Edg
 
 - `test/kdbx-roundtrip.mjs` 需要 `pykeepass`（`pip install pykeepass`）做独立第三方读回。
 - `test/webdav.mjs`、`test/service-worker.mjs`、`test/browser-e2e.mjs` 使用仓库里的 `tools/dav_mock_server.py` 作为本地 WebDAV 服务器。
-- `test/browser-e2e.mjs` 覆盖：扩展加载、options 配置与测试连接、popup 解锁、登录页自动填充、浮层候选、OTP 字段 TOTP 显示、提交新密码后跨页面保存提示、保存到 WebDAV 并校验 KDBX 更新与密码历史。
+- `test/browser-e2e.mjs` 覆盖：扩展加载、扩展 ID 由 `manifest.key` 固定（复制到不同目录加载 ID 不变）、options 配置与测试连接/版本显示、popup 解锁与重开保持解锁、popup 新版本提示、登录页自动填充、浮层候选、OTP 字段 TOTP 显示、提交新密码后跨页面保存提示、保存到 WebDAV 并校验 KDBX 更新与密码历史。
 
 ## 与 Android 端的数据兼容
 

@@ -63,6 +63,9 @@
   .hint { font-size: 12px; color: #999999; line-height: 1.6; margin: 10px 0 0; }
   .status-line { font-size: 14px; color: #1a1a1a; margin-bottom: 12px; line-height: 1.5; }
   code { background: #f2f2f2; border: none; border-radius: 6px; padding: 1px 5px; font-size: 12px; color: #555555; }
+  .link-btn { color: #3482ff; font-size: 14px; font-weight: 600; text-decoration: none; padding: 11px 6px; }
+  .link-btn:hover { text-decoration: underline; }
+  .link-btn[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -121,6 +124,17 @@
       <button id="btn-lock" type="button">锁定</button>
     </div>
     <div id="status-msg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <h2>版本与更新</h2>
+    <div id="version-line" class="status-line">当前版本：读取中…</div>
+    <div class="row">
+      <button id="btn-check-update" type="button">检查更新</button>
+      <a id="link-update" class="link-btn" href="#" target="_blank" rel="noopener" hidden>下载新版本</a>
+    </div>
+    <div id="update-msg" class="msg"></div>
+    <p class="hint">未打包安装（加载解压缩目录）的扩展浏览器不会自动升级：把新版 zip 解压覆盖到同一个扩展目录，再到 <code>edge://extensions</code> 点「重新加载」即可。扩展已固定公钥（manifest <code>key</code>），扩展 ID 不变，WebDAV 配置与本地缓存会保留；也可以用仓库里的 <code>tools/update-browser-ext.ps1</code> 一键下载并覆盖。</p>
   </div>
 </div>
 <script src="options.js"></script>

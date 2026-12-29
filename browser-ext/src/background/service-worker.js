@@ -10,6 +10,7 @@ import '../lib/totp.js';
 import '../lib/pvlt.js';
 import '../lib/webdav.js';
 import '../lib/fields.js';
+import '../lib/update.js';
 import { callOffscreen, toBase64, fromBase64 } from './offscreen-client.js';
 
 const CONFIG_KEY = 'pvConfig';
@@ -17,6 +18,11 @@ const CACHE_KEY = 'pvCache';
 const SESSION_KEY = 'pvSession';
 // 轻量解锁标记：popup 打开时直接读它判断是否已解锁，不必等 SW 冷启动或读整个 vault
 const SESSION_META_KEY = 'pvSessionMeta';
+// 上次检查扩展更新的结果（popup / options 直接读，不额外发网络请求）
+const UPDATE_KEY = 'pvUpdateInfo';
+const UPDATE_ALARM = 'pv-update-check';
+const UPDATE_CHECK_INTERVAL_MIN = 720; // 12 小时
+const UPDATE_AUTO_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 const DEFAULT_CONFIG = { davUrl: '', davUser: '', davPass: '', davDir: 'passvault' };
 
@@ -297,14 +303,108 @@ async function mergeVaults(localVault, remoteVault, base) {
   };
 }
 
+// ---------- 扩展更新检查 ----------
+
+function currentVersion() {
+  try {
+    return (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+async function getUpdateInfo() {
+  const r = await chrome.storage.local.get(UPDATE_KEY);
+  const info = r[UPDATE_KEY];
+  return info && typeof info === 'object' ? info : null;
+}
+
+/** 检查 GitHub Releases 里是否有比当前 manifest.version 更新的扩展 zip */
+async function checkForUpdate() {
+  const version = currentVersion();
+  const res = await pv().update.checkForUpdate({
+    current: version,
+    fetch: (url, init) => fetch(url, init),
+  });
+  if (!res.ok) return res;
+  const info = {
+    current: res.current,
+    latest: res.latest,
+    hasUpdate: res.hasUpdate,
+    url: res.url,
+    releaseUrl: res.releaseUrl,
+    assetName: res.assetName,
+    checkedAt: res.checkedAt,
+  };
+  await chrome.storage.local.set({ [UPDATE_KEY]: info });
+  return { ok: true, ...info, version };
+}
+
+function ensureUpdateAlarm() {
+  if (!chrome.alarms || !chrome.alarms.create) return;
+  try {
+    if (typeof chrome.alarms.get === 'function') {
+      chrome.alarms.get(UPDATE_ALARM, (existing) => {
+        if (existing) return;
+        try {
+          chrome.alarms.create(UPDATE_ALARM, { periodInMinutes: UPDATE_CHECK_INTERVAL_MIN });
+        } catch (_) {}
+      });
+    } else {
+      chrome.alarms.create(UPDATE_ALARM, { periodInMinutes: UPDATE_CHECK_INTERVAL_MIN });
+    }
+  } catch (_) {}
+}
+
+/** 距上次检查超过 24 小时就后台检查一次（失败静默，不影响使用） */
+async function maybeAutoCheckUpdate() {
+  try {
+    const info = await getUpdateInfo();
+    if (info && Date.now() - (info.checkedAt || 0) < UPDATE_AUTO_MAX_AGE_MS) return;
+    await checkForUpdate();
+  } catch (_) {}
+}
+
+function initUpdateScheduling() {
+  try {
+    if (chrome.runtime.onInstalled) {
+      chrome.runtime.onInstalled.addListener(() => {
+        ensureUpdateAlarm();
+        checkForUpdate().catch(() => {});
+      });
+    }
+    if (chrome.runtime.onStartup) {
+      chrome.runtime.onStartup.addListener(() => {
+        ensureUpdateAlarm();
+        checkForUpdate().catch(() => {});
+      });
+    }
+    if (chrome.alarms && chrome.alarms.onAlarm) {
+      chrome.alarms.onAlarm.addListener((alarm) => {
+        if (alarm && alarm.name === UPDATE_ALARM) checkForUpdate().catch(() => {});
+      });
+    }
+  } catch (_) {}
+  ensureUpdateAlarm();
+  maybeAutoCheckUpdate();
+}
+
 // ---------- 业务 ----------
 
 async function getStatus() {
   const cfg = await getConfig();
   const session = await getSession();
   const cache = await getCache();
+  const version = currentVersion();
+  const updateInfo = await getUpdateInfo();
+  const update =
+    updateInfo && updateInfo.hasUpdate && pv().update.compareVersions(updateInfo.latest, version) > 0
+      ? { latest: updateInfo.latest, url: updateInfo.url, releaseUrl: updateInfo.releaseUrl, checkedAt: updateInfo.checkedAt }
+      : null;
   return {
     ok: true,
+    version,
+    update,
     locked: !session,
     configured: !!cfg.davUrl,
     davUrl: cfg.davUrl || '',
@@ -855,6 +955,7 @@ const HANDLERS = {
   'pv:clear-pending-save': () => clearPendingSave(),
   'pv:sync': () => syncNow(),
   'pv:import-local': (msg) => importLocal(msg),
+  'pv:check-update': () => checkForUpdate(),
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -870,3 +971,5 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     .catch((e) => sendResponse({ ok: false, error: (e && e.message) || String(e) }));
   return true;
 });
+
+initUpdateScheduling();

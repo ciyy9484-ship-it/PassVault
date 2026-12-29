@@ -51,6 +51,14 @@
     $('status-line').textContent = parts.join(' · ');
     $('btn-sync').disabled = st.locked || !st.configured;
     $('btn-lock').disabled = st.locked;
+    $('version-line').textContent = '当前版本：v' + (st.version || '未知');
+    if (st.update && st.update.latest) {
+      $('link-update').href = st.update.url || st.update.releaseUrl || '#';
+      $('link-update').textContent = '下载 v' + st.update.latest;
+      $('link-update').hidden = false;
+    } else {
+      $('link-update').hidden = true;
+    }
   }
 
   async function loadConfig() {
@@ -138,6 +146,26 @@
     await send({ type: 'pv:lock' });
     showMsg('status-msg', '已锁定', 'ok');
     await refreshStatus();
+  });
+
+  $('btn-check-update').addEventListener('click', async () => {
+    $('btn-check-update').disabled = true;
+    showMsg('update-msg', '正在检查…', 'info');
+    const res = await send({ type: 'pv:check-update' });
+    $('btn-check-update').disabled = false;
+    if (res && res.ok) {
+      if (res.hasUpdate) {
+        showMsg('update-msg', '发现新版本 v' + res.latest + '（当前 v' + res.current + '）', 'ok');
+        $('link-update').href = res.url || res.releaseUrl || '#';
+        $('link-update').textContent = '下载 v' + res.latest;
+        $('link-update').hidden = false;
+      } else {
+        showMsg('update-msg', '已是最新版本（v' + res.current + '）', 'ok');
+        $('link-update').hidden = true;
+      }
+    } else {
+      showMsg('update-msg', (res && res.error) || '检查更新失败', 'error');
+    }
   });
 
   loadConfig().then(refreshStatus);

@@ -10,8 +10,9 @@
 import { JSDOM } from 'jsdom';
 import { createRequire } from 'node:module';
 import { spawn, execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import http from 'node:http';
-import { mkdirSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
@@ -24,6 +25,18 @@ const kdbx = require('../src/lib/kdbx.js');
 const { WebDavClient } = require('../src/lib/webdav.js');
 
 const PASSWORD = 'test-master-password-2026';
+const EXT_MANIFEST = JSON.parse(readFileSync('src/manifest.json', 'utf8'));
+const EXT_VERSION = EXT_MANIFEST.version;
+
+/** 与 Chrome/Edge 相同规则：扩展 ID = SHA-256(公钥 SPKI DER) 前 16 字节映射到 a-p */
+function extensionIdFromKey(keyB64) {
+  const spki = Buffer.from(keyB64, 'base64');
+  const hash = crypto.createHash('sha256').update(spki).digest();
+  let id = '';
+  for (let i = 0; i < 16; i++) id += String.fromCharCode(97 + (hash[i] >> 4)) + String.fromCharCode(97 + (hash[i] & 15));
+  return id;
+}
+const EXPECTED_EXT_ID = EXT_MANIFEST.key ? extensionIdFromKey(EXT_MANIFEST.key) : '';
 const DAV_PORT = 18330;
 const SITE_PORT = 18331;
 const CDP_PORT = 9336;
@@ -283,6 +296,7 @@ async function main() {
   );
 
   let extId = null;
+  let edge2 = null;
   try {
     console.log('[1] 扩展加载');
     extId = await waitFor(async () => {
@@ -294,6 +308,49 @@ async function main() {
       return m ? m[1] : null;
     }, 20000, '扩展 service worker 注册');
     assert(!!extId, '扩展 service worker 已注册，ID=' + extId);
+    assert(
+      !!EXPECTED_EXT_ID && extId === EXPECTED_EXT_ID,
+      '扩展 ID 由 manifest.key 固定：' + extId + '（期望 ' + EXPECTED_EXT_ID + '）',
+    );
+
+    console.log('[1b] 换目录加载同一扩展：扩展 ID 不变（不会变成新扩展）');
+    {
+      const copyDir = path.resolve('test/tmp/e2e-ext-copy');
+      const profile2 = path.resolve('test/tmp/e2e-edge-profile2');
+      rmSync(copyDir, { recursive: true, force: true });
+      rmSync(profile2, { recursive: true, force: true });
+      cpSync(EXT_DIST, copyDir, { recursive: true });
+      mkdirSync(profile2, { recursive: true });
+      const CDP_PORT2 = 9338;
+      edge2 = spawn(
+        EDGE,
+        [
+          '--headless=new',
+          '--remote-debugging-port=' + CDP_PORT2,
+          '--user-data-dir=' + profile2,
+          '--disable-extensions-except=' + copyDir,
+          '--load-extension=' + copyDir,
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--disable-gpu',
+          'about:blank',
+        ],
+        { stdio: 'ignore' },
+      );
+      const extId2 = await waitFor(async () => {
+        const res = await fetch('http://127.0.0.1:' + CDP_PORT2 + '/json/list');
+        const list = await res.json();
+        const sw = list.find((t) => t.type === 'service_worker' && /\/background\/service-worker\.js$/.test(t.url || ''));
+        if (!sw) return null;
+        const m = /^chrome-extension:\/\/([a-p]+)\//.exec(sw.url);
+        return m ? m[1] : null;
+      }, 20000, '复制目录加载的扩展 service worker 注册');
+      assert(extId2 === extId, '复制到不同目录加载后扩展 ID 仍为 ' + extId + '（同 ID → 配置与解锁状态保留）');
+      try {
+        execFileSync('taskkill', ['/PID', String(edge2.pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch (_) {}
+      edge2 = null;
+    }
 
     console.log('[2] options 页面配置 WebDAV');
     const options = await openTab('chrome-extension://' + extId + '/options/options.html');
@@ -309,6 +366,8 @@ async function main() {
       '保存配置',
     );
     assert(true, 'options 保存 WebDAV 配置成功');
+    const versionLine = await options.eval(`document.getElementById('version-line').textContent`);
+    assert(versionLine.includes('当前版本：v' + EXT_VERSION), 'options 显示当前扩展版本：' + versionLine);
     await options.eval(`document.getElementById('btn-test').click()`);
     await waitFor(
       async () => (await options.eval(`document.getElementById('config-msg').textContent`)).includes('连接成功'),
@@ -343,6 +402,35 @@ async function main() {
     const listText2 = await popup2.eval(`document.getElementById('list').textContent`);
     assert(listText2.includes('Local Test'), '重开 popup 列表仍显示条目');
     popup2.close();
+
+    console.log('[3c] popup 更新提示（有新版本时显示）');
+    {
+      const pSet = await openTab('chrome-extension://' + extId + '/popup/popup.html');
+      await pSet.eval(`chrome.storage.local.set({ pvUpdateInfo: {
+        current: ${JSON.stringify(EXT_VERSION)},
+        latest: '9.9.9',
+        hasUpdate: true,
+        url: 'https://example.com/PassVault-BrowserExt-v9.9.9.zip',
+        releaseUrl: 'https://example.com/releases',
+        assetName: 'PassVault-BrowserExt-v9.9.9.zip',
+        checkedAt: Date.now(),
+      } })`);
+      pSet.close();
+      const p3 = await openTab('chrome-extension://' + extId + '/popup/popup.html');
+      await waitFor(
+        async () => (await p3.eval(`document.getElementById('update-bar').hidden === false`)),
+        8000,
+        'popup 更新提示条显示',
+      );
+      const updText = await p3.eval(`document.getElementById('update-text').textContent`);
+      assert(
+        updText.includes('发现新版本 v9.9.9') && updText.includes('当前 v' + EXT_VERSION),
+        'popup 显示新版本提示：' + updText,
+      );
+      assert((await p3.eval(`!!document.getElementById('btn-update')`)) === true, 'popup 更新提示条带下载按钮');
+      await p3.eval(`chrome.storage.local.remove('pvUpdateInfo')`);
+      p3.close();
+    }
 
     console.log('[4] 测试登录页：自动填充与浮层');
     const page = await openTab('http://127.0.0.1:' + SITE_PORT + '/');
@@ -424,6 +512,11 @@ async function main() {
     try {
       execFileSync('taskkill', ['/PID', String(edge.pid), '/T', '/F'], { stdio: 'ignore' });
     } catch (_) {}
+    if (edge2) {
+      try {
+        execFileSync('taskkill', ['/PID', String(edge2.pid), '/T', '/F'], { stdio: 'ignore' });
+      } catch (_) {}
+    }
     try {
       davSrv.kill();
     } catch (_) {}
