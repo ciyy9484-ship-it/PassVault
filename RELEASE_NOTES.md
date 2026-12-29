@@ -1,3 +1,15 @@
+# PassVault ext-v0.4.5
+
+浏览器扩展 v0.4.5：修复 WebDAV 地址带尾斜杠时状态行显示成两条斜杠（`https://dav.jianguoyun.com/dav/ / passvault`）。仅更新浏览器扩展，Android 版本号未变。
+
+## 修复
+
+- options 状态行、popup 解锁页提示、popup 底部状态栏与设置摘要显示 WebDAV 地址时去掉尾部斜杠，再拼 ` / 目录名`；连接实际使用的地址本来就会去尾斜杠，功能不受影响。
+
+## 测试
+
+- 扩展单测：`npm test`（fields 75、vault-ops 79、favicon 35、update 31、kdbx-roundtrip 5、webdav、service-worker 141 项）；`node test/browser-e2e.mjs` 60 项（新增：地址带尾斜杠时状态行不出现两条斜杠）。
+
 # PassVault ext-v0.4.4
 
 浏览器扩展 v0.4.4：安全加固——WebDAV 应用密码加密存储、复制敏感内容 30 秒自动清空剪贴板、显示密码 30 秒自动隐藏。仅更新浏览器扩展，Android 版本号未变。

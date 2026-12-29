@@ -356,7 +356,7 @@ async function main() {
     const options = await openTab('chrome-extension://' + extId + '/options/options.html');
     await sleep(800);
     await options.eval(`(() => {
-      document.getElementById('dav-url').value = 'http://127.0.0.1:${DAV_PORT}';
+      document.getElementById('dav-url').value = 'http://127.0.0.1:${DAV_PORT}/';
       document.getElementById('dav-dir').value = 'passvault';
       document.getElementById('btn-save').click();
     })()`);
@@ -366,6 +366,11 @@ async function main() {
       '保存配置',
     );
     assert(true, 'options 保存 WebDAV 配置成功');
+    const optStatus = await options.eval(`document.getElementById('status-line').textContent`);
+    assert(
+      optStatus.includes('WebDAV：http://127.0.0.1:' + DAV_PORT + ' / passvault') && !optStatus.includes('/ /'),
+      '地址带尾斜杠时状态行不出现两条斜杠：' + optStatus,
+    );
     const versionLine = await options.eval(`document.getElementById('version-line').textContent`);
     assert(versionLine.includes('当前版本：v' + EXT_VERSION), 'options 显示当前扩展版本：' + versionLine);
     await options.eval(`document.getElementById('btn-test').click()`);

@@ -45,7 +45,7 @@
     }
     const parts = [];
     parts.push(st.locked ? '已锁定' : '已解锁 · ' + st.itemCount + ' 条');
-    parts.push(st.configured ? 'WebDAV：' + st.davUrl + ' / ' + st.davDir : '未配置 WebDAV');
+    parts.push(st.configured ? 'WebDAV：' + String(st.davUrl || '').replace(/\/+$/, '') + ' / ' + st.davDir : '未配置 WebDAV');
     if (st.hasCache) parts.push('有本地缓存');
     if (st.offline) parts.push('离线');
     $('status-line').textContent = parts.join(' · ');

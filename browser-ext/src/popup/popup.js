@@ -279,13 +279,13 @@ import '../lib/types.js';
     if (locked) {
       $('lock-tip').textContent = st.configured ? '输入保险库主密码解锁（从 WebDAV 同步）' : '输入保险库主密码解锁';
       $('lock-hint').textContent = st.configured
-        ? 'WebDAV：' + st.davUrl + (st.davDir ? ' / ' + st.davDir : '')
+        ? 'WebDAV：' + String(st.davUrl || '').replace(/\/+$/, '') + (st.davDir ? ' / ' + st.davDir : '')
         : '尚未配置 WebDAV，也没有本地缓存。请先到「设置」配置 WebDAV 或导入本地备份文件。';
     }
 
     const parts = [];
     parts.push(locked ? '已锁定' : '已解锁 · ' + st.itemCount + ' 条');
-    if (st.configured) parts.push(String(st.davUrl || '').replace(/^https?:\/\//, ''));
+    if (st.configured) parts.push(String(st.davUrl || '').replace(/^https?:\/\//, '').replace(/\/+$/, ''));
     else parts.push('未配置 WebDAV');
     if (st.offline) parts.push('离线');
     $('status-line').textContent = parts.join(' · ');
@@ -2073,7 +2073,7 @@ import '../lib/types.js';
     if (!st) return;
     const prefs = st.prefs || {};
     $('set-sync-sub').textContent = st.configured
-      ? String(st.davUrl || '').replace(/^https?:\/\//, '') + ' · ' + (prefs.autoSync === false ? '自动同步关' : '自动同步开') + ' · 自动锁定' + (prefs.autoLockMin ? prefs.autoLockMin + '分' : '关')
+      ? String(st.davUrl || '').replace(/^https?:\/\//, '').replace(/\/+$/, '') + ' · ' + (prefs.autoSync === false ? '自动同步关' : '自动同步开') + ' · 自动锁定' + (prefs.autoLockMin ? prefs.autoLockMin + '分' : '关')
       : '未配置 WebDAV';
     const themeLabels = { system: '跟随系统', light: '浅色', dark: '深色' };
     $('set-theme-sub').textContent = themeLabels[prefs.theme || 'system'] || '跟随系统';
