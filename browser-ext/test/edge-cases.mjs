@@ -141,6 +141,10 @@ async function main() {
   assert(match.normalizeDomain('') === null, 'normalizeDomain 空串返回 null');
   assert(match.normalizeDomain(null) === null, 'normalizeDomain(null) 返回 null');
   assert(match.normalizeDomain('HTTPS://Example.COM:8080/path') === 'example.com', 'normalizeDomain 去协议/端口/路径并小写');
+  assert(match.normalizeDomain('例子.测试') === 'xn--fsqu00a.xn--0zwm56d', 'normalizeDomain 中文域名转 punycode（与 Android 端一致）');
+  assert(match.normalizeDomain('https://例子.测试/login') === 'xn--fsqu00a.xn--0zwm56d', 'normalizeDomain 带 scheme 中文 URL 转 punycode');
+  assert(match.normalizeDomain('https://@example.com') === 'example.com', 'normalizeDomain 空 userinfo 仍按站点处理');
+  assert(match.normalizeDomain('https://example.com/a b') === 'example.com', 'normalizeDomain 含空格路径仍取主机');
   assert(match.baseDomain('a.b.example.com') === 'example.com', 'baseDomain 子域归并');
   assert(match.baseDomain('example.co.uk') === 'example.co.uk', 'baseDomain 多段后缀');
   assert(match.baseDomain('localhost') === 'localhost', 'baseDomain 本机主机');

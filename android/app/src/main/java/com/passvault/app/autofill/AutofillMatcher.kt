@@ -1,7 +1,7 @@
 package com.passvault.app.autofill
 
 import com.passvault.app.data.VaultItem
-import java.net.URI
+import java.net.IDN
 import java.util.Locale
 
 internal data class MatchedCredential(
@@ -252,15 +252,20 @@ internal object AutofillMatcher {
     internal fun normalizeDomain(raw: String?): String? {
         val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         if (text.startsWith("androidapp://", ignoreCase = true)) return null
-        val uri = runCatching {
-            URI(if ("://" in text) text else "https://$text")
-        }.getOrNull()
-        // user@example.com 这类邮箱 / 带 userinfo 的地址不是域名，不能把 @ 后面的部分当站点
-        if (uri?.userInfo != null) return null
-        val host = uri?.host ?: text.substringBefore('/').substringBefore('?').substringBefore(':')
+        // 与浏览器 URL 解析口径一致：只取主机部分，忽略 scheme/路径/查询/片段/端口；
+        // java.net.URI 对非 ASCII 主机（中文域名）和含空格路径会解析失败，不能依赖它
+        val authority = (if ("://" in text) text.substringAfter("://") else text)
+            .substringBefore('#').substringBefore('?').substringBefore('/')
+        val at = authority.lastIndexOf('@')
+        // user@example.com 这类邮箱 / 带 userinfo 的地址不是域名，不能把 @ 后面的部分当站点；
+        // https://@example.com 空 userinfo 仍按站点处理
+        if (at > 0) return null
+        val host = (if (at == 0) authority.substring(1) else authority).substringBefore(':')
         val clean = host.trim().trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
         if (clean.isEmpty() || !clean.contains('.')) return null
-        return clean
+        // 非 ASCII 域名（如 例子.测试）统一转 punycode，与浏览器上报的 webDomain 及扩展端保存值对齐；
+        // 非法主机名（下划线、空标签等）保持原文
+        return runCatching { IDN.toASCII(clean) }.getOrDefault(clean)
     }
 
     /** IPv4 字面量（四段 0..255 的纯数字）；IP 没有「注册域」，必须整串比较 */

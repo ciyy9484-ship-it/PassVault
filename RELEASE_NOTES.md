@@ -1,3 +1,18 @@
+# PassVault v1.17.14
+
+Android 端修复中文域名（IDN）条目无法匹配浏览器自动填充的问题，域名归一化与扩展端完全对齐。
+
+## 修复
+
+- **中文域名（IDN）匹配失败**：`AutofillMatcher.normalizeDomain` 依赖 `java.net.URI` 解析，非 ASCII 主机返回 null 后回退原文小写、不做 punycode 转换：条目存 `例子.测试` 或 `https://例子.测试` 时归一化成中文原文或 `null`，而浏览器上报的 `webDomain` 是 punycode `xn--fsqu00a.xn--0zwm56d`，两端对不上导致无法自动填充。现在统一转 punycode（`java.net.IDN.toASCII`，非法主机名如下划线保持原文），与扩展端 `match.normalizeDomain` 及 `BrowserLogin.loginOrigin` 口径一致。
+- **带空格路径 / 空 userinfo 的 URL**：`https://example.com/a b` 与 `https://@example.com` 之前返回 `null`，现在与扩展端一样提取出 `example.com`。
+
+## 测试
+
+- Android 单元测试 347 项全过（`AutofillLogicTest` 新增中文域名 punycode、带 scheme 中文 URL、带空格路径、空 userinfo、下划线主机名与中文条目匹配 punycode `webDomain` 断言）。
+- 扩展端 `edge-cases` 补 4 条中文域名/一致性断言（74 → 78 项全过）；两端对 40 个域名样例的 `normalizeDomain`/`baseDomain` 输出逐条一致。
+- 模拟器实测：release APK 安装 MuMu VM0，启动、解锁、查看/新建中文域名条目正常，无崩溃日志。
+
 # PassVault ext-v0.4.11
 
 浏览器扩展 v0.4.11：修复更新检查把 GitHub 预发布版（prerelease）当成新版本推荐给用户的问题。仅更新浏览器扩展，Android 端本版无改动。

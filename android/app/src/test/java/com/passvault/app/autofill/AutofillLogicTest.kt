@@ -458,6 +458,27 @@ class AutofillLogicTest {
     }
 
     @Test
+    fun matcher_normalizeDomainPunycodesIdnAndMatchesBrowserHost() {
+        // 中文域名统一转 punycode，与浏览器上报的 webDomain、扩展端保存值一致
+        assertEquals("xn--fsqu00a.xn--0zwm56d", AutofillMatcher.normalizeDomain("例子.测试"))
+        assertEquals("xn--fsqu00a.xn--0zwm56d", AutofillMatcher.normalizeDomain("https://例子.测试/login"))
+        assertEquals("sub.xn--fsqu00a.xn--0zwm56d", AutofillMatcher.normalizeDomain("sub.例子.测试"))
+        assertEquals("xn--fsqu00a.xn--0zwm56d", AutofillMatcher.normalizeDomain("xn--fsqu00a.xn--0zwm56d"))
+        assertEquals("example.com", AutofillMatcher.normalizeDomain("https://example.com/a b"))
+        assertEquals("example.com", AutofillMatcher.normalizeDomain("https://@example.com"))
+        assertEquals("example.com", AutofillMatcher.normalizeDomain("https://example.com:8080/x"))
+        // 非法主机名（下划线等）保持原文，不能因为转 punycode 抛异常丢掉整个站点
+        assertEquals("a_b.example.com", AutofillMatcher.normalizeDomain("a_b.example.com"))
+        // 条目存中文原文或带 scheme 的中文 URL，都能匹配浏览器上报的 punycode 域名
+        val items = listOf(
+            item("cn1", "中文站1", url = "https://例子.测试"),
+            item("cn2", "中文站2", url = "例子.测试"),
+        )
+        val matched = AutofillMatcher.match(items, "com.android.chrome", "xn--fsqu00a.xn--0zwm56d")
+        assertEquals(setOf("cn1", "cn2"), matched.map { it.item.id }.toSet())
+    }
+
+    @Test
     fun matcher_multiPartTldsCoverCommonRegions() {
         assertEquals("example.co.kr", AutofillMatcher.baseDomain("login.example.co.kr"))
         assertEquals("example.com.mx", AutofillMatcher.baseDomain("www.example.com.mx"))
