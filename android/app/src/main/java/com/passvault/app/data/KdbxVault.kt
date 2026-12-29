@@ -459,11 +459,12 @@ object KdbxVault {
         if (t.startsWith("otpauth://", true)) {
             return try {
                 val uri = java.net.URI(t)
-                val q = uri.query.split("&").mapNotNull {
+                val query = uri.query ?: return ""
+                val q = query.split("&").mapNotNull {
                     val i = it.indexOf('=')
                     if (i <= 0) null else it.substring(0, i) to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
                 }.toMap()
-                val secret = q["secret"] ?: return t
+                val secret = q["secret"] ?: return ""
                 val issuer = q["issuer"].orEmpty()
                 // issuer=Steam 的 otpauth 码同样按 Steam 令牌处理
                 if (issuer.equals("Steam", true) || java.net.URLDecoder.decode(uri.path.removePrefix("/"), "UTF-8").contains("Steam", true)) {

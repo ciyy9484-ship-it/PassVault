@@ -13,6 +13,7 @@ import app.keemobile.kotpass.models.Group
 import app.keemobile.kotpass.models.Meta
 import app.keemobile.kotpass.models.TimeData
 import com.passvault.app.App
+import com.passvault.app.crypto.Totp
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.time.Instant
@@ -420,6 +421,15 @@ class KdbxVaultTest {
         assertEquals("JBSWY3DPEHPK3PXP", KdbxVault.otpauthToSecret(uri))
         // 已是 otpauth 的输入原样保留
         assertEquals("otpauth://totp/x?secret=ABC", KdbxVault.totpToOtpauth("otpauth://totp/x?secret=ABC", "t"))
+        // Steam 令牌：issuer=Steam 或 Steam: 标签的 otpauth 转 steam://，生成 5 位 Steam 字母码（对齐扩展端）
+        assertEquals("steam://JBSWY3DPEHPK3PXP", KdbxVault.otpauthToSecret("otpauth://totp/Steam:alice?issuer=Steam&secret=JBSWY3DPEHPK3PXP"))
+        assertEquals("steam://JBSWY3DPEHPK3PXP", KdbxVault.otpauthToSecret("otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP"))
+        assertEquals("JBSWY3DPEHPK3PXP", KdbxVault.otpauthToSecret("otpauth://totp/GitHub:alice?issuer=GitHub&secret=JBSWY3DPEHPK3PXP"))
+        assertEquals("JBSWY3DPEHPK3PXP", KdbxVault.otpauthToSecret("otpauth://totp/alice?issuer=Steam%20Guard&secret=JBSWY3DPEHPK3PXP"))
+        assertEquals("", KdbxVault.otpauthToSecret("otpauth://totp/x"))
+        val steamCode = Totp.code(KdbxVault.otpauthToSecret("otpauth://totp/Steam:alice?issuer=Steam&secret=JBSWY3DPEHPK3PXP"), 1700000000)
+        assertEquals(5, steamCode?.length)
+        assertTrue(steamCode!!.all { it in "23456789BCDFGHJKMNPQRTVWXY" })
     }
 
     @Test

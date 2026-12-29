@@ -1,3 +1,16 @@
+# PassVault v1.17.13
+
+Android 端修复无 secret 参数的 otpauth URI 被当成 Base32 密钥生成垃圾验证码的问题，并补齐 Steam 令牌 otpauth 转换回归测试（实现此前已正确，与扩展 v0.4.10 对齐）。
+
+## 修复
+
+- **无 secret 的 otpauth URI**：`KdbxVault.otpauthToSecret` 在 URI 无 query（如 `otpauth://totp/x`）时 `uri.query.split` 抛空指针被 catch 吞掉并返回整串 URI；后续 `Totp.code` 把 URI 里的字母当 Base32 解码，生成看似正常的错误验证码。现在无 query 或无 secret 参数一律返回空串（`Totp.code` 返回 null）。
+
+## 测试
+
+- Android 单元测试 346 项全过（`KdbxVaultTest` 新增 Steam otpauth 转换与 5 位 Steam 字母码、无 secret 返回空串等断言）。
+- 浏览器扩展 v0.4.10 同步修复 Steam otpauth 令牌生成 6 位数字码的问题，扩展 9 套件 617 项全过。
+
 # PassVault ext-v0.4.10
 
 浏览器扩展 v0.4.10：修复 Steam 令牌以 otpauth URI 形式导入/保存时被当成普通 TOTP（生成 6 位数字码而非 5 位 Steam 字母码）的问题，以及无 secret 参数的 otpauth URI 被当成 Base32 密钥生成垃圾码。Android 端同步发布 v1.17.13 对齐。
