@@ -40,7 +40,7 @@
   function pickLatestExtension(releases) {
     let best = null;
     for (const rel of Array.isArray(releases) ? releases : []) {
-      if (!rel || rel.draft) continue;
+      if (!rel || rel.draft || rel.prerelease) continue;
       for (const asset of Array.isArray(rel.assets) ? rel.assets : []) {
         const version = assetVersion(asset && asset.name);
         if (!version || !asset.browser_download_url) continue;

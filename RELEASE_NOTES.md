@@ -1,3 +1,16 @@
+# PassVault ext-v0.4.11
+
+浏览器扩展 v0.4.11：修复更新检查把 GitHub 预发布版（prerelease）当成新版本推荐给用户的问题。仅更新浏览器扩展，Android 端本版无改动。
+
+## 修复
+
+- **更新检查推荐预发布版**：`update.pickLatestExtension` 只跳过 `draft`，没有跳过 `prerelease`；GitHub Releases 列表接口会返回预发布版，一旦仓库里有带扩展 zip 的预发布 Release，就会提示用户「发现新版本」并给出预发布包。现在同时忽略 `draft` 与 `prerelease`，只推荐正式版。
+
+## 测试
+
+- 扩展单测：`npm test`（fields 75、vault-ops 94、favicon 35、update 32、kdbx-roundtrip 45、webdav 22、edge-cases 74、service-worker 175 项）；`node test/browser-e2e.mjs` 66 项；`npm run test:auto` 9 个套件共 618 项全部通过。
+- 新增 update 1 项：releases 含 `prerelease: true` 的 9.9.8 时仍挑出正式版 0.1.3。
+
 # PassVault v1.17.13
 
 Android 端修复无 secret 参数的 otpauth URI 被当成 Base32 密钥生成垃圾验证码的问题，并补齐 Steam 令牌 otpauth 转换回归测试（实现此前已正确，与扩展 v0.4.10 对齐）。

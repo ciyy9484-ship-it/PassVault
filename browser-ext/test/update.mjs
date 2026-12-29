@@ -87,6 +87,17 @@ async function main() {
     update.pickLatestExtension([{ assets: [{ name: 'PassVault-BrowserExt-v0.2.0.zip' }] }]) === null,
     '缺 browser_download_url 的附件被忽略',
   );
+  const withPre = [
+    ...releases,
+    {
+      tag_name: 'v9.9.8-rc',
+      draft: false,
+      prerelease: true,
+      assets: [{ name: 'PassVault-BrowserExt-v9.9.8.zip', browser_download_url: 'https://example.com/rc.zip' }],
+    },
+  ];
+  const pickedPre = update.pickLatestExtension(withPre);
+  assert(pickedPre && pickedPre.version === '0.1.3', '忽略 prerelease 的 9.9.8，挑出正式版 0.1.3：' + JSON.stringify(pickedPre));
 
   console.log('[4] checkForUpdate（本地 mock GitHub API）');
   let mode = 'ok';
