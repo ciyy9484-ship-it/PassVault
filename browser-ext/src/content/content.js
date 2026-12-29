@@ -217,15 +217,15 @@ import '../lib/fields.js';
     .pv-panel {
       position: fixed;
       width: ${PANEL_WIDTH}px;
-      max-height: 360px;
+      max-height: 380px;
       display: flex;
       flex-direction: column;
       background: #ffffff;
-      color: #1f2328;
-      border: 1px solid #d0d7de;
-      border-radius: 10px;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      color: #1a1a1a;
+      border: none;
+      border-radius: 20px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
+      font-family: "MiSans", "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
       font-size: 13px;
       line-height: 1.4;
       overflow: hidden;
@@ -233,74 +233,85 @@ import '../lib/fields.js';
     }
     .pv-head {
       display: flex;
-      align-items: center;
+      align-items: baseline;
       justify-content: space-between;
-      padding: 8px 12px;
-      background: #f6f8fa;
-      border-bottom: 1px solid #e5e9ee;
+      padding: 12px 14px 6px;
+      background: transparent;
     }
-    .pv-brand { font-weight: 700; font-size: 13px; color: #0b5cad; letter-spacing: 0.2px; }
-    .pv-hint { font-size: 11px; color: #6e7781; }
-    .pv-search { padding: 8px 10px 4px; }
+    .pv-brand { font-weight: 700; font-size: 15px; color: #1a1a1a; letter-spacing: -0.2px; }
+    .pv-hint { font-size: 11px; color: #8a8a8a; }
+    .pv-search { padding: 4px 12px 6px; }
     .pv-search input {
       width: 100%;
-      padding: 6px 8px;
-      border: 1px solid #d0d7de;
-      border-radius: 6px;
+      padding: 8px 12px;
+      border: none;
+      border-radius: 16px;
       font-size: 13px;
+      font-family: inherit;
       outline: none;
-      background: #fff;
-      color: #1f2328;
+      background: #f2f2f2;
+      color: #1a1a1a;
     }
-    .pv-search input:focus { border-color: #0b5cad; box-shadow: 0 0 0 2px rgba(11, 92, 173, 0.15); }
-    .pv-list { overflow-y: auto; padding: 4px 6px 6px; flex: 1; }
+    .pv-search input:focus { box-shadow: 0 0 0 2px rgba(52, 130, 255, 0.25); }
+    .pv-list { overflow-y: auto; padding: 4px 8px 8px; flex: 1; display: flex; flex-direction: column; gap: 2px; }
     .pv-item {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      gap: 10px;
       width: 100%;
-      padding: 7px 8px;
+      padding: 8px 8px;
       border: none;
-      border-radius: 6px;
+      border-radius: 14px;
       background: transparent;
       cursor: pointer;
       text-align: left;
       font: inherit;
       color: inherit;
     }
-    .pv-item:hover, .pv-item:focus { background: #eef4fb; outline: none; }
-    .pv-item-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-    .pv-item-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .pv-item-sub { font-size: 11px; color: #6e7781; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pv-item:hover, .pv-item:focus { background: #f2f2f2; outline: none; }
+    .pv-item-icon {
+      flex: none;
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      background: #3482ff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      line-height: 1;
+    }
+    .pv-item-main { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
+    .pv-item-title { font-weight: 600; font-size: 13px; color: #1a1a1a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pv-item-sub { font-size: 11px; color: #8a8a8a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .pv-badge {
       flex: none;
-      font-size: 10px;
+      font-size: 11px;
       font-weight: 700;
-      padding: 2px 5px;
-      border-radius: 4px;
-      background: #ddf4ff;
-      color: #0969da;
+      padding: 3px 7px;
+      border-radius: 8px;
+      background: #e8f7ef;
+      color: #1fb673;
       font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
     }
-    .pv-badge.fav { background: #fff8c5; color: #9a6700; }
-    .pv-empty { padding: 14px 10px; text-align: center; color: #6e7781; font-size: 12px; }
+    .pv-badge.fav { background: transparent; color: #ffb300; padding: 0 2px; font-size: 13px; }
+    .pv-empty { padding: 18px 10px; text-align: center; color: #8a8a8a; font-size: 12px; }
     .pv-foot {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 6px 12px;
-      border-top: 1px solid #e5e9ee;
-      background: #f6f8fa;
+      padding: 8px 14px 10px;
+      background: transparent;
       font-size: 11px;
-      color: #6e7781;
+      color: #999999;
     }
     .pv-foot button {
       border: none;
       background: transparent;
-      color: #0b5cad;
+      color: #3482ff;
       cursor: pointer;
       font: inherit;
+      font-weight: 600;
       padding: 0;
     }
     .pv-toast {
@@ -308,13 +319,13 @@ import '../lib/fields.js';
       right: 16px;
       bottom: 16px;
       max-width: 320px;
-      padding: 8px 12px;
-      border-radius: 8px;
-      background: #1f2328;
-      color: #fff;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      padding: 10px 14px;
+      border-radius: 14px;
+      background: #1a1a1a;
+      color: #ffffff;
+      font-family: "MiSans", "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
       font-size: 12px;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
       z-index: 2147483647;
     }
     .pv-savebar {
@@ -323,11 +334,11 @@ import '../lib/fields.js';
       right: 14px;
       width: 320px;
       background: #ffffff;
-      color: #1f2328;
-      border: 1px solid #d0d7de;
-      border-radius: 10px;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      color: #1a1a1a;
+      border: none;
+      border-radius: 20px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08);
+      font-family: "MiSans", "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
       font-size: 13px;
       overflow: hidden;
       z-index: 2147483647;
@@ -336,29 +347,32 @@ import '../lib/fields.js';
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 10px 12px 4px;
+      padding: 14px 16px 4px;
       font-weight: 700;
-      color: #0b5cad;
+      font-size: 14px;
+      color: #1a1a1a;
     }
-    .pv-savebar-body { padding: 0 12px 8px; }
-    .pv-savebar-site { font-weight: 600; word-break: break-all; }
-    .pv-savebar-user { font-size: 12px; color: #6e7781; word-break: break-all; }
-    .pv-savebar-actions { display: flex; gap: 8px; padding: 8px 12px 10px; }
+    .pv-savebar-body { padding: 0 16px 10px; }
+    .pv-savebar-site { font-weight: 600; font-size: 13px; color: #1a1a1a; word-break: break-all; }
+    .pv-savebar-user { font-size: 12px; color: #8a8a8a; word-break: break-all; margin-top: 2px; }
+    .pv-savebar-actions { display: flex; gap: 10px; padding: 8px 16px 14px; }
     .pv-btn {
       flex: 1;
-      padding: 6px 10px;
-      border-radius: 6px;
-      border: 1px solid #d0d7de;
-      background: #fff;
-      color: #1f2328;
+      padding: 9px 12px;
+      border-radius: 16px;
+      border: none;
+      background: #f2f2f2;
+      color: #1a1a1a;
       cursor: pointer;
       font: inherit;
-      font-size: 12px;
+      font-size: 13px;
+      font-weight: 500;
     }
-    .pv-btn.primary { background: #0b5cad; border-color: #0b5cad; color: #fff; font-weight: 600; }
+    .pv-btn.primary { background: #3482ff; color: #ffffff; font-weight: 600; }
     .pv-btn:hover { filter: brightness(0.96); }
-    .pv-savebar-msg { padding: 8px 12px 10px; font-size: 12px; color: #1a7f37; }
-    .pv-savebar-msg.error { color: #cf222e; }
+    .pv-btn:disabled { opacity: 0.6; }
+    .pv-savebar-msg { padding: 10px 16px 14px; font-size: 12px; color: #1fb673; }
+    .pv-savebar-msg.error { color: #e5484d; }
   `;
 
   function ensureRoot() {
@@ -470,6 +484,7 @@ import '../lib/fields.js';
       for (const item of items) {
         const btn = el('button', 'pv-item');
         btn.type = 'button';
+        btn.appendChild(el('span', 'pv-item-icon', '🔑'));
         const main = el('span', 'pv-item-main');
         main.appendChild(el('span', 'pv-item-title', item.title || '未命名'));
         main.appendChild(el('span', 'pv-item-sub', item.subtitle || ''));

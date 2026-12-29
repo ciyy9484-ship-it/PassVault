@@ -80,6 +80,10 @@
       const head = document.createElement('button');
       head.type = 'button';
       head.className = 'item-head';
+      const icon = document.createElement('span');
+      icon.className = 'item-icon';
+      icon.textContent = '🔑';
+      head.appendChild(icon);
       const main = document.createElement('span');
       main.className = 'item-main';
       const title = document.createElement('span');
