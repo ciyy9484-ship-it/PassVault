@@ -1,3 +1,17 @@
+# PassVault v1.17.15
+
+Android 端修复 Bitwarden 数据互通的两处问题：明文 JSON 自定义字段用错字段名（`key` 而非官方 `name`）导致导入/导出丢字段，以及从 Bitwarden API 拉取银行卡/证件条目时丢失备注。浏览器扩展同步发布 v0.4.12。
+
+## 修复
+
+- **Bitwarden 明文 JSON 自定义字段字段名**：官方导出 `fields` 每项是 `{name, value, type}`，`Interop` 导出写 `key`（官方导入器读 `name`，自定义字段在 Bitwarden 侧丢失）、导入只读 `key`（真实 Bitwarden 导出的自定义字段全部被跳过）。现在导出按官方格式写 `name`（`BwFieldEntry` 加 `@SerialName("name")`），导入优先读 `name` 并兼容旧版 PassVault 导出的 `key`。
+- **API 拉取银行卡/证件条目丢失备注**：`BwImport.buildItem` 对 Bitwarden 类型 3（Card）/ 4（Identity）只映射卡号、证件号等字段，`notes` 被丢弃；本地 JSON 导入与扩展端都保留了备注。现在同样写入 `fields["notes"]`。
+
+## 测试
+
+- Android 单元测试 349 项全过（`InteropFolderTest` 新增官方 `name` 字段导入与旧 `key` 兼容断言、导出断言改为 `name`；`BwImportMappingTest` 新增卡片/证件备注保留断言）。
+- 扩展端 `vault-ops` 94 → 97 项（9 套件共 625 项全过），与 Android 端同步修复。
+
 # PassVault ext-v0.4.12
 
 浏览器扩展 v0.4.12：修复 Bitwarden 明文 JSON 导入/导出时自定义字段用错字段名（`key` 而非官方的 `name`），导致与 Bitwarden 官方数据互通时自定义字段丢失的问题。Android 端同步发布 v1.17.15。

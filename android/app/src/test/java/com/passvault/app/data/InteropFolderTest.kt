@@ -240,6 +240,27 @@ class InteropFolderTest {
     }
 
     @Test
+    fun `bitwarden official json custom fields use name and legacy key still imports`() {
+        // Bitwarden 官方明文导出：fields[{name, value, type}]；旧版 PassVault 导出用 key，两种都要还原
+        val official = """
+            {"encrypted":false,"items":[
+              {"id":"o1","type":1,"name":"官方格式","login":{"username":"u","password":"p"},
+               "fields":[{"name":"PIN","value":"4321","type":1},{"name":"备用邮箱","value":"a@b.c","type":0}]}
+            ]}
+        """.trimIndent()
+        val officialItem = Interop.importBitwardenJson(official).single()
+        assertTrue(officialItem.entries.any { it.key == "PIN" && it.value == "4321" && it.secret })
+        assertTrue(officialItem.entries.any { it.key == "备用邮箱" && it.value == "a@b.c" && !it.secret })
+        val legacy = """
+            {"encrypted":false,"items":[
+              {"id":"l1","type":1,"name":"旧格式","login":{"username":"u","password":"p"},
+               "fields":[{"key":"PIN","value":"1234","type":1}]}
+            ]}
+        """.trimIndent()
+        assertTrue(Interop.importBitwardenJson(legacy).single().entries.any { it.key == "PIN" && it.value == "1234" && it.secret })
+    }
+
+    @Test
     fun `csv export writes favorite as 1 or 0 like bitwarden`() {
         // Bitwarden 的 CSV 导入器按 `favorite !== "0"` 判真：写 "false" 会被当成收藏
         val csv = Interop.exportCsv(Vault(items = mutableListOf(
@@ -320,7 +341,7 @@ class InteropFolderTest {
             .jsonObject["items"]!!.jsonArray[0].jsonObject
         val exportedFields = exportedItem["fields"]!!.jsonArray
         val byKey = exportedFields.associate {
-            it.jsonObject["key"]!!.jsonPrimitive.content to it.jsonObject["value"]!!.jsonPrimitive.content
+            it.jsonObject["name"]!!.jsonPrimitive.content to it.jsonObject["value"]!!.jsonPrimitive.content
         }
         assertEquals("6225 8888 0000 0000", byKey["cardNumber"])
         assertEquals("123", byKey["cvv"])
@@ -332,7 +353,7 @@ class InteropFolderTest {
         assertNull(byKey["history"])
         // 敏感业务字段标成 protected
         val typeOf = exportedFields.associate {
-            it.jsonObject["key"]!!.jsonPrimitive.content to it.jsonObject["type"]!!.jsonPrimitive.content
+            it.jsonObject["name"]!!.jsonPrimitive.content to it.jsonObject["type"]!!.jsonPrimitive.content
         }
         assertEquals("1", typeOf["cardNumber"])
         assertEquals("0", typeOf["bank"])

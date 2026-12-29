@@ -1,5 +1,6 @@
 package com.passvault.app.data
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -64,7 +65,7 @@ object Interop {
     )
 
     @Serializable
-    data class BwFieldEntry(val key: String, val value: String, val type: Int = 0)
+    data class BwFieldEntry(@SerialName("name") val key: String, val value: String, val type: Int = 0)
 
     /** 导出时已经单独映射到标准列的字段；其余业务字段（卡号/证件号/主机端口/到期日…）必须作为自定义字段带出去 */
     private val BW_MAPPED_FIELDS = setOf(
@@ -228,7 +229,8 @@ object Interop {
         }
         obj["fields"]?.takeIf { it !is JsonNull }?.jsonArray?.forEach { f ->
             val o = f as? JsonObject ?: return@forEach
-            val key = o.opt("key")
+            // Bitwarden 官方 JSON 用 name；兼容旧版 PassVault 导出的 key
+            val key = o.opt("name").ifBlank { o.opt("key") }
             val value = o.opt("value")
             if (key.isNotBlank()) {
                 item.entries.add(

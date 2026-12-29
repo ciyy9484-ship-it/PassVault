@@ -382,6 +382,7 @@ object BwImport {
                     item.entries.add(FieldEntry("有效期", "${y.orEmpty()}/${m.orEmpty()}", false))
                 }
                 addEntry(item, "安全码", ds(card?.code), true)
+                ds(c.notes)?.takeIf { it.isNotBlank() }?.let { item.fields["notes"] = it }
             }
             4 -> {
                 val idn = c.identity
@@ -404,6 +405,7 @@ object BwImport {
                 addEntry(item, "证件号", ds(idn?.ssn), true)
                 addEntry(item, "护照号", ds(idn?.passportNumber), true)
                 addEntry(item, "执照号", ds(idn?.licenseNumber), true)
+                ds(c.notes)?.takeIf { it.isNotBlank() }?.let { item.fields["notes"] = it }
             }
         }
 

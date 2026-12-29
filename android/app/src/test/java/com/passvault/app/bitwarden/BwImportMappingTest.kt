@@ -55,6 +55,22 @@ class BwImportMappingTest {
     }
 
     @Test
+    fun `card and identity ciphers keep their notes`() {
+        val card = BwCipher(
+            id = "card1", type = 3, name = cs("银行卡"), notes = cs("卡片备注"),
+            card = BwCard(cardholderName = cs("张三"), number = cs("4111")),
+        )
+        val idn = BwCipher(
+            id = "idn1", type = 4, name = cs("身份"), notes = cs("证件备注"),
+            identity = BwIdentity(firstName = cs("San"), lastName = cs("Zhang")),
+        )
+        val result = BwImport.mapSync(BwSync(ciphers = listOf(card, idn)), userKey, null)
+        assertEquals(2, result.mapped.size)
+        assertEquals("卡片备注", result.mapped.first { it.title == "银行卡" }.fields["notes"])
+        assertEquals("证件备注", result.mapped.first { it.title == "身份" }.fields["notes"])
+    }
+
+    @Test
     fun `a broken custom field also skips the cipher`() {
         val cipher = BwCipher(
             id = "c3",
