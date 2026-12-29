@@ -67,8 +67,14 @@ async function getCache() {
 }
 
 async function setCache(cache) {
-  await chrome.storage.local.set({ [CACHE_KEY]: cache });
+  try {
+    await chrome.storage.local.set({ [CACHE_KEY]: cache });
+  } catch (_) {
+    // 配额不足（未授予 unlimitedStorage 时 storage.local 只有 10MB）不抛错，避免解锁 / 保存整体失败
+    return false;
+  }
   invalidateBinariesCache();
+  return true;
 }
 
 async function getPrefs() {

@@ -30,15 +30,23 @@ import '../lib/types.js';
 
   function send(message) {
     return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(v);
+      };
+      const timer = setTimeout(() => finish({ ok: false, error: '后台响应超时，请重试' }), 60000);
       chrome.runtime.sendMessage(message, (res) => {
         if (!chrome.runtime.lastError) {
-          resolve(res || { ok: false, error: '无响应' });
+          finish(res || { ok: false, error: '无响应' });
           return;
         }
         setTimeout(() => {
           chrome.runtime.sendMessage(message, (res2) => {
-            if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
-            else resolve(res2 || { ok: false, error: '无响应' });
+            if (chrome.runtime.lastError) finish({ ok: false, error: chrome.runtime.lastError.message });
+            else finish(res2 || { ok: false, error: '无响应' });
           });
         }, 250);
       });

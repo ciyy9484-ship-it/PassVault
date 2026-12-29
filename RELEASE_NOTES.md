@@ -1,3 +1,21 @@
+# PassVault ext-v0.4.1
+
+浏览器扩展 v0.4.1：修复大保险库本地缓存写不进去导致的附件「缺少二进制」、保存报错与界面卡死。仅更新浏览器扩展，Android 版本号未变。
+
+## 修复
+
+- **本地缓存配额**：manifest 增加 `unlimitedStorage` 权限。之前 `chrome.storage.local` 只有 10MB 配额，KDBX 超过约 7.5MB 时（base64 后 >10MB）`pvCache` 写入失败：本地缓存停留在旧的/空的，笔记附件显示「缺少二进制」，保存 / 同步返回配额错误，点开像卡死。
+- `setCache` 加容错：缓存写入失败不再抛错，解锁 / 保存 / 同步不会被中断。
+- popup 的 `send()` 加 60 秒超时：后台长时间无响应时返回「后台响应超时，请重试」，不再一直等待。
+
+## 测试
+
+- 扩展单测：`npm test`（fields 75、vault-ops 79、favicon 35、update 31、kdbx-roundtrip 5、webdav、service-worker 113 项，新增：storage.local 配额不足时解锁与保存仍成功）；`node test/browser-e2e.mjs` 45 项。
+
+## 更新提示
+
+本版新增 `unlimitedStorage` 权限：更新后在扩展页点「重新加载」，再重新解锁一次，本地缓存会写入最新的 passvault.kdbx，笔记图片/附件即可正常读取。
+
 # PassVault ext-v0.4.0
 
 浏览器扩展 v0.4.0：网页注册 / 改密时弹出密码强度提示与「生成强密码」，并修复受保护二进制读取。仅更新浏览器扩展，Android 版本号未变。

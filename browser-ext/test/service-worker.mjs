@@ -48,6 +48,7 @@ function assert(cond, msg) {
 // ---------- chrome mock ----------
 
 const store = { local: new Map(), session: new Map() };
+let quotaFail = false;
 function makeArea(map) {
   return {
     async get(keys) {
@@ -63,6 +64,9 @@ function makeArea(map) {
       return out;
     },
     async set(obj) {
+      if (map === store.local && quotaFail && Object.prototype.hasOwnProperty.call(obj, 'pvCache')) {
+        throw new Error('QUOTA_BYTES quota exceeded');
+      }
       for (const [k, v] of Object.entries(obj)) map.set(k, v);
     },
     async remove(keys) {
@@ -839,6 +843,21 @@ async function main() {
       const invalid = await sendToSw({ type: 'pv:favicon-get', domains: ['192.168.1.1', 'localhost', ''] });
       assert(invalid.ok && Object.keys(invalid.icons).length === 0 && iconFetchCount === 0, '非法域名/内网 IP 不请求图标服务');
       iconMode = 'ok';
+    }
+
+    console.log('[12] storage.local 配额不足容错');
+    {
+      await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' } });
+      quotaFail = true;
+      const un2 = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(un2.ok === true && un2.source === 'remote', '配额不足时解锁仍成功：' + JSON.stringify(un2).slice(0, 120));
+      const saved2 = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: { id: 'ffffffff-0000-4000-8000-333333333333', type: 'password', title: 'QuotaSite', fields: { username: 'a', password: 'b' }, entries: [], tags: [] },
+      });
+      assert(saved2.ok === true, '配额不足时保存条目仍成功（不抛错）：' + JSON.stringify(saved2).slice(0, 120));
+      quotaFail = false;
     }
 
     console.log('[11] 受保护二进制（ProtectedValue）读取');

@@ -7,6 +7,7 @@ PassVault 密码保险库的浏览器伴侣：在网页里安全填充账号密�
 - **Manifest V3**，最低 Chromium 116（`minimum_chrome_version: "116"`）
 - 目标浏览器：**Chrome / Edge**（Chromium 内核，含 Brave、Vivaldi 等）
 - 需要 `offscreen` API（Chrome 109+）与 `storage.session`（Chrome 102+）
+- `unlimitedStorage`：大保险库（KDBX 超过约 7.5MB 时 base64 会超过 `storage.local` 的 10MB 默认配额）的本地缓存需要
 
 ## 功能范围与交互设计
 
