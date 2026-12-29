@@ -28,11 +28,19 @@
 
 安装：下载后点开安装（需允许「安装未知应用」），或 `adb install PassVault-vX.Y.Z.apk`。每次发版推送 `vX.Y.Z` tag，由 GitHub Actions 自动构建并挂到 Release。
 
+## 浏览器扩展（Chrome / Edge）
+
+浏览器扩展（Manifest V3）与 Android 端共用同一份 `passvault.kdbx`，支持网页账号密码 / TOTP 填充与登录后保存提示。安装包在 [`releases/PassVault-BrowserExt-v0.1.0.zip`](releases/PassVault-BrowserExt-v0.1.0.zip)。
+
+安装：解压 zip 到任意目录，打开 `chrome://extensions`（Edge 为 `edge://extensions`）→ 开启「开发者模式」→「加载已解压的扩展程序」→ 选择解压后包含 `manifest.json` 的目录。详细说明见 [`browser-ext/README.md`](browser-ext/README.md)。
+
 ## 目录结构
 
 ```
 passvault/
 ├── android/                # Android 客户端（Kotlin + Compose + miuix）
+├── browser-ext/            # 浏览器扩展（Manifest V3，Chrome / Edge）
+├── releases/               # 发布产物（APK / 浏览器扩展 zip）
 ├── docs/vault-format.md    # 本机备份格式与 WebDAV 同步约定
 ├── tools/                  # 本地测试用：WebDAV 模拟服务器 / 跨端解密模拟脚本
 └── .github/workflows/      # GitHub Actions 自动构建 APK
