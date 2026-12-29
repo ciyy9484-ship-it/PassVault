@@ -709,6 +709,65 @@ async function main() {
       await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
       await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
 
+      // 详情页 TOTP：异步生成码正常显示，复制 TOTP 复制的是 6 位动态码（不是 [object Promise]）
+      const totpItemId = 'e2e00000-0000-4000-8000-000000000002';
+      const saveTotpRes = await p.eval(`new Promise((resolve) => {
+        chrome.runtime.sendMessage({
+          type: 'pv:item-save',
+          isNew: true,
+          item: {
+            id: ${JSON.stringify(totpItemId)},
+            type: 'password',
+            title: 'E2E TOTP 条目',
+            favorite: false,
+            tags: [],
+            fields: { username: 'totpuser', password: 'totppass#1', totpSecret: 'JBSWY3DPEHPK3PXP' },
+            entries: []
+          }
+        }, resolve);
+      })`);
+      assert(!!(saveTotpRes && saveTotpRes.ok), '新建带 TOTP 的条目成功：' + JSON.stringify(saveTotpRes && saveTotpRes.error));
+      await p.eval(`document.querySelector('#bottom-nav [data-tab="note"]').click()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('tab-note').hidden === false`)), 5000, '切到笔记 tab');
+      await p.eval(`document.querySelector('#bottom-nav [data-tab="password"]').click()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('list').textContent.includes('E2E TOTP 条目')`)), 8000, 'TOTP 条目出现在列表');
+      await p.eval(`(() => { for (const b of document.querySelectorAll('#list .item-head')) { if (b.textContent.includes('E2E TOTP 条目')) { b.click(); break; } } })()`);
+      await waitFor(
+        async () => (await p.eval(`!!document.querySelector('#subpage .totp-code') && /^[0-9]{3} [0-9]{3}$/.test(document.querySelector('#subpage .totp-code').textContent.trim())`)),
+        8000,
+        '详情页 TOTP 码显示',
+      );
+      const totpText = await p.eval(`document.querySelector('#subpage .totp-code').textContent.trim()`);
+      assert(/^[0-9]{3} [0-9]{3}$/.test(totpText), '详情页 TOTP 码为 6 位数字：' + totpText);
+      // headless 下 popup tab 可能未聚焦，clipboard.writeText 会抛 Document is not focused；这里捕获写入值来断言复制内容
+      await p.eval(`(() => { window.__clipWrites = []; navigator.clipboard.writeText = (t) => { window.__clipWrites.push(String(t)); return Promise.resolve(); }; })()`);
+      await p.eval(`chrome.storage.session.remove('pvClipboardPending')`);
+      await p.eval(`(() => { const row = document.querySelector('#subpage .totp-row'); const btn = [...row.querySelectorAll('button')].find((b) => b.textContent === '复制'); btn.click(); })()`);
+      await waitFor(
+        async () => (await p.eval(`chrome.storage.session.get('pvClipboardPending').then((r) => !!(r.pvClipboardPending && /^[0-9]{6}$/.test(r.pvClipboardPending.text)))`)),
+        5000,
+        '复制 TOTP 写入 6 位码到剪贴板',
+      );
+      const clipTotp = await p.eval(`chrome.storage.session.get('pvClipboardPending').then((r) => r.pvClipboardPending.text)`);
+      assert(/^[0-9]{6}$/.test(clipTotp), '复制 TOTP 复制的是 6 位动态码：' + clipTotp);
+      await p.eval(`chrome.storage.session.remove('pvClipboardPending')`);
+      await p.eval(`(() => { const btn = [...document.querySelectorAll('#subpage .actions-row button')].find((b) => b.textContent === '复制 TOTP'); if (btn) btn.click(); })()`);
+      await waitFor(
+        async () => (await p.eval(`chrome.storage.session.get('pvClipboardPending').then((r) => !!(r.pvClipboardPending && /^[0-9]{6}$/.test(r.pvClipboardPending.text)))`)),
+        5000,
+        '复制 TOTP 按钮写入 6 位码到剪贴板',
+      );
+      const clipTotp2 = await p.eval(`chrome.storage.session.get('pvClipboardPending').then((r) => r.pvClipboardPending.text)`);
+      assert(/^[0-9]{6}$/.test(clipTotp2), '底部「复制 TOTP」复制的是 6 位动态码：' + clipTotp2);
+      const clipWrites = await p.eval(`window.__clipWrites.slice()`);
+      assert(
+        clipWrites.length === 2 && clipWrites.every((t) => /^[0-9]{6}$/.test(t)),
+        '两次复制 TOTP 写入剪贴板的都是 6 位动态码（不是 [object Promise]）：' + JSON.stringify(clipWrites),
+      );
+      await p.eval(`(() => { delete navigator.clipboard.writeText; })()`);
+      await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
+
       await p.eval(`document.getElementById('btn-audit').click()`);
       await waitFor(async () => (await p.eval(`document.getElementById('subpage').textContent.includes('密码条目')`)), 8000, '体检报告显示');
       assert(true, '安全体检显示报告');

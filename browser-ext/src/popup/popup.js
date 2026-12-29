@@ -790,14 +790,21 @@ import '../lib/types.js';
           totpRow.appendChild(copyBtn);
           card.appendChild(totpRow);
           let lastCode = '';
-          const update = () => {
-            const code = PV.totp.code(secret);
-            if (code) {
-              codeEl.textContent = code.slice(0, 3) + ' ' + code.slice(3);
-              lastCode = code;
-              remainEl.textContent = PV.totp.secondsRemaining() + 's';
-            } else {
-              codeEl.textContent = '密钥无效';
+          let updating = false;
+          const update = async () => {
+            if (updating) return;
+            updating = true;
+            try {
+              const code = await PV.totp.code(secret);
+              if (code) {
+                codeEl.textContent = code.slice(0, 3) + ' ' + code.slice(3);
+                lastCode = code;
+                remainEl.textContent = PV.totp.secondsRemaining() + 's';
+              } else {
+                codeEl.textContent = '密钥无效';
+              }
+            } finally {
+              updating = false;
             }
           };
           copyBtn.addEventListener('click', () => lastCode && copyText(lastCode, '验证码'));
@@ -844,8 +851,8 @@ import '../lib/types.js';
         if (secret) {
           const tBtn = el('button', 'ghost', '复制 TOTP');
           tBtn.type = 'button';
-          tBtn.addEventListener('click', () => {
-            const code = PV.totp.code(secret);
+          tBtn.addEventListener('click', async () => {
+            const code = await PV.totp.code(secret);
             if (code) copyText(code, ' TOTP');
             else toast('TOTP 密钥无效', 'error');
           });

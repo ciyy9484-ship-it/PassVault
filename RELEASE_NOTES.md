@@ -1,3 +1,17 @@
+# PassVault ext-v0.4.8
+
+浏览器扩展 v0.4.8：修复详情页 TOTP 动态码不显示、复制 TOTP 复制出 `[object Promise]` 的问题。仅更新浏览器扩展，Android 版本号未变。
+
+## 修复
+
+- **详情页 TOTP 动态码不显示**：`PV.totp.code()` 是异步函数（返回 Promise），popup 详情页没有 `await`，`code.slice(...)` 对 Promise 抛 TypeError，动态码一直显示 `------` 且每秒定时器报错。现在 `update()` 改为 async 并防重入，动态码与剩余秒数正常刷新。
+- **复制 TOTP 复制出 `[object Promise]`**：详情页底部「复制 TOTP」同样没有 `await`，把 Promise 当字符串复制进剪贴板。现在复制的是 6 位动态码。
+
+## 测试
+
+- 扩展单测：`npm test`（fields 75、vault-ops 79、favicon 35、update 31、kdbx-roundtrip 40、webdav 22、edge-cases 74、service-worker 175 项）；`node test/browser-e2e.mjs` 66 项；`npm run test:auto` 9 个套件共 597 项全部通过。
+- 新增 e2e：新建带 TOTP 的条目 → 详情页显示 6 位动态码 → 两个复制按钮写入的剪贴板内容都是 6 位码（不是 `[object Promise]`）。
+
 # PassVault ext-v0.4.7
 
 浏览器扩展 v0.4.7：继续极限测试修复——笔记预览/图片提取的 ReDoS 与图片 id 提取错误、畸形导入崩溃、本地导入不写缓存、编辑页生成器「使用此密码」退出编辑页、密文被篡改时误报密码错误等。仅更新浏览器扩展，Android 版本号未变。

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "passvault",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAq+arTwhHtOUF2QssOrdDbN9/3n/UhbkTe6g6mdaixTFxX+pz7/1IU/qbUXtoJvVejFpjEQ+LVVTCzfK3iusae5VSWzGkpyExhsNJVm4wnSJ071m3QMFEJ9E/HNaZdxO55YhH/JfMMfnIMuUGr5m3E8OJlPzBbluvTQwO3ZZE1l3Lv/Le1z+fKKY1SAce+cemTLJUxvP8sfbA2gW16chzx7rHktgsdnd+HIx8khgySapuRfQK0qxarBHL2mFF5qpYMNhp9YftZ8X2G4uNcLqokD+jd7scflyMNGVIj0ocRLkQ6nf38YLWvh4unbJdBvizMAWgUwx2VGgSoRSSpWs3AQIDAQAB",
   "description": "passvault 密码保险库浏览器伴侣：在网页里安全填充账号密码与 TOTP",
   "minimum_chrome_version": "116",
