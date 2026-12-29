@@ -25,6 +25,7 @@ const STATIC_FILES = [
   'manifest.json',
   'background/offscreen.html',
   'popup/popup.html',
+  'popup/popup.css',
   'options/options.html',
   'content/content.css',
 ];

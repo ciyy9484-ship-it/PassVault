@@ -198,7 +198,7 @@
     return map;
   }
 
-  async function encode(vault, password, baseKdbx) {
+  async function encode(vault, password, baseKdbx, binaryOps) {
     ensureArgon2();
     let sourceBinaries = null;
     if (baseKdbx) {
@@ -224,7 +224,7 @@
         : PASSWORD_TYPES.has(item.type) ? pvGroup
           : NOTE_TYPES.has(item.type) ? noteGroup
             : otherGroup;
-      await addEntry(db, group, item, sourceBinaries);
+      await addEntry(db, group, item, sourceBinaries, binaryOps && binaryOps[item.id]);
     }
 
     // 回收站 UUID：Android 端用 meta.recycleBinUuid 标识
@@ -234,7 +234,7 @@
     return db.save();
   }
 
-  async function addEntry(db, group, item, sourceBinaries) {
+  async function addEntry(db, group, item, sourceBinaries, ops) {
     const entry = db.createEntry(group);
     const f = item.fields || {};
 
@@ -276,9 +276,10 @@
     }
 
     // PV_Data：非标准字段 + noteOrder（Android 端把额外字段塞这里）
+    // atts（笔记附件元数据）也要保留：扩展自己读回附件列表时依赖它，Android 端会从 binaries 重建覆盖
     const extra = {};
     for (const k of Object.keys(f)) {
-      if (standard.has(k) || k === 'atts' || k === 'isMarkdown') continue;
+      if (standard.has(k) || k === 'isMarkdown') continue;
       if (f[k] == null || String(f[k]) === '') continue;
       extra[k] = f[k];
     }
@@ -312,16 +313,67 @@
     entry.times.lastAccessTime = updated;
     entry.times.locationChanged = updated;
 
-    // 保留源 KDBX 中同一条目的图片/附件二进制（kdbxweb 要求每个引用都来自当前 db 的二进制池）
+    // 保留源 KDBX 中同一条目的图片/附件二进制（kdbxweb 要求每个引用都来自当前 db 的二进制池），
+    // 并应用 binaryOps（add 新图片/附件、remove 被删掉的图片/附件）
+    const removeNames = new Set((ops && Array.isArray(ops.remove) ? ops.remove : []).map(String));
     const bins = sourceBinaries && sourceBinaries.get(item.id);
     if (bins && bins.size) {
       for (const [name, val] of bins) {
+        if (removeNames.has(String(name))) continue;
         try {
           const withHash = await db.createBinary(val);
           entry.binaries.set(name, withHash);
         } catch (_) {}
       }
     }
+    for (const add of (ops && Array.isArray(ops.add) ? ops.add : [])) {
+      if (!add || !add.name) continue;
+      try {
+        const bytes = base64ToBytes(add.data || '');
+        const withHash = await db.createBinary(bytes);
+        entry.binaries.set(String(add.name), withHash);
+      } catch (_) {}
+    }
+  }
+
+  // ---------- 读取二进制（图片 / 附件） ----------
+
+  function bytesToBase64(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < b.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, b.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function base64ToBytes(b64) {
+    const binary = atob(String(b64 || ''));
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+    return out;
+  }
+
+  /**
+   * 读取 KDBX 里所有条目的二进制（笔记图片 img-* / 附件 att-*），返回 { itemId: { name: base64 } }。
+   * 用于 popup 展示笔记图片与下载附件；内容不写进 vault，避免把 base64 带进 storage.session。
+   */
+  async function readBinaries(bytes, password) {
+    const map = await collectBinaries(bytes, password);
+    const out = {};
+    for (const [itemId, bins] of map) {
+      const obj = {};
+      for (const [name, val] of bins) {
+        try {
+          const raw = val && typeof val === 'object' && 'value' in val ? val.value : val;
+          if (!raw) continue;
+          obj[name] = bytesToBase64(raw);
+        } catch (_) {}
+      }
+      if (Object.keys(obj).length) out[itemId] = obj;
+    }
+    return out;
   }
 
   function setCustomData(entry, key, value) {
@@ -478,7 +530,7 @@
   const api = {
     FIELD_ID, FIELD_TYPE, FIELD_FAVORITE, FIELD_CREATED_AT, FIELD_UPDATED_AT,
     FIELD_DATA, FIELD_DELETED, ROOT_GROUP, TRASH_GROUP,
-    encode, decode, uuidForItemId, ensureArgon2,
+    encode, decode, readBinaries, uuidForItemId, ensureArgon2, bytesToBase64, base64ToBytes,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

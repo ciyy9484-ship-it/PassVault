@@ -68,6 +68,9 @@ function makeArea(map) {
     async remove(keys) {
       for (const k of Array.isArray(keys) ? keys : [keys]) map.delete(k);
     },
+    async clear() {
+      map.clear();
+    },
   };
 }
 
@@ -598,6 +601,180 @@ async function main() {
       assert(same.ok && same.hasUpdate === false, '恢复后检查为已是最新');
       const st2 = await sendToSw({ type: 'pv:status' });
       assert(st2.update === null, '已是最新时 status.update 为 null');
+    }
+
+    console.log('[8] 条目 CRUD / 笔记二进制 / 生成器 / 体检 / 回收站 / 导入导出 / 偏好');
+    {
+      const list0 = await sendToSw({ type: 'pv:list', tab: 'password', category: 'all', query: '', sort: 'title' });
+      assert(list0.ok && list0.items.length >= 2 && Array.isArray(list0.tags), 'pv:list 密码页返回条目与标签：' + list0.items.length);
+      const listNote0 = await sendToSw({ type: 'pv:list', tab: 'note', category: 'all', query: '', sort: 'manual' });
+      assert(listNote0.ok && listNote0.counts && typeof listNote0.counts.note === 'number', 'pv:list 笔记页返回分类计数');
+
+      const gen = await sendToSw({ type: 'pv:pwgen', len: 20, opt: { upper: true, lower: true, digits: true, symbols: false } });
+      assert(gen.ok && gen.password.length === 20 && /^[A-Za-z0-9]+$/.test(gen.password), '密码生成器 20 位字母数字：' + gen.password);
+
+      const auditRes = await sendToSw({ type: 'pv:audit' });
+      assert(auditRes.ok && auditRes.report && auditRes.report.total >= 2 && Array.isArray(auditRes.report.weak), '安全体检返回报告：total=' + auditRes.report.total + ' todo=' + auditRes.report.todoCount);
+
+      const newId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+      const savedNew = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: {
+          id: newId,
+          type: 'password',
+          title: 'MyNewSite',
+          favorite: true,
+          tags: ['work', 'temp'],
+          fields: { username: 'u1', password: 'weak', url: 'https://newsite.example.com' },
+          entries: [{ key: 'PIN', value: '1234', secret: true }],
+        },
+      });
+      assert(savedNew.ok && savedNew.created === true && savedNew.item.title === 'MyNewSite', '新建密码条目成功：' + JSON.stringify(savedNew.ok ? savedNew.item.title : savedNew));
+      const list1 = await sendToSw({ type: 'pv:list', tab: 'password', category: 'tag:work', query: '', sort: 'title' });
+      assert(list1.ok && list1.items.some((i) => i.id === newId), '按标签 work 筛选命中新条目');
+
+      const savedEdit = await sendToSw({
+        type: 'pv:item-save',
+        isNew: false,
+        item: {
+          id: newId,
+          type: 'password',
+          title: 'MyNewSite',
+          favorite: true,
+          tags: ['work', 'temp'],
+          fields: { username: 'u1', password: 'StrongerPass#2026', url: 'https://newsite.example.com' },
+          entries: [{ key: 'PIN', value: '1234', secret: true }],
+        },
+      });
+      assert(savedEdit.ok && savedEdit.created === false, '编辑密码条目成功');
+      const detail = await sendToSw({ type: 'pv:item-get', id: newId });
+      assert(detail.ok && detail.item.history.length === 1 && detail.item.history[0].old === 'weak', '修改密码记录旧密码历史：' + JSON.stringify(detail.item.history));
+      assert(detail.item.fields.password === 'StrongerPass#2026', '详情返回新密码');
+      const favRes = await sendToSw({ type: 'pv:item-favorite', id: newId });
+      assert(favRes.ok && favRes.favorite === false, '切换收藏为 false');
+      const tagRes = await sendToSw({ type: 'pv:tag-remove', tag: 'temp' });
+      assert(tagRes.ok && tagRes.changedCount >= 1, '删除标签 temp');
+      const detail2 = await sendToSw({ type: 'pv:item-get', id: newId });
+      assert(detail2.item.tags.join(',') === 'work', '标签 temp 已移除');
+
+      await sendToSw({ type: 'pv:item-delete', id: newId });
+      const listAfterDel = await sendToSw({ type: 'pv:list', tab: 'password', category: 'all', query: 'MyNewSite', sort: 'title' });
+      assert(listAfterDel.ok && !listAfterDel.items.some((i) => i.id === newId), '删除后列表不再显示');
+      const trash1 = await sendToSw({ type: 'pv:trash-list' });
+      assert(trash1.ok && trash1.items.some((i) => i.id === newId), '回收站能看到已删除条目');
+      await sendToSw({ type: 'pv:item-restore', id: newId });
+      const trash2 = await sendToSw({ type: 'pv:trash-list' });
+      assert(trash2.ok && !trash2.items.some((i) => i.id === newId), '恢复后离开回收站');
+      await sendToSw({ type: 'pv:item-delete', id: newId });
+      await sendToSw({ type: 'pv:item-purge', id: newId });
+      const trash3 = await sendToSw({ type: 'pv:trash-list' });
+      assert(trash3.ok && !trash3.items.some((i) => i.id === newId), '彻底删除后回收站不再有该条目');
+
+      const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4, 5, 6]);
+      const noteId = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+      const savedNote = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: {
+          id: noteId,
+          type: 'note',
+          title: '带图笔记',
+          favorite: false,
+          tags: [],
+          fields: { content: '# 标题\n\n![](monica-image://imgabc123)', atts: JSON.stringify([{ id: 'att1', name: 'doc.txt' }]) },
+          entries: [],
+        },
+        binaries: {
+          add: [
+            { name: 'img-imgabc123', data: Buffer.from(png).toString('base64') },
+            { name: 'att-att1:doc.txt', data: Buffer.from('hello attachment').toString('base64') },
+          ],
+        },
+      });
+      assert(savedNote.ok && savedNote.created === true, '新建笔记（带图片/附件）成功：' + JSON.stringify(savedNote.ok ? savedNote.item.title : savedNote));
+      const bins1 = await sendToSw({ type: 'pv:item-binaries', id: noteId });
+      assert(
+        bins1.ok &&
+          bins1.binaries['img-imgabc123'] === Buffer.from(png).toString('base64') &&
+          bins1.binaries['att-att1:doc.txt'] === Buffer.from('hello attachment').toString('base64'),
+        '笔记图片/附件二进制可读回：' + Object.keys(bins1.binaries || {}).join(','),
+      );
+      const remote1 = await dav.getKdbx();
+      const dec1 = await kdbx.decode(toArrayBuffer(remote1.bytes), PASSWORD);
+      const noteRemote = dec1.items.find((i) => i.id === noteId);
+      assert(!!noteRemote && noteRemote.type === 'note' && noteRemote.fields.content.includes('monica-image://imgabc123'), '远端 KDBX 含笔记正文与图片引用');
+      assert(!!noteRemote && String(noteRemote.fields.atts || '').includes('att1'), '远端 KDBX 保留笔记 atts 元数据：' + String(noteRemote && noteRemote.fields.atts));
+      const rb1 = await kdbx.readBinaries(toArrayBuffer(remote1.bytes), PASSWORD);
+      assert(
+        !!rb1[noteId] &&
+          rb1[noteId]['img-imgabc123'] === Buffer.from(png).toString('base64') &&
+          rb1[noteId]['att-att1:doc.txt'] === Buffer.from('hello attachment').toString('base64'),
+        '远端 KDBX entry.binaries 含图片与附件二进制',
+      );
+
+      const savedNote2 = await sendToSw({
+        type: 'pv:item-save',
+        isNew: false,
+        item: { id: noteId, type: 'note', title: '带图笔记', favorite: false, tags: [], fields: { content: '纯文本笔记' }, entries: [] },
+      });
+      assert(savedNote2.ok, '编辑笔记移除图片/附件成功');
+      const bins2 = await sendToSw({ type: 'pv:item-binaries', id: noteId });
+      assert(bins2.ok && Object.keys(bins2.binaries).length === 0, '移除引用后条目二进制被清理：' + Object.keys(bins2.binaries || {}).join(','));
+      const remote2 = await dav.getKdbx();
+      const rb2 = await kdbx.readBinaries(toArrayBuffer(remote2.bytes), PASSWORD);
+      assert(!rb2[noteId] || Object.keys(rb2[noteId]).length === 0, '远端 KDBX 的图片/附件二进制已移除');
+
+      const n1 = 'cccccccc-dddd-4eee-8fff-000000000001';
+      const n2 = 'cccccccc-dddd-4eee-8fff-000000000002';
+      await sendToSw({ type: 'pv:item-save', isNew: true, item: { id: n1, type: 'note', title: '笔记A', fields: { content: 'A' }, entries: [], tags: [] } });
+      await sendToSw({ type: 'pv:item-save', isNew: true, item: { id: n2, type: 'note', title: '笔记B', fields: { content: 'B' }, entries: [], tags: [] } });
+      const moved = await sendToSw({ type: 'pv:note-move', sourceId: n1, targetId: n2, after: true, sort: 'manual' });
+      assert(moved.ok && moved.changed === true, '笔记手动排序 move A after B');
+      const dA = await sendToSw({ type: 'pv:item-get', id: n1 });
+      const dB = await sendToSw({ type: 'pv:item-get', id: n2 });
+      assert(dA.item.noteOrder != null && dB.item.noteOrder != null && dA.item.noteOrder > dB.item.noteOrder, 'A 的 noteOrder 大于 B：' + dA.item.noteOrder + ' > ' + dB.item.noteOrder);
+
+      const expJson = await sendToSw({ type: 'pv:export', format: 'json' });
+      const jsonText = Buffer.from(expJson.base64 || '', 'base64').toString('utf8');
+      assert(expJson.ok && jsonText.includes('"items"') && jsonText.includes('笔记A'), '导出 Bitwarden JSON 含条目');
+      const expCsv = await sendToSw({ type: 'pv:export', format: 'csv' });
+      const csvText = Buffer.from(expCsv.base64 || '', 'base64').toString('utf8');
+      assert(expCsv.ok && csvText.startsWith('folder,favorite,type,name,notes,fields') && csvText.includes('笔记A'), '导出 CSV 含条目');
+      const expKdbx = await sendToSw({ type: 'pv:export', format: 'kdbx' });
+      assert(expKdbx.ok && expKdbx.filename.endsWith('.kdbx') && expKdbx.base64.length > 100, '导出 KDBX 成功');
+      const expPvault = await sendToSw({ type: 'pv:export', format: 'pvault' });
+      assert(expPvault.ok && expPvault.filename.endsWith('.pvault') && expPvault.base64.length > 20, '导出 .pvault 成功');
+
+      const impCsv = await sendToSw({ type: 'pv:import', format: 'auto', data: Buffer.from(csvText, 'utf8').toString('base64'), password: '' });
+      assert(impCsv.ok && impCsv.count > 0, '导入 CSV（自动识别）成功：' + JSON.stringify(impCsv));
+      const impJson = await sendToSw({ type: 'pv:import', format: 'auto', data: Buffer.from(jsonText, 'utf8').toString('base64'), password: '' });
+      assert(impJson.ok && impJson.count > 0, '导入 Bitwarden JSON（自动识别）成功：' + JSON.stringify(impJson));
+
+      const prefsSaved = await sendToSw({ type: 'pv:prefs-save', prefs: { theme: 'dark', autoLockMin: 15, autoSync: false } });
+      assert(prefsSaved.ok && prefsSaved.prefs.theme === 'dark' && prefsSaved.prefs.autoLockMin === 15 && prefsSaved.prefs.autoSync === false, '保存偏好（主题/自动锁定/自动同步）');
+      const stPrefs = await sendToSw({ type: 'pv:status' });
+      assert(stPrefs.prefs.theme === 'dark' && stPrefs.prefs.autoSync === false, 'status 带偏好');
+      const localOnlyId = 'dddddddd-eeee-4fff-8000-111111111111';
+      const savedLocal = await sendToSw({ type: 'pv:item-save', isNew: true, item: { id: localOnlyId, type: 'password', title: 'LocalOnly', fields: { username: 'x', password: 'y' }, entries: [], tags: [] } });
+      assert(savedLocal.ok && /本地缓存/.test(savedLocal.warning || ''), '关闭自动同步时保存只写本地缓存：' + JSON.stringify(savedLocal.warning));
+      const afterRemote = await dav.getKdbx();
+      const decAfter = await kdbx.decode(toArrayBuffer(afterRemote.bytes), PASSWORD);
+      assert(!decAfter.items.some((i) => i.id === localOnlyId), '关闭自动同步时远端未写入该条目');
+      await sendToSw({ type: 'pv:prefs-save', prefs: { autoSync: true } });
+      const sync2 = await sendToSw({ type: 'pv:sync' });
+      assert(sync2.ok && sync2.action === 'synced', '恢复自动同步后立即同步上传本地修改：' + JSON.stringify(sync2));
+      const remote3 = await dav.getKdbx();
+      const dec3 = await kdbx.decode(toArrayBuffer(remote3.bytes), PASSWORD);
+      assert(dec3.items.some((i) => i.id === localOnlyId), '同步后远端含本地新增条目');
+    }
+
+    console.log('[9] 清空本机数据');
+    {
+      const cleared = await sendToSw({ type: 'pv:clear-local' });
+      assert(cleared.ok, '清空本机数据成功');
+      const st = await sendToSw({ type: 'pv:status' });
+      assert(st.locked === true && st.configured === false && st.hasCache === false, '清空后回到未配置/未解锁状态');
     }
   } finally {
     srv.kill();

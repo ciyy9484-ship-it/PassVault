@@ -505,6 +505,83 @@ async function main() {
     const history = JSON.parse((item && item.fields.history) || '[]');
     assert(history.some((h) => h.a === '修改密码' && h.old === 'secret123'), '密码修改历史记录了旧密码');
 
+    console.log('[7] 三 tab 界面：密码 / 笔记 / 设置');
+    {
+      const p = await openTab('chrome-extension://' + extId + '/popup/popup.html');
+      await waitFor(async () => (await p.eval(`document.getElementById('view-unlocked').hidden === false`)), 8000, 'popup 解锁视图');
+      await waitFor(async () => (await p.eval(`document.getElementById('list').textContent.includes('Local Test')`)), 8000, '密码列表加载');
+      const catText = await p.eval(`document.getElementById('pw-cats').textContent`);
+      assert(catText.includes('全部') && catText.includes('收藏') && catText.includes('动态码'), '密码页分类：全部/收藏/动态码');
+      assert((await p.eval(`document.getElementById('btn-pw-new').hidden === false`)) === true, '密码页有新建按钮');
+
+      await p.eval(`document.getElementById('btn-pw-new').click()`);
+      await waitFor(async () => (await p.eval(`!!document.getElementById('edit-title')`)), 5000, '新建编辑页');
+      await p.eval(`(() => {
+        document.getElementById('edit-title').value = 'E2E 新站点';
+        document.getElementById('ef-username').value = 'e2euser';
+        document.getElementById('ef-password').value = 'e2epass#2026';
+        document.getElementById('ef-url').value = 'https://e2e.example.com';
+        document.getElementById('edit-tags').value = 'e2e, 测试';
+        document.getElementById('btn-edit-save').click();
+      })()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('list').textContent.includes('E2E 新站点')`)), 8000, '新条目出现在列表');
+      assert(true, '新建密码条目后列表出现 E2E 新站点');
+
+      await p.eval(`(() => { for (const b of document.querySelectorAll('#list .item-head')) { if (b.textContent.includes('E2E 新站点')) { b.click(); break; } } })()`);
+      await waitFor(async () => (await p.eval(`!!document.querySelector('#subpage .sub-header') && document.getElementById('subpage').textContent.includes('e2euser')`)), 8000, '详情页显示');
+      const detailText = await p.eval(`document.getElementById('subpage').textContent`);
+      assert(detailText.includes('e2euser') && detailText.includes('https://e2e.example.com'), '详情页显示账号与网址');
+      assert(detailText.includes('••••••'), '详情页密码默认掩码');
+      await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
+
+      await p.eval(`document.getElementById('btn-pwgen').click()`);
+      await waitFor(async () => (await p.eval(`!!document.querySelector('#subpage .pw-box') && document.querySelector('#subpage .pw-box').textContent.length >= 12`)), 5000, '生成器显示密码');
+      const pw = await p.eval(`document.querySelector('#subpage .pw-box').textContent`);
+      assert(typeof pw === 'string' && pw.length >= 12, '密码生成器生成 12+ 位密码：' + pw);
+      await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
+
+      await p.eval(`document.getElementById('btn-audit').click()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('subpage').textContent.includes('密码条目')`)), 8000, '体检报告显示');
+      assert(true, '安全体检显示报告');
+      await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
+
+      await p.eval(`document.querySelector('#bottom-nav [data-tab="note"]').click()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('tab-note').hidden === false`)), 5000, '切到笔记 tab');
+      const noteCats = await p.eval(`document.getElementById('note-cats').textContent`);
+      assert(
+        noteCats.includes('全部') && noteCats.includes('面板') && noteCats.includes('VPS') && noteCats.includes('域名') && noteCats.includes('证书') && noteCats.includes('笔记') && noteCats.includes('自定义'),
+        '笔记页分类：全部/面板/VPS/域名/证书/笔记/自定义',
+      );
+      await p.eval(`document.getElementById('btn-note-new').click()`);
+      await waitFor(async () => (await p.eval(`!!document.getElementById('edit-content')`)), 5000, '新建笔记编辑页');
+      await p.eval(`(() => {
+        document.getElementById('edit-title').value = 'E2E 笔记';
+        document.getElementById('edit-content').value = '# 标题\\n\\n**加粗** 与 [链接](https://example.com)';
+        document.getElementById('btn-edit-save').click();
+      })()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('note-list').textContent.includes('E2E 笔记')`)), 8000, '笔记出现在列表');
+      assert(true, '新建笔记后笔记列表出现 E2E 笔记');
+      await p.eval(`(() => { for (const c of document.querySelectorAll('#note-list .note-card')) { if (c.textContent.includes('E2E 笔记')) { c.click(); break; } } })()`);
+      await waitFor(async () => (await p.eval(`!!document.querySelector('#subpage .md-body') && document.querySelector('#subpage .md-body').innerHTML.includes('strong')`)), 8000, '笔记详情 Markdown 渲染');
+      const mdHtml = await p.eval(`document.querySelector('#subpage .md-body').innerHTML`);
+      assert(mdHtml.includes('<strong>加粗</strong>') && mdHtml.includes('href="https://example.com"'), '笔记详情渲染 Markdown 粗体与链接');
+      await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
+
+      await p.eval(`document.querySelector('#bottom-nav [data-tab="settings"]').click()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('tab-settings').hidden === false`)), 5000, '切到设置 tab');
+      await waitFor(async () => (await p.eval(`document.getElementById('set-version-sub').textContent.includes('v' + ${JSON.stringify(EXT_VERSION)})`)), 5000, '设置页显示版本');
+      const verSub = await p.eval(`document.getElementById('set-version-sub').textContent`);
+      assert(verSub.includes('v' + EXT_VERSION), '设置页显示版本：' + verSub);
+      await p.eval(`document.querySelector('#tab-settings .set-row[data-sub="about"]').click()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('subpage').textContent.includes('PassVault 浏览器扩展')`)), 5000, '关于页显示');
+      assert(true, '关于与更新子页显示');
+      p.close();
+    }
+
     options.close();
     popup.close();
     page.close();

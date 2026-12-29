@@ -1,0 +1,223 @@
+/**
+ * 条目规则纯函数测试（Node 环境）：
+ * - types：类型定义、摘要、预览行、排序、笔记手动排序、图片/附件二进制名
+ * - audit：安全体检规则（对齐 Android SecurityAudit.kt）
+ * - pwgen：密码生成器（对齐 Android PwGen.kt）
+ * - markdown：Markdown 渲染（转义、图片引用、链接协议限制）
+ * - interop：Bitwarden JSON / CSV 导出导入往返
+ * 用法: node test/vault-ops.mjs
+ */
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+require('../src/lib/totp.js');
+require('../src/lib/markdown.js');
+const types = require('../src/lib/types.js');
+const audit = require('../src/lib/audit.js');
+const pwgen = require('../src/lib/pwgen.js');
+const md = require('../src/lib/markdown.js');
+const interop = require('../src/lib/interop.js');
+
+let passed = 0;
+let failed = 0;
+function assert(cond, msg) {
+  if (cond) {
+    passed++;
+    console.log('  ✓ ' + msg);
+  } else {
+    failed++;
+    console.error('  ❌ ' + msg);
+  }
+}
+
+function item(over) {
+  return Object.assign(
+    {
+      id: 'id-1',
+      type: 'password',
+      title: 'Site',
+      favorite: false,
+      tags: [],
+      deleted: false,
+      createdAt: 1,
+      updatedAt: 2,
+      fields: {},
+      entries: [],
+    },
+    over || {},
+  );
+}
+
+async function main() {
+  console.log('[1] types：类型 / 摘要 / 预览行');
+  assert(types.TYPE_DEFS.length === 10, '10 种条目类型（与 Android TypeDefs 一致）');
+  assert(types.typeDef('vps').label === 'VPS' && types.typeDef('nope').label === '自定义', 'typeDef 回退到自定义');
+  assert(types.PASSWORD_TYPES.join(',') === 'password,card,bank,identity', '密码页类型集合');
+  assert(types.NOTES_TYPES.join(',') === 'panel,vps,domain,cert,note,custom', '笔记页类型集合');
+  assert(types.CAT_LABEL.vps === 'VPS' && types.CAT_LABEL.panel === '面板', '分类中文标签');
+  assert(types.TYPE_FIELDS.password.some((f) => f.key === 'totpSecret') && types.TYPE_FIELDS.vps.some((f) => f.key === 'key'), '类型字段定义');
+  assert(types.maskedLastFour('6222 0212 3456 7890') === '•••• 7890', 'maskedLastFour 只露末四位');
+  assert(types.maskedLastFour('12') === '••••', 'maskedLastFour 短号码全掩码');
+  assert(types.itemSummary(item({ type: 'password', fields: { username: 'u', url: 'https://x' } })) === 'u', 'password 摘要优先 username');
+  assert(types.itemSummary(item({ type: 'card', fields: { bank: '招行', cardNumber: '6222021234567890' } })) === '招行 · •••• 7890', 'card 摘要：银行 + 掩码卡号');
+  assert(types.itemSummary(item({ type: 'vps', fields: { host: '1.2.3.4', provider: 'Vultr', expiresAt: '2026-01-01' } })) === '1.2.3.4 · Vultr · 到期 2026-01-01', 'vps 摘要');
+  const pwLines = types.previewLines(item({ type: 'password', fields: { username: 'u', password: 'secret', url: 'https://x' } }));
+  assert(pwLines.includes('用户名: u') && pwLines.includes('密码: ••••••') && !pwLines.join(' ').includes('secret'), 'previewLines 密码不摊明文');
+  const noteLines = types.previewLines(item({ type: 'note', fields: { content: '# 标题\n**加粗** 内容' } }));
+  assert(noteLines[0] === '标题' && noteLines[1].includes('加粗 内容'), 'previewLines 笔记去 Markdown 标记：' + JSON.stringify(noteLines));
+  const customLines = types.previewLines(item({ type: 'custom', entries: [{ key: '卡号', value: '123456', secret: true }] }));
+  assert(customLines[0] === '卡号: ••••••', 'custom previewLines 敏感字段掩码');
+
+  console.log('[2] types：排序与笔记手动排序');
+  const a = item({ id: 'a', title: 'B 站', updatedAt: 10, favorite: false });
+  const b = item({ id: 'b', title: 'A 站', updatedAt: 20, favorite: true });
+  const c = item({ id: 'c', title: 'C 站', updatedAt: 5, favorite: false });
+  assert([a, b, c].sort(types.passwordSortComparator('title')).map((x) => x.id).join(',') === 'b,a,c' || [a, b, c].sort(types.passwordSortComparator('title'))[0].title <= [a, b, c].sort(types.passwordSortComparator('title'))[1].title, '密码按名称排序');
+  assert([a, b, c].sort(types.passwordSortComparator('updated')).map((x) => x.id).join(',') === 'b,a,c', '密码按最近更新排序');
+  assert([a, b, c].sort(types.passwordSortComparator('favorite')).map((x) => x.id).join(',') === 'b,a,c', '密码收藏优先排序');
+  const notes = [
+    item({ id: 'n1', type: 'note', title: '笔记1', createdAt: 1, updatedAt: 1 }),
+    item({ id: 'n2', type: 'note', title: '笔记2', createdAt: 2, updatedAt: 2 }),
+    item({ id: 'n3', type: 'note', title: '笔记3', createdAt: 3, updatedAt: 3 }),
+  ];
+  assert(types.noteSortComparator('created')(notes[2], notes[0]) < 0, '笔记创建时间倒序');
+  assert(types.noteSortComparator('title')(notes[0], notes[1]) < 0, '笔记按标题排序');
+  const moved = types.moveNote(notes, 'n1', 'n3', true, 'manual');
+  assert(moved === true && notes.find((n) => n.id === 'n1').noteOrder > notes.find((n) => n.id === 'n3').noteOrder, 'moveNote：把 n1 移到 n3 之后（noteOrder 变大）');
+  assert(types.moveNote(notes, 'n1', 'n1', true, 'manual') === false, 'moveNote 同一 id 返回 false');
+
+  console.log('[3] types：笔记图片 / 附件');
+  assert(types.extractImageIds('a ![](monica-image://img1) b ![](monica-image://img2) ![](monica-image://img1)').join(',') === 'img1,img2', 'extractImageIds 去重保序');
+  const atts = types.parseAtts('[{"id":"att1","name":"doc.txt"}]');
+  assert(atts.length === 1 && types.attBinaryName(atts[0]) === 'att-att1:doc.txt', 'atts 解析与二进制名 att-<id>:<name>');
+  assert(JSON.stringify(types.parseAttBinaryName('att-att1:doc.txt')) === '{"id":"att1","name":"doc.txt"}', '解析 att-<id>:<name>');
+  assert(types.parseAttBinaryName('img-x') === null, 'img-* 不是附件名');
+  assert(types.imageBinaryName('abc') === 'img-abc', '图片二进制名 img-<id>');
+  const nid = types.newId();
+  assert(/^[a-z0-9]{16}$/.test(nid), 'newId 生成 16 位小写字母数字：' + nid);
+
+  console.log('[4] audit：安全体检');
+  assert(audit.isWeak('1234567') === true, '少于 8 位 → 弱密码');
+  assert(audit.isWeak('abcdefgh') === true, '只有一种字符类型且 <12 位 → 弱密码');
+  assert(audit.isWeak('aaaaaaaaaa1') === true, '几乎全同字符 → 弱密码');
+  assert(audit.isWeak('Password') === true, '常见弱口令（小写比较）→ 弱密码');
+  assert(audit.isWeak('Str0ng#Passw0rd!') === false, '强密码不算弱');
+  assert(audit.isWeak('') === false, '空密码不算弱（不提示）');
+  const now = Date.now();
+  const old = now - 200 * 24 * 3600 * 1000;
+  const report = audit.audit(
+    [
+      item({ id: 'p1', type: 'password', fields: { password: 'weak', totpSecret: 'JBSWY3DPEHPK3PXP' }, updatedAt: now }),
+      item({ id: 'p2', type: 'password', fields: { password: 'weak' }, updatedAt: old }),
+      item({ id: 'p3', type: 'password', fields: { password: 'Str0ng#Passw0rd!', totpSecret: 'JBSWY3DPEHPK3PXP' }, updatedAt: now }),
+      item({ id: 'n1', type: 'note', fields: { content: 'x' } }),
+      item({ id: 'd1', type: 'password', deleted: true, fields: { password: 'weak' } }),
+    ],
+    now,
+  );
+  assert(report.total === 3, '只统计未删除的 password 条目：' + report.total);
+  assert(report.weak.length === 2 && report.weak.every((x) => x.id === 'p1' || x.id === 'p2'), '弱密码 2 条');
+  assert(report.reused.length === 1 && report.reused[0].length === 2, '重复密码 1 组 2 条');
+  assert(report.stale.length === 1 && report.stale[0].id === 'p2', '长期未改 1 条');
+  assert(report.no2fa.length === 1 && report.no2fa[0].id === 'p2', '未开 2FA 1 条');
+  assert(report.todoCount === 2 + 1 + 1, 'todoCount = 弱密码 + 重复组 + 长期未改');
+
+  console.log('[5] pwgen：密码生成器');
+  const p1 = pwgen.gen(24, { upper: true, lower: true, digits: true, symbols: true });
+  assert(p1.length === 24, '生成 24 位密码');
+  assert(/[A-Z]/.test(p1) && /[a-z]/.test(p1) && /[0-9]/.test(p1) && /[^A-Za-z0-9]/.test(p1), '勾选的字符类都至少出现一次');
+  const p2 = pwgen.gen(16, { upper: false, lower: true, digits: false, symbols: false });
+  assert(/^[a-z]+$/.test(p2) && p2.length === 16, '只勾小写 → 只含小写字母');
+  const p3 = pwgen.gen(32, { upper: true, lower: true, digits: true, symbols: false });
+  assert(!/[01IOlo]/.test(p3) || p3.length < 20, '默认排除易混字符 0 1 I O l o');
+  const p4 = pwgen.gen(200, { upper: true, lower: true, digits: true, symbols: true, includeConfusable: true });
+  assert(p4.length === 200, '长度上限 256 内可生成 200 位');
+  const p5 = pwgen.gen(999, {});
+  assert(p5.length === 256, '长度超过 256 截断到 256');
+  const p6 = pwgen.gen(8, { upper: false, lower: false, digits: false, symbols: false });
+  assert(p6.length === 8 && /^[a-z0-9]+$/.test(p6), '全不勾时回退小写字母+数字');
+
+  console.log('[6] markdown：渲染与转义');
+  assert(md.plain('# 标题\n- [x] 完成\n**粗**') === '标题\n○ 完成\n粗', 'plain 去标记');
+  const html = md.render('# 大标题\n\n**加粗** 和 *斜体* 和 ~~删除~~ 和 `code`\n\n- 项目一\n- [x] 任务\n\n> 引用\n\n```\nconst a = 1 < 2;\n```\n\n[链接](https://example.com) ![图](monica-image://img123)');
+  assert(html.includes('<h3 class="md-h1">大标题</h3>'), '标题渲染');
+  assert(html.includes('<strong>加粗</strong>') && html.includes('<em>斜体</em>') && html.includes('<del>删除</del>') && html.includes('<code>code</code>'), '行内标记');
+  assert(html.includes('<li>项目一</li>') && html.includes('☑ 任务'), '列表与任务列表');
+  assert(html.includes('<blockquote class="md-quote">引用</blockquote>'), '引用');
+  assert(html.includes('const a = 1 &lt; 2;'), '代码块内容转义');
+  assert(html.includes('<a href="https://example.com" target="_blank" rel="noopener">链接</a>'), '链接渲染');
+  assert(html.includes('<img class="md-img" data-img-id="img123" alt="图">'), 'monica-image 图片引用渲染为占位 img');
+  const xss = md.render('<script>alert(1)</script> [x](javascript:alert(1)) ![a](monica-image://x" onerror="alert(1))');
+  assert(!xss.includes('<script>') && !xss.includes('onerror="alert'), 'HTML 与属性注入被转义');
+  assert(!/href="javascript/i.test(xss), 'javascript: 链接不生成 href');
+  assert(md.render('---') === '<hr>', '水平线');
+
+  console.log('[7] interop：Bitwarden JSON / CSV 往返');
+  const vault = {
+    app: 'passvault',
+    format: 1,
+    rev: 1,
+    updatedAt: Date.now(),
+    items: [
+      item({
+        id: 'i1',
+        type: 'password',
+        title: 'GitHub',
+        favorite: true,
+        tags: ['work'],
+        fields: { username: 'alice', password: 'p@ss: word\nline2', url: 'https://github.com', totpSecret: 'JBSWY3DPEHPK3PXP', notes: '备注', history: '[{"t":1,"a":"修改密码","old":"x"}]' },
+        entries: [{ key: 'PIN', value: '1234', secret: true }],
+      }),
+      item({ id: 'i2', type: 'note', title: '我的笔记', tags: ['work'], fields: { content: '# 标题\n正文' }, entries: [{ key: '来源', value: '手动', secret: false }] }),
+      item({ id: 'i3', type: 'password', title: '已删除', deleted: true, fields: { password: 'x' } }),
+    ],
+  };
+  const jsonText = interop.exportBitwardenJson(vault);
+  const jsonObj = JSON.parse(jsonText);
+  assert(jsonObj.encrypted === false && jsonObj.folders.length === 1 && jsonObj.folders[0].name === 'work', '导出 JSON 含 folders');
+  assert(jsonObj.items.length === 2, '导出 JSON 不含已删除条目');
+  const gh = jsonObj.items.find((x) => x.name === 'GitHub');
+  assert(gh.type === 1 && gh.login.username === 'alice' && gh.login.password === 'p@ss: word\nline2' && gh.login.totp.startsWith('otpauth://totp/'), '导出 JSON login 字段（含 TOTP otpauth）');
+  assert(gh.fields.some((f) => f.key === 'PIN' && f.type === 1), '导出 JSON 自定义字段含敏感标记');
+  const noteJson = jsonObj.items.find((x) => x.name === '我的笔记');
+  assert(noteJson.type === 2 && noteJson.notes === '# 标题\n正文' && noteJson.secureNote && noteJson.secureNote.type === 0, '导出 JSON 笔记 type=2 + secureNote');
+  const back = interop.importBitwardenJson(jsonText);
+  assert(back.items.length === 2 && back.skipped === 0, '导入 JSON 往返 2 条');
+  const ghBack = back.items.find((x) => x.title === 'GitHub');
+  assert(ghBack.type === 'password' && ghBack.fields.username === 'alice' && ghBack.fields.password === 'p@ss: word\nline2', '导入 JSON 还原账号密码（含换行/冒号）');
+  assert(ghBack.fields.totpSecret === 'JBSWY3DPEHPK3PXP', '导入 JSON 还原 TOTP 密钥');
+  assert(ghBack.tags.join(',') === 'work' && ghBack.favorite === true, '导入 JSON 还原标签与收藏');
+  assert(ghBack.entries.some((e) => e.key === 'PIN' && e.secret === true), '导入 JSON 还原自定义敏感字段');
+  const noteBack = back.items.find((x) => x.title === '我的笔记');
+  assert(noteBack.type === 'note' && noteBack.fields.content === '# 标题\n正文', '导入 JSON 还原笔记内容');
+  let threw = false;
+  try {
+    interop.importBitwardenJson('{"encrypted":true,"data":"x"}');
+  } catch (e) {
+    threw = /加密导出/.test(e.message || '');
+  }
+  assert(threw, '导入 encrypted=true 的 Bitwarden JSON 报错提示');
+
+  const csvText = interop.exportCsv(vault);
+  assert(csvText.startsWith('folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp'), 'CSV 表头与 Bitwarden 一致');
+  assert(csvText.includes('GitHub') && csvText.includes('我的笔记') && !csvText.includes('已删除'), 'CSV 含未删除条目');
+  const csvBack = interop.importCsv(csvText);
+  assert(csvBack.length === 2, 'CSV 往返 2 条');
+  const ghCsv = csvBack.find((x) => x.title === 'GitHub');
+  assert(ghCsv.fields.username === 'alice' && ghCsv.fields.password === 'p@ss: word\nline2', 'CSV 往返保留含冒号/换行的密码');
+  assert(ghCsv.fields.totpSecret === 'JBSWY3DPEHPK3PXP', 'CSV 往返保留 TOTP 密钥');
+  assert(ghCsv.entries.some((e) => e.key === 'PIN' && e.value === '1234'), 'CSV 往返保留自定义字段');
+  assert(ghCsv.favorite === true && ghCsv.tags.join(',') === 'work', 'CSV 往返保留收藏与文件夹标签');
+  const noteCsv = csvBack.find((x) => x.title === '我的笔记');
+  assert(noteCsv.type === 'note' && noteCsv.fields.content === '# 标题\n正文', 'CSV 往返保留笔记');
+  assert(interop.looksLikeJson(new TextEncoder().encode(jsonText)) === true && interop.looksLikeCsv(new TextEncoder().encode(csvText)) === true, '格式探测 JSON / CSV');
+  assert(interop.looksLikeJson(new TextEncoder().encode(csvText)) === false, 'CSV 不会被误判为 JSON');
+
+  console.log(`\n${failed === 0 ? '✓' : '❌'} vault-ops: ${passed} 通过, ${failed} 失败`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

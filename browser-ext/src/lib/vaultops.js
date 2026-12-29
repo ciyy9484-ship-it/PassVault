@@ -1,0 +1,318 @@
+/**
+ * 条目操作纯函数：列表/分类/排序/搜索、详情、保存（含密码历史）、收藏/删除/恢复/清空回收站、
+ * 标签删除、笔记手动排序、安全体检摘要。规则对齐 Android 端（HomeScreen / App / DetailScreen / EditScreen）。
+ * 不触碰 chrome.* 与网络，由 service worker 负责持久化与同步。
+ */
+(function (root) {
+  'use strict';
+
+  function types() {
+    return root.PV.types;
+  }
+  function md() {
+    return root.PV.md;
+  }
+
+  function hasTotp(item) {
+    return !!String(((item && item.fields) || {}).totpSecret || '').trim();
+  }
+
+  /** 列表用摘要（不含密码明文） */
+  function itemBrief(item) {
+    const t = types();
+    return {
+      id: item.id,
+      type: item.type || 'password',
+      title: item.title || '未命名',
+      summary: t.itemSummary(item),
+      preview: t.previewLines(item),
+      favorite: !!item.favorite,
+      tags: Array.isArray(item.tags) ? item.tags.slice() : [],
+      hasTotp: hasTotp(item),
+      updatedAt: item.updatedAt || 0,
+      createdAt: item.createdAt || 0,
+      noteOrder: item.noteOrder == null ? null : item.noteOrder,
+      deleted: !!item.deleted,
+    };
+  }
+
+  function tagList(items) {
+    const out = [];
+    for (const it of items) {
+      for (const t of it.tags || []) {
+        if (t && !out.includes(t)) out.push(t);
+      }
+    }
+    return out;
+  }
+
+  function matchQuery(item, q) {
+    if (!q) return true;
+    const t = types();
+    const hay = [
+      item.title || '',
+      t.itemSummary(item),
+      (item.tags || []).join(' '),
+      item.type === 'note' ? md().plain((item.fields || {}).content || '') : '',
+    ]
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(q);
+  }
+
+  /**
+   * 列表查询：tab=password（密码/银行卡/银行账户/证件）或 note（面板/VPS/域名/证书/笔记/自定义）。
+   * category：password: all | fav | 2fa | tag:<标签>；note: all | <类型>
+   * sort：password: title | updated | favorite；note: manual | updated | created | title
+   */
+  function listItems(vault, opts) {
+    const o = opts || {};
+    const t = types();
+    const tab = o.tab === 'note' ? 'note' : 'password';
+    const items = (vault && vault.items) || [];
+    const pool = items.filter((it) => it && !it.deleted && (tab === 'password' ? t.PASSWORD_TYPES.includes(it.type) : t.NOTES_TYPES.includes(it.type)));
+    const category = o.category || 'all';
+    const q = String(o.query || '').trim().toLowerCase();
+    let base;
+    let counts;
+    let tags = [];
+    if (tab === 'password') {
+      tags = tagList(pool);
+      counts = {
+        all: pool.length,
+        fav: pool.filter((it) => it.favorite).length,
+        twofa: pool.filter((it) => hasTotp(it)).length,
+        tags: Object.fromEntries(tags.map((tag) => [tag, pool.filter((it) => (it.tags || []).includes(tag)).length])),
+      };
+      if (category === 'fav') base = pool.filter((it) => it.favorite);
+      else if (category === '2fa') base = pool.filter((it) => hasTotp(it));
+      else if (category.startsWith('tag:')) base = pool.filter((it) => (it.tags || []).includes(category.slice(4)));
+      else base = pool;
+    } else {
+      const hasManualOrder = pool.some((it) => it.noteOrder != null);
+      counts = { all: pool.length };
+      for (const ty of t.NOTES_TYPES) counts[ty] = pool.filter((it) => it.type === ty).length;
+      base = category === 'all' ? pool : pool.filter((it) => it.type === category);
+    }
+    const filtered = base.filter((it) => matchQuery(it, q));
+    const sort = o.sort || (tab === 'password' ? 'title' : 'manual');
+    const sorted =
+      tab === 'password'
+        ? filtered.slice().sort(t.passwordSortComparator(sort))
+        : filtered.slice().sort(t.noteSortComparator(sort, pool.some((it) => it.noteOrder != null)));
+    return {
+      tab,
+      items: sorted.map(itemBrief),
+      tags,
+      counts,
+      hasManualOrder: pool.some((it) => it.noteOrder != null),
+    };
+  }
+
+  function parseHistory(raw) {
+    if (!raw) return [];
+    try {
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list)) return [];
+      return list.filter((h) => h && h.a === '修改密码').map((h) => ({ t: Number(h.t) || 0, a: '修改密码', old: h.old == null ? null : String(h.old) }));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function recordPasswordHistory(fields, oldPassword) {
+    const list = parseHistory(fields.history).slice(0, 19);
+    list.unshift({ t: Date.now(), a: '修改密码', old: oldPassword == null ? null : String(oldPassword) });
+    fields.history = JSON.stringify(list);
+  }
+
+  function cleanFields(fields) {
+    const out = {};
+    for (const k of Object.keys(fields || {})) {
+      const v = fields[k];
+      if (v == null) continue;
+      if (String(v) === '') continue;
+      out[k] = String(v);
+    }
+    return out;
+  }
+
+  /** 详情：完整条目 + 解析后的密码历史 / 附件 / 图片 id（字段值含密码明文，只发给扩展页面） */
+  function itemDetail(item) {
+    const t = types();
+    const f = (item.fields || {});
+    return {
+      id: item.id,
+      type: item.type || 'password',
+      title: item.title || '',
+      favorite: !!item.favorite,
+      tags: Array.isArray(item.tags) ? item.tags.slice() : [],
+      deleted: !!item.deleted,
+      createdAt: item.createdAt || 0,
+      updatedAt: item.updatedAt || 0,
+      noteOrder: item.noteOrder == null ? null : item.noteOrder,
+      fields: Object.assign({}, f),
+      entries: (item.entries || []).map((e) => ({ key: e.key || '', value: e.value || '', secret: !!e.secret })),
+      history: parseHistory(f.history),
+      atts: t.parseAtts(f.atts),
+      imageIds: item.type === 'note' ? t.extractImageIds(f.content || '') : [],
+      typeLabel: t.typeDef(item.type).label,
+    };
+  }
+
+  /**
+   * 把一次编辑写入 vault（原地修改）。
+   * input：{ id?, type, title, favorite, tags, fields, entries, noteOrder? }
+   * 返回 { item, created, passwordChanged }
+   */
+  function saveItemIntoVault(vault, input, isNew) {
+    const t = types();
+    const now = Date.now();
+    const items = (vault && vault.items) || [];
+    const existingIdx = isNew ? -1 : items.findIndex((it) => it.id === input.id);
+    const existing = existingIdx >= 0 ? items[existingIdx] : null;
+    const type = String(input.type || (existing && existing.type) || 'password');
+    const fields = cleanFields(input.fields || {});
+    const entries = (input.entries || [])
+      .map((e) => ({ key: String(e.key || '').trim(), value: String(e.value == null ? '' : e.value), secret: !!e.secret }))
+      .filter((e) => e.key);
+    let passwordChanged = false;
+
+    if (existing) {
+      const oldPw = (existing.fields || {}).password || '';
+      if (type === 'password' && fields.password && fields.password !== oldPw && oldPw) {
+        recordPasswordHistory(fields, oldPw);
+        passwordChanged = true;
+      } else if ((existing.fields || {}).history && !fields.history) {
+        fields.history = existing.fields.history;
+      }
+      existing.type = type;
+      existing.title = String(input.title || '').trim() || '未命名';
+      existing.favorite = !!input.favorite;
+      existing.tags = Array.isArray(input.tags) ? input.tags.map((x) => String(x).trim()).filter(Boolean) : existing.tags || [];
+      existing.fields = fields;
+      existing.entries = entries;
+      existing.deleted = false;
+      if (input.noteOrder !== undefined) existing.noteOrder = input.noteOrder;
+      existing.updatedAt = Math.max(now, (existing.updatedAt || 0) + 1);
+      return { item: existing, created: false, passwordChanged };
+    }
+
+    const item = {
+      id: input.id || crypto.randomUUID(),
+      type,
+      title: String(input.title || '').trim() || '未命名',
+      favorite: !!input.favorite,
+      tags: Array.isArray(input.tags) ? input.tags.map((x) => String(x).trim()).filter(Boolean) : [],
+      deleted: false,
+      createdAt: now,
+      updatedAt: now,
+      fields,
+      entries,
+    };
+    if (input.noteOrder !== undefined && input.noteOrder !== null) item.noteOrder = input.noteOrder;
+    items.unshift(item);
+    return { item, created: true, passwordChanged: false };
+  }
+
+  function findItem(vault, id) {
+    return ((vault && vault.items) || []).find((it) => it.id === id) || null;
+  }
+
+  function touchItem(item, now) {
+    item.updatedAt = Math.max(now || Date.now(), (item.updatedAt || 0) + 1);
+  }
+
+  function deleteItemInVault(vault, id) {
+    const it = findItem(vault, id);
+    if (!it || it.deleted) return false;
+    it.deleted = true;
+    touchItem(it);
+    return true;
+  }
+
+  function restoreItemInVault(vault, id) {
+    const it = findItem(vault, id);
+    if (!it || !it.deleted) return false;
+    it.deleted = false;
+    touchItem(it);
+    return true;
+  }
+
+  function purgeItemInVault(vault, id) {
+    const items = (vault && vault.items) || [];
+    const idx = items.findIndex((it) => it.id === id && it.deleted);
+    if (idx < 0) return false;
+    items.splice(idx, 1);
+    return true;
+  }
+
+  function emptyTrashInVault(vault) {
+    const items = (vault && vault.items) || [];
+    const before = items.length;
+    vault.items = items.filter((it) => !it.deleted);
+    return before - vault.items.length;
+  }
+
+  function toggleFavoriteInVault(vault, id) {
+    const it = findItem(vault, id);
+    if (!it) return null;
+    it.favorite = !it.favorite;
+    touchItem(it);
+    return it.favorite;
+  }
+
+  function removeTagInVault(vault, tag) {
+    const name = String(tag || '').trim();
+    if (!name) return 0;
+    let changed = 0;
+    for (const it of (vault && vault.items) || []) {
+      if (Array.isArray(it.tags) && it.tags.includes(name)) {
+        it.tags = it.tags.filter((t) => t !== name);
+        touchItem(it);
+        changed++;
+      }
+    }
+    return changed;
+  }
+
+  function listTrash(vault) {
+    return ((vault && vault.items) || [])
+      .filter((it) => it && it.deleted)
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      .map(itemBrief);
+  }
+
+  function auditBriefs(vault, now) {
+    const report = root.PV.audit.audit((vault && vault.items) || [], now);
+    return {
+      total: report.total,
+      todoCount: report.todoCount,
+      weak: report.weak.map(itemBrief),
+      reused: report.reused.map((group) => group.map(itemBrief)),
+      stale: report.stale.map(itemBrief),
+      no2fa: report.no2fa.map(itemBrief),
+    };
+  }
+
+  const api = {
+    itemBrief,
+    listItems,
+    parseHistory,
+    recordPasswordHistory,
+    itemDetail,
+    saveItemIntoVault,
+    findItem,
+    deleteItemInVault,
+    restoreItemInVault,
+    purgeItemInVault,
+    emptyTrashInVault,
+    toggleFavoriteInVault,
+    removeTagInVault,
+    listTrash,
+    auditBriefs,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  (root.PV = root.PV || {}).vaultops = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
