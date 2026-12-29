@@ -8,8 +8,9 @@
 (function (root) {
   'use strict';
 
-  const IMAGE_RE = /!\[([^\]]*)\]\(monica-image:\/\/([^)\s]+)\)/g;
-  const LINK_RE = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  // 字符类排除 [ 和 ]，避免大量 "[" 无 "]" 时回溯成 O(n²)（1MB 文本卡十几秒）
+  const IMAGE_RE = /!\[([^\[\]]*)\]\(monica-image:\/\/([^)\s]+)\)/g;
+  const LINK_RE = /\[([^\[\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
 
   function plain(s) {
     const out = [];
@@ -45,17 +46,19 @@
   /** 行内标记：**加粗**、~~删除线~~、`代码`、[链接](https://…)、*斜体*、图片引用（已转义文本上操作） */
   function inline(escaped) {
     let s = escaped;
-    // 图片引用（转义后仍是 ![...](monica-image://id)）
-    s = s.replace(IMAGE_RE, (_, alt, id) => {
-      const safeId = escapeHtml(String(id).replace(/[^A-Za-z0-9_-]/g, ''));
-      return '<img class="md-img" data-img-id="' + safeId + '" alt="' + alt + '">';
-    });
-    // 链接：仅 http/https
-    s = s.replace(LINK_RE, (_, label, url) => {
-      const safeUrl = url.replace(/&amp;/g, '&').replace(/"/g, '%22');
-      if (!/^https?:\/\//i.test(safeUrl)) return label;
-      return '<a href="' + escapeHtml(safeUrl) + '" target="_blank" rel="noopener">' + label + '</a>';
-    });
+    if (s.includes('](')) {
+      // 图片引用（转义后仍是 ![...](monica-image://id)）
+      s = s.replace(IMAGE_RE, (_, alt, id) => {
+        const safeId = escapeHtml(String(id).replace(/[^A-Za-z0-9_-]/g, ''));
+        return '<img class="md-img" data-img-id="' + safeId + '" alt="' + alt + '">';
+      });
+      // 链接：仅 http/https
+      s = s.replace(LINK_RE, (_, label, url) => {
+        const safeUrl = url.replace(/&amp;/g, '&').replace(/"/g, '%22');
+        if (!/^https?:\/\//i.test(safeUrl)) return label;
+        return '<a href="' + escapeHtml(safeUrl) + '" target="_blank" rel="noopener">' + label + '</a>';
+      });
+    }
     // 行内代码先占位，避免内部被加粗/斜体处理
     const codes = [];
     s = s.replace(/`([^`]+)`/g, (_, code) => {

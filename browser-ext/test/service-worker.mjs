@@ -943,6 +943,33 @@ async function main() {
       const dec4 = await pvlt.decrypt(PASSWORD, Buffer.from(rawCfg4.davPassEnc, 'base64'));
       assert(dec4 === 'legacy-plain-pass', '迁移后的密文可用主密码解密');
 
+      // 损坏的 davPassEnc：忽略密文、用本地缓存解锁并提示重新保存 WebDAV 密码（不能报「保险库密码错误」）
+      store.local.set('pvConfig', { davUrl: 'http://127.0.0.1:' + PORT, davUser: 'u@example.com', davPassEnc: 'corrupted-not-base64!!!', davDir: 'passvault' });
+      store.session.delete('pvDavPass');
+      store.session.delete('pvSession');
+      store.session.delete('pvSessionMeta');
+      const unCorrupt = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(
+        unCorrupt.ok === true && unCorrupt.source === 'cache',
+        '损坏的 davPassEnc 不阻止解锁（走本地缓存）：' + JSON.stringify({ ok: unCorrupt.ok, source: unCorrupt.source, error: unCorrupt.error }),
+      );
+      assert(/WebDAV 密码密文已损坏/.test(unCorrupt.warning || ''), '解锁提示密文损坏需重新保存 WebDAV 密码：' + (unCorrupt.warning || ''));
+      const rawCfg5 = store.local.get('pvConfig') || {};
+      assert(rawCfg5.davPassEnc === 'corrupted-not-base64!!!', '损坏的密文保留不删（重新保存密码时覆盖）');
+
+      // 有效 PVLT 密文但主密码不对：仍按原逻辑报保险库密码错误
+      store.local.set('pvConfig', { davUrl: 'http://127.0.0.1:' + PORT, davUser: 'u@example.com', davPassEnc: rawCfg4.davPassEnc, davDir: 'passvault' });
+      store.session.delete('pvDavPass');
+      store.session.delete('pvSession');
+      store.session.delete('pvSessionMeta');
+      const unWrong = await sendToSw({ type: 'pv:unlock', password: 'wrong-password-xxx' });
+      assert(unWrong.ok === false && unWrong.error === '保险库密码错误', '有效密文但主密码不对仍报保险库密码错误：' + (unWrong.error || ''));
+      store.session.delete('pvSession');
+      store.session.delete('pvSessionMeta');
+      store.session.delete('pvDavPass');
+      const unBack = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(unBack.ok === true, '恢复正常配置后解锁成功');
+
       const clipRes = await sendToSw({ type: 'pv:clipboard-clear-later', text: 'super-secret-clip' });
       assert(clipRes.ok === true && clipRes.scheduled === true, '复制后调度剪贴板清除');
       const pendingClip = store.session.get('pvClipboardPending');
@@ -958,6 +985,83 @@ async function main() {
       await sendToSw({ type: 'pv:lock' });
       assert(clipLock.ok && store.session.get('pvClipboardPending') === undefined, '锁定时清除待清除记录');
       assert(store.session.get('pvDavPass') === undefined, '锁定时清除 session 里的 WebDAV 明文密码');
+    }
+
+    console.log('[14] 并发保存与极端输入');
+    {
+      const un5 = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(un5.ok === true, '并发测试前解锁成功');
+      // 本地缓存路径（关闭自动同步）：同时保存两条新条目，不应丢更新
+      await sendToSw({ type: 'pv:prefs-save', prefs: { autoSync: false } });
+      const [r1, r2] = await Promise.all([
+        sendToSw({
+          type: 'pv:item-save',
+          isNew: true,
+          item: { id: 'c0000001-0000-4000-8000-000000000001', type: 'password', title: '并发A', fields: { password: 'a' }, entries: [], tags: [] },
+        }),
+        sendToSw({
+          type: 'pv:item-save',
+          isNew: true,
+          item: { id: 'c0000001-0000-4000-8000-000000000002', type: 'password', title: '并发B', fields: { password: 'b' }, entries: [], tags: [] },
+        }),
+      ]);
+      assert(r1.ok && r2.ok, '并发保存两条都返回成功：' + JSON.stringify([r1.ok, r2.ok]));
+      const list = await sendToSw({ type: 'pv:list', tab: 'password', category: 'all', query: '', sort: 'title' });
+      const titles = (list.items || []).map((x) => x.title);
+      assert(titles.includes('并发A') && titles.includes('并发B'), '并发保存两条都保留（无丢更新）：' + titles.filter((t) => t.startsWith('并发')).join('、'));
+      await sendToSw({ type: 'pv:prefs-save', prefs: { autoSync: true } });
+
+      // 极端输入：超长标题/标签/字段、特殊字符、控制字符
+      const longTitle = '长'.repeat(500);
+      const saveLong = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: {
+          id: 'c0000001-0000-4000-8000-000000000003',
+          type: 'password',
+          title: longTitle,
+          fields: { username: 'u'.repeat(1000), password: 'p'.repeat(500), notes: '备注'.repeat(5000) },
+          entries: [{ key: 'k'.repeat(100), value: 'v'.repeat(1000), secret: true }],
+          tags: Array.from({ length: 60 }, (_, i) => '标签' + i),
+        },
+      });
+      assert(saveLong.ok === true, '超长标题/字段/60 个标签保存成功');
+      const listLong = await sendToSw({ type: 'pv:list', tab: 'password', category: 'all', query: '', sort: 'title' });
+      const itemLong = (listLong.items || []).find((x) => x.id === 'c0000001-0000-4000-8000-000000000003');
+      assert(!!itemLong && itemLong.title === longTitle && itemLong.tags.length === 60, '超长条目完整保留（标题 500 字、60 个标签）');
+
+      const ctrlSave = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: {
+          id: 'c0000001-0000-4000-8000-000000000004',
+          type: 'password',
+          title: '控制\u0000字符\u0001标题',
+          fields: { username: 'user\u0007name', password: 'pw\u0000\u0002', notes: '备注\u0000\n换行' },
+          entries: [],
+          tags: ['标\u0000签'],
+        },
+      });
+      assert(ctrlSave.ok === true, '含控制字符的条目保存成功');
+      const ctrlDetail = await sendToSw({ type: 'pv:item-get', id: 'c0000001-0000-4000-8000-000000000004' });
+      const itCtrl = ctrlDetail && ctrlDetail.item;
+      assert(!!itCtrl && itCtrl.title === '控制字符标题', '控制字符被清洗，标题不丢失其余文字：' + JSON.stringify(itCtrl && itCtrl.title));
+      assert(!!itCtrl && itCtrl.fields.password === 'pw', '密码字段里的控制字符同样被清洗（内存与 KDBX 一致）：' + JSON.stringify(itCtrl && itCtrl.fields.password));
+      assert(!!itCtrl && itCtrl.fields.username === 'username', '用户名字段里的控制字符被清洗：' + JSON.stringify(itCtrl && itCtrl.fields.username));
+      assert(!!itCtrl && itCtrl.fields.notes === '备注\n换行', '备注保留换行、去掉其余控制字符：' + JSON.stringify(itCtrl && itCtrl.fields.notes));
+      assert(!!itCtrl && Array.isArray(itCtrl.tags) && itCtrl.tags.includes('标签'), '标签里的控制字符被清洗：' + JSON.stringify(itCtrl && itCtrl.tags));
+      const ctrlList = await sendToSw({ type: 'pv:list', tab: 'password', category: 'all', query: '', sort: 'title' });
+      const ctrlBrief = (ctrlList.items || []).find((x) => x.id === 'c0000001-0000-4000-8000-000000000004');
+      assert(!!ctrlBrief && ctrlBrief.title === '控制字符标题', '列表标题同样已清洗控制字符');
+
+      // 锁定后从本地缓存的 KDBX 重新解锁：清洗后的值与内存一致（控制字符不会导致 KDBX 内容漂移）
+      store.local.set('pvConfig', { davUrl: '', davUser: '', davDir: 'passvault' });
+      await sendToSw({ type: 'pv:lock' });
+      const unCtrl = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(unCtrl.ok === true && unCtrl.source === 'cache', '清洗后的条目已写入 KDBX 缓存并可重新解锁：' + JSON.stringify({ ok: unCtrl.ok, source: unCtrl.source, error: unCtrl.error }));
+      const ctrlDetail2 = await sendToSw({ type: 'pv:item-get', id: 'c0000001-0000-4000-8000-000000000004' });
+      const itCtrl2 = ctrlDetail2 && ctrlDetail2.item;
+      assert(!!itCtrl2 && itCtrl2.title === '控制字符标题' && itCtrl2.fields.password === 'pw', '重新解锁后标题/密码与控制字符清洗结果一致');
     }
   } finally {
     srv.kill();

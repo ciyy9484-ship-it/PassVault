@@ -64,14 +64,30 @@ async function encryptDavPass(mainPassword, davPass) {
   return toBase64(bytes);
 }
 
-async function decryptDavPass(mainPassword, enc) {
-  if (!mainPassword || !enc) return '';
+// 解密 davPassEnc：corrupt=true 表示密文本身损坏/格式非法（不是主密码错），调用方应忽略密文而不是报密码错误
+async function decryptDavPassEx(mainPassword, enc) {
+  if (!enc) return { value: '', corrupt: false };
+  let bytes;
   try {
-    const v = await pv().pvlt.decrypt(mainPassword, fromBase64(enc));
-    return typeof v === 'string' ? v : String(v == null ? '' : v);
+    bytes = fromBase64(enc);
   } catch (_) {
-    return '';
+    return { value: '', corrupt: true };
   }
+  if (!pv().pvlt.isPvlt(bytes)) return { value: '', corrupt: true };
+  if (!mainPassword) return { value: '', corrupt: false };
+  try {
+    const v = await pv().pvlt.decrypt(mainPassword, bytes);
+    return { value: typeof v === 'string' ? v : String(v == null ? '' : v), corrupt: false };
+  } catch (e) {
+    const msg = (e && e.message) || '';
+    // AES-GCM 解密失败 = 主密码不对（或密文被篡改）；格式版本/迭代数/明文 JSON 异常 = 密文损坏
+    return { value: '', corrupt: !/主密码错误或文件损坏/.test(msg) };
+  }
+}
+
+async function decryptDavPass(mainPassword, enc) {
+  const r = await decryptDavPassEx(mainPassword, enc);
+  return r.value;
 }
 
 /** 写配置：WebDAV 密码只存主密码加密后的密文（davPassEnc），不把明文写进 storage.local */
@@ -722,13 +738,23 @@ async function unlock(password) {
   const pendingR = await chrome.storage.session.get(PENDING_DAV_PASS_KEY);
   let davPass = '';
   let passSource = 'none';
+  let davPassCorrupt = false;
+  let davPassWarning = '';
   if (pendingR[PENDING_DAV_PASS_KEY]) {
     davPass = pendingR[PENDING_DAV_PASS_KEY];
     passSource = 'pending';
   } else if (raw.davPassEnc) {
-    davPass = await decryptDavPass(password, raw.davPassEnc);
-    if (!davPass) return { ok: false, error: '保险库密码错误' };
-    passSource = 'enc';
+    const dec = await decryptDavPassEx(password, raw.davPassEnc);
+    if (dec.corrupt) {
+      // 保存的 WebDAV 密码密文已损坏：忽略密文（不删除，重新保存 WebDAV 密码会覆盖），跳过 WebDAV 直接用本地缓存解锁
+      davPassCorrupt = true;
+      davPassWarning = '已保存的 WebDAV 密码密文已损坏，已忽略；请在设置里重新填写并保存 WebDAV 密码';
+    } else if (!dec.value) {
+      return { ok: false, error: '保险库密码错误' };
+    } else {
+      davPass = dec.value;
+      passSource = 'enc';
+    }
   } else if (raw.davPass) {
     davPass = raw.davPass;
     passSource = 'legacy';
@@ -738,7 +764,7 @@ async function unlock(password) {
 
   let remote = null;
   let remoteErr = null;
-  if (cfg.davUrl) {
+  if (cfg.davUrl && !davPassCorrupt) {
     try {
       remote = await makeDav(cfg).getKdbx();
     } catch (e) {
@@ -791,10 +817,15 @@ async function unlock(password) {
       ok: true,
       source: 'cache',
       count: activeCount(vault),
-      warning: remoteErr ? 'WebDAV 暂不可用（' + remoteErr.message + '），已使用本地缓存' : '',
+      warning: [remoteErr ? 'WebDAV 暂不可用（' + remoteErr.message + '），已使用本地缓存' : '', davPassWarning]
+        .filter(Boolean)
+        .join('；'),
     };
   }
 
+  if (davPassCorrupt) {
+    return { ok: false, error: '已保存的 WebDAV 密码密文已损坏且没有本地缓存，请在设置里重新填写并保存 WebDAV 密码' };
+  }
   if (remoteErr) return { ok: false, error: '连接 WebDAV 失败：' + remoteErr.message };
   if (cfg.davUrl) {
     return {
@@ -1129,7 +1160,11 @@ async function uploadVaultWithRetry(dav, buildVault, password, binaryOps) {
   return { ok: false, error: '保存冲突：远端已被其他设备反复更新，请稍后重试' };
 }
 
-async function saveLogin(payload) {
+function saveLogin(payload) {
+  return withVaultWriteLock(() => saveLoginInner(payload));
+}
+
+async function saveLoginInner(payload) {
   const session = await getSession();
   if (!session) return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
   const cfg = await getConfig();
@@ -1207,7 +1242,11 @@ async function saveLogin(payload) {
   };
 }
 
-async function syncNow() {
+function syncNow() {
+  return withVaultWriteLock(() => syncNowInner());
+}
+
+async function syncNowInner() {
   const session = await getSession();
   if (!session) return { ok: false, locked: true, error: '保险库已锁定' };
   const cfg = await getConfig();
@@ -1257,7 +1296,11 @@ async function syncNow() {
   return { ok: true, action: out.changed ? 'synced' : 'up-to-date', count: activeCount(vault) };
 }
 
-async function importLocal(msg) {
+function importLocal(msg) {
+  return withVaultWriteLock(() => importLocalInner(msg));
+}
+
+async function importLocalInner(msg) {
   // msg: { format: 'kdbx'|'pvault', data: base64, password }
   if (!msg.password) return { ok: false, error: '请输入文件密码（主密码 / 同步库密码）' };
   let res;
@@ -1313,7 +1356,19 @@ function computeRemovedBinaries(oldItem, input) {
  * - 有 WebDAV 且开启自动同步：先与远端三方合并，再应用修改并上传（带并发重试）
  * - 离线 / 未配置 WebDAV / 关闭自动同步：写本地缓存，二进制变更记入 pvPendingBinaries 等下次同步
  */
-async function mutateVault(buildFn, options) {
+// 写操作串行队列：并发保存/同步/改密码/导入都是读-改-写，会互相覆盖 session.vault 与本地缓存，必须依次执行
+let vaultWriteQueue = Promise.resolve();
+function withVaultWriteLock(fn) {
+  const run = vaultWriteQueue.then(() => fn());
+  vaultWriteQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+function mutateVault(buildFn, options) {
+  return withVaultWriteLock(() => mutateVaultInner(buildFn, options));
+}
+
+async function mutateVaultInner(buildFn, options) {
   const opts = options || {};
   const session = await getSession();
   if (!session) return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
@@ -1583,7 +1638,11 @@ async function importVault(msg) {
   return { ok: true, count: imported.length, skipped, warning: out.warning || '' };
 }
 
-async function changePassword(msg) {
+function changePassword(msg) {
+  return withVaultWriteLock(() => changePasswordInner(msg));
+}
+
+async function changePasswordInner(msg) {
   const session = await getSession();
   if (!session) return { ok: false, locked: true, error: '保险库已锁定' };
   const oldPw = String(msg.oldPassword || '');
@@ -1791,11 +1850,11 @@ const HANDLERS = {
   'pv:config-save': (msg) => saveConfig(msg),
   'pv:config-test': (msg) => testConfig(msg.config || {}),
   'pv:unlock': (msg) => unlock(msg.password),
-  'pv:lock': async () => {
+  'pv:lock': () => withVaultWriteLock(async () => {
     await clearPendingClipboard().catch(() => {});
     await setSession(null);
     return { ok: true };
-  },
+  }),
   'pv:clipboard-clear-later': (msg) => scheduleClipboardClear(msg.text),
   'pv:clipboard-clear-done': () => ackClipboardCleared(),
   'pv:get-matches': (msg) => getMatches(msg.domain),

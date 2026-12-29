@@ -73,6 +73,15 @@ async function main() {
   assert(code.includes('&lt;script&gt;') && !code.includes('<script>'), '代码块里的 HTML 被转义');
   const big = md.render('a'.repeat(100000));
   assert(typeof big === 'string' && big.length > 0, '10 万字符输入不抛错');
+  const t0 = Date.now();
+  const brackets = md.render('['.repeat(1000000));
+  const ms = Date.now() - t0;
+  assert(typeof brackets === 'string' && ms < 1000, '100 万个 [ 的 1MB 输入线性完成（无 ReDoS）：' + ms + 'ms');
+  const linkOk = md.render('见 [官网](https://example.com/a?b=1) 和 ![图](monica-image://img_1)');
+  assert(
+    linkOk.includes('<a href="https://example.com/a?b=1"') && linkOk.includes('data-img-id="img_1"'),
+    '正常链接与图片引用渲染不受影响',
+  );
   assert(md.plain(null) === '' && md.plain('**bold** [link](https://x)').includes('bold link'), 'plain 处理空值与标记');
 
   console.log('[2] 密码生成器边界');

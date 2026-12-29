@@ -234,6 +234,11 @@
     return db.save();
   }
 
+  // XML 1.0 不允许的 C0 控制字符（保留 tab/换行/回车）写入时会被静默丢弃：编码前先清洗，保证内存与 KDBX 内容一致
+  function sanitizeXmlText(v) {
+    return String(v == null ? '' : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
+  }
+
   async function addEntry(db, group, item, sourceBinaries, ops) {
     const entry = db.createEntry(group);
     const f = item.fields || {};
@@ -242,17 +247,17 @@
     // kdbxweb 用 ", " 拼接标签，但 KeePass 生态（pykeepass / KeePassXC / Android 端 kotpass）按 ";" 拆分。
     // 塞成单元素数组可让 kdbxweb 原样写入 "a;b"；读回时它自己的分隔正则也认 ";",两端都正确。
     const tags = Array.isArray(item.tags) ? item.tags.filter((t) => t && String(t).trim()) : [];
-    entry.tags = tags.length ? [tags.map((t) => String(t).replace(/[;,:]/g, ' ').trim()).join(';')] : [];
+    entry.tags = tags.length ? [tags.map((t) => sanitizeXmlText(t).replace(/[;,:]/g, ' ').trim()).join(';')] : [];
     entry.icon = item.type === 'note' ? 3 : 0;
 
     const notes = item.type === 'note' ? (f.content || '') : (f.notes || '');
-    entry.fields.set('Title', item.title || '');
-    entry.fields.set('UserName', f.username || '');
-    entry.fields.set('Password', kdbxweb.ProtectedValue.fromString(f.password || ''));
-    entry.fields.set('URL', f.url || '');
-    entry.fields.set('Notes', notes);
+    entry.fields.set('Title', sanitizeXmlText(item.title || ''));
+    entry.fields.set('UserName', sanitizeXmlText(f.username || ''));
+    entry.fields.set('Password', kdbxweb.ProtectedValue.fromString(sanitizeXmlText(f.password || '')));
+    entry.fields.set('URL', sanitizeXmlText(f.url || ''));
+    entry.fields.set('Notes', sanitizeXmlText(notes));
 
-    const totpSecret = f.totpSecret || '';
+    const totpSecret = sanitizeXmlText(f.totpSecret || '');
     if (totpSecret) {
       const isSteam = /^steam:\/\//i.test(totpSecret);
       const value = isSteam ? totpSecret : toOtpauth(totpSecret, item.title);
@@ -266,13 +271,13 @@
     // 自定义字段（entries），跳过保留名并加后缀避免覆盖
     const standard = new Set(['username', 'password', 'url', 'notes', 'content', 'totpSecret']);
     for (const e of item.entries || []) {
-      const base = (e.key || '').trim() || '自定义字段';
+      const base = sanitizeXmlText(e.key || '').trim() || '自定义字段';
       let key = base;
       let suffix = 2;
       while (RESERVED.has(key) || entry.fields.has(key)) key = base + ' (' + suffix++ + ')';
       entry.fields.set(key, e.secret
-        ? kdbxweb.ProtectedValue.fromString(e.value || '')
-        : (e.value || ''));
+        ? kdbxweb.ProtectedValue.fromString(sanitizeXmlText(e.value || ''))
+        : sanitizeXmlText(e.value || ''));
     }
 
     // PV_Data：非标准字段 + noteOrder（Android 端把额外字段塞这里）
@@ -281,7 +286,7 @@
     for (const k of Object.keys(f)) {
       if (standard.has(k) || k === 'isMarkdown') continue;
       if (f[k] == null || String(f[k]) === '') continue;
-      extra[k] = f[k];
+      extra[k] = typeof f[k] === 'string' ? sanitizeXmlText(f[k]) : f[k];
     }
     if (typeof item.noteOrder === 'number') extra[DATA_NOTE_ORDER] = String(item.noteOrder);
 
@@ -289,7 +294,7 @@
     for (const key of PROTECTED_TYPE_FIELDS[item.type] || []) {
       if (extra[key] == null) continue;
       const actual = key;
-      entry.fields.set(actual, kdbxweb.ProtectedValue.fromString(extra[key]));
+      entry.fields.set(actual, kdbxweb.ProtectedValue.fromString(sanitizeXmlText(extra[key])));
       setCustomData(entry, PROTECTED_KEY_PREFIX + key, actual);
       delete extra[key];
     }

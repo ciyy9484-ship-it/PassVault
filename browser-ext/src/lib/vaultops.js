@@ -134,13 +134,19 @@
     fields.history = JSON.stringify(list);
   }
 
+  // XML 1.0 不允许的 C0 控制字符（保留 \t \n \r）：KDBX 写入时会静默丢失，保存前统一清洗
+  function sanitizeText(s) {
+    return String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
+  }
+
   function cleanFields(fields) {
     const out = {};
     for (const k of Object.keys(fields || {})) {
       const v = fields[k];
       if (v == null) continue;
-      if (String(v) === '') continue;
-      out[k] = String(v);
+      const clean = sanitizeText(v);
+      if (clean === '') continue;
+      out[sanitizeText(k)] = clean;
     }
     return out;
   }
@@ -182,7 +188,7 @@
     const type = String(input.type || (existing && existing.type) || 'password');
     const fields = cleanFields(input.fields || {});
     const entries = (input.entries || [])
-      .map((e) => ({ key: String(e.key || '').trim(), value: String(e.value == null ? '' : e.value), secret: !!e.secret }))
+      .map((e) => ({ key: sanitizeText(e.key || '').trim(), value: sanitizeText(e.value == null ? '' : e.value), secret: !!e.secret }))
       .filter((e) => e.key);
     let passwordChanged = false;
 
@@ -195,9 +201,9 @@
         fields.history = existing.fields.history;
       }
       existing.type = type;
-      existing.title = String(input.title || '').trim() || '未命名';
+      existing.title = sanitizeText(input.title || '').trim() || '未命名';
       existing.favorite = !!input.favorite;
-      existing.tags = Array.isArray(input.tags) ? input.tags.map((x) => String(x).trim()).filter(Boolean) : existing.tags || [];
+      existing.tags = Array.isArray(input.tags) ? input.tags.map((x) => sanitizeText(x).trim()).filter(Boolean) : existing.tags || [];
       existing.fields = fields;
       existing.entries = entries;
       existing.deleted = false;
@@ -209,9 +215,9 @@
     const item = {
       id: input.id || crypto.randomUUID(),
       type,
-      title: String(input.title || '').trim() || '未命名',
+      title: sanitizeText(input.title || '').trim() || '未命名',
       favorite: !!input.favorite,
-      tags: Array.isArray(input.tags) ? input.tags.map((x) => String(x).trim()).filter(Boolean) : [],
+      tags: Array.isArray(input.tags) ? input.tags.map((x) => sanitizeText(x).trim()).filter(Boolean) : [],
       deleted: false,
       createdAt: now,
       updatedAt: now,
