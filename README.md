@@ -159,6 +159,12 @@ python -I tools/release_body.py v1.7.17 > release-body.md
 
 ## 发布与签名
 
+版本号规则：只改了哪一端就只升哪一端的版本号，没改的那端不升。
+
+- 只改浏览器扩展：升 `browser-ext/src/manifest.json` 的 `version`，推 `ext-vX.Y.Z` tag → CI 只构建扩展 zip 并发布 Release（附件 `PassVault-BrowserExt-vX.Y.Z.zip`，不出 APK）。
+- Android 有改动：升 `android/app/build.gradle.kts` 的 `versionCode` / `versionName`，推 `vX.Y.Z` tag → CI 构建 APK + 当前扩展 zip 一起发布。
+
+
 Release 页的 APK 用固定的发布密钥签名，新版可以直接覆盖安装。证书 SHA-256：
 
 ```
