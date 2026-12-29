@@ -17,6 +17,7 @@ const audit = require('../src/lib/audit.js');
 const pwgen = require('../src/lib/pwgen.js');
 const md = require('../src/lib/markdown.js');
 const interop = require('../src/lib/interop.js');
+const vaultops = require('../src/lib/vaultops.js');
 
 let passed = 0;
 let failed = 0;
@@ -212,6 +213,39 @@ async function main() {
   assert(noteCsv.type === 'note' && noteCsv.fields.content === '# 标题\n正文', 'CSV 往返保留笔记');
   assert(interop.looksLikeJson(new TextEncoder().encode(jsonText)) === true && interop.looksLikeCsv(new TextEncoder().encode(csvText)) === true, '格式探测 JSON / CSV');
   assert(interop.looksLikeJson(new TextEncoder().encode(csvText)) === false, 'CSV 不会被误判为 JSON');
+
+  // 标签与纯文本字段规范化：内存与 KDBX 写入（addEntry 把 ;,: 换成空格、kotpass 会 trim）保持一致
+  const vSave = { items: [] };
+  const saved = vaultops.saveItemIntoVault(
+    vSave,
+    {
+      type: 'password',
+      title: ' 标题 ',
+      tags: ['a;b', 'c,d', 'e:f', ' tag ', 'a b', ' a b ', ' '],
+      fields: {
+        username: '\nuser\n',
+        password: ' pw ',
+        url: ' https://a.b ',
+        notes: '\n行1\n行2\n',
+        totpSecret: ' JBSWY3DPEHPK3PXP ',
+      },
+      entries: [
+        { key: ' k1 ', value: ' v1 ' },
+        { key: 'k2', value: ' v2 ', secret: true },
+        { key: '   ', value: 'x' },
+      ],
+    },
+    true,
+  );
+  const si = saved.item;
+  assert(si.title === '标题', 'saveItem 标题 trim');
+  assert(JSON.stringify(si.tags) === JSON.stringify(['a b', 'c d', 'e f', 'tag']), 'saveItem 标签分隔符换成空格并 trim/去重: ' + JSON.stringify(si.tags));
+  assert(si.fields.username === 'user' && si.fields.url === 'https://a.b' && si.fields.notes === '行1\n行2', 'saveItem 纯文本字段 trim');
+  assert(si.fields.password === ' pw ' && si.fields.totpSecret === ' JBSWY3DPEHPK3PXP ', 'saveItem 密码与 TOTP 密钥保留首尾空白');
+  assert(si.entries.length === 2 && si.entries[0].key === 'k1' && si.entries[0].value === 'v1', 'saveItem 非密自定义字段 trim');
+  assert(si.entries[1].value === ' v2 ' && si.entries[1].secret === true, 'saveItem 密自定义字段保留空白');
+  assert(vaultops.cleanTags(['x', 'x', ' y ']).join('|') === 'x|y', 'cleanTags 去重并 trim');
+  assert(vaultops.trimPlainFields({ content: ' 正文 ', password: ' p ' }).content === '正文' && vaultops.trimPlainFields({ password: ' p ' }).password === ' p ', 'trimPlainFields 只 trim 纯文本标准字段');
 
   console.log(`\n${failed === 0 ? '✓' : '❌'} vault-ops: ${passed} 通过, ${failed} 失败`);
   process.exit(failed === 0 ? 0 : 1);

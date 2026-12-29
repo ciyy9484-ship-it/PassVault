@@ -1,3 +1,17 @@
+# PassVault ext-v0.4.9
+
+浏览器扩展 v0.4.9：修复标签含 `;` `,` `:` 或首尾空白时保存后与 KDBX 不一致、纯文本字段首尾空白与 Android 端不一致的问题。仅更新浏览器扩展，Android 端改动随 v1.17.12 一起发布。
+
+## 修复
+
+- **标签保存后变样**：`saveItemIntoVault` 与 `normalizeVault` 的标签只做 trim，而写入 KDBX 时（`addEntry`）会把 `;` `,` `:` 换成空格并按 `;` 拆分——扩展内存里的 `a;b` 同步/重启后变成 `a b`。现在 `cleanTags` 在保存与规范化时就替换分隔符、trim、过滤空并去重，内存与磁盘一致。
+- **纯文本字段首尾空白跨端不一致**：Android 端 kotpass 写 XML 会 trim 纯文本字段两端空白，扩展端保存时同样 trim `username` / `url` / `notes` / `content` 与非密自定义字段值（`cleanFields`、`trimPlainFields`、`normalizeVault`）；密码、TOTP 密钥与密自定义字段保留原样（加密值不受 XML trim 影响）。
+
+## 测试
+
+- 扩展单测：`npm test`（fields 75、vault-ops 87、favicon 35、update 31、kdbx-roundtrip 45、webdav 22、edge-cases 74、service-worker 175 项）；`node test/browser-e2e.mjs` 66 项；`npm run test:auto` 9 个套件共 610 项全部通过。
+- 新增测试：vault-ops 8 项（标签分隔符替换/去重、纯文本字段 trim、密码与 TOTP 保留空白、密自定义字段保留空白、cleanTags/trimPlainFields）；kdbx-roundtrip step6 5 项（保存后的内存条目 encode → decode 与往返完全一致）。
+
 # PassVault v1.17.11
 
 Android 端修复含 XML 1.0 非法控制字符的字段保存后从 KDBX 静默丢失、内存与磁盘/同步不一致的问题。仅更新 Android，浏览器扩展版本未变。

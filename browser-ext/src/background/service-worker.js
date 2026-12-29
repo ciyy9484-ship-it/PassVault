@@ -361,20 +361,19 @@ function normalizeVault(vault) {
     item.id = id;
     seenIds.add(id);
     item.type = item.type == null ? 'password' : String(item.type);
-    const clean = (v) => pv().vaultops.sanitizeText(v);
-    item.title = clean(item.title == null ? '' : item.title);
+    const vo = pv().vaultops;
+    const clean = (v) => vo.sanitizeText(v);
+    item.title = clean(item.title == null ? '' : item.title).trim();
     const rawFields = item.fields && typeof item.fields === 'object' ? item.fields : {};
-    const fields = {};
-    for (const k of Object.keys(rawFields)) {
-      const val = rawFields[k];
-      if (val == null) continue;
-      fields[clean(k)] = clean(val);
-    }
-    item.fields = fields;
+    item.fields = vo.trimPlainFields(rawFields);
     item.entries = (Array.isArray(item.entries) ? item.entries : [])
       .filter((e) => e && typeof e === 'object')
-      .map((e) => ({ key: clean(e.key == null ? '' : e.key), value: clean(e.value == null ? '' : e.value), secret: !!e.secret }));
-    item.tags = (Array.isArray(item.tags) ? item.tags : []).map((t) => clean(t == null ? '' : t)).filter(Boolean);
+      .map((e) => {
+        const key = clean(e.key == null ? '' : e.key).trim();
+        const value = clean(e.value == null ? '' : e.value);
+        return { key, value: e.secret ? value : value.trim(), secret: !!e.secret };
+      });
+    item.tags = vo.cleanTags(item.tags);
   }
   return v;
 }

@@ -323,6 +323,37 @@ async function step5_preserve_binaries() {
   assert(hasExample, '新增的 example.com 条目也写入输出 KDBX');
 }
 
+async function step6_normalize_roundtrip() {
+  console.log('6) 标签分隔符与纯文本字段规范化后内存 == KDBX 往返');
+  require('../src/lib/types.js');
+  require('../src/lib/markdown.js');
+  require('../src/lib/audit.js');
+  const vaultops = require('../src/lib/vaultops.js');
+  const v = { items: [] };
+  const saved = vaultops.saveItemIntoVault(
+    v,
+    {
+      type: 'password',
+      title: ' 空白与标签 ',
+      tags: ['a;b', 'c,d', 'e:f', ' tag ', 'a b', ' a b ', ' '],
+      fields: { username: '\nuser\n', password: ' pw ', url: ' https://a.b ', notes: '\n行1\n行2\n', totpSecret: 'JBSWY3DPEHPK3PXP' },
+      entries: [{ key: ' k1 ', value: ' v1 ' }, { key: 'k2', value: ' v2 ', secret: true }],
+    },
+    true,
+  );
+  const mem = saved.item;
+  const bytes = await kdbx.encode({ app: 'passvault', format: 1, rev: 1, updatedAt: Date.now(), items: [mem] }, PASSWORD);
+  const back = (await kdbx.decode(bytes, PASSWORD)).items[0];
+  assert(back.title === mem.title, '规范化标题与 KDBX 往返一致: ' + JSON.stringify(back.title));
+  assert(JSON.stringify(back.tags) === JSON.stringify(mem.tags), '规范化标签与 KDBX 往返一致: ' + JSON.stringify(back.tags));
+  assert(
+    back.fields.username === mem.fields.username && back.fields.url === mem.fields.url && back.fields.notes === mem.fields.notes,
+    '纯文本字段与 KDBX 往返一致',
+  );
+  assert(back.fields.password === mem.fields.password && back.fields.totpSecret === mem.fields.totpSecret, '密码与 TOTP 密钥往返保留');
+  assert(JSON.stringify(back.entries) === JSON.stringify(mem.entries), '自定义字段与 KDBX 往返一致: ' + JSON.stringify(back.entries));
+}
+
 async function main() {
   const fs = await import('node:fs');
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -331,6 +362,7 @@ async function main() {
   await step3_pykeepass_write();
   await step4_repack();
   await step5_preserve_binaries();
+  await step6_normalize_roundtrip();
   console.log('\n全部交叉验证通过 ✅');
 }
 

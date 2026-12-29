@@ -139,14 +139,38 @@
     return String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
   }
 
-  function cleanFields(fields) {
+  // KDBX 标签以 ";" 分隔（kotpass 还会按 "," ":" 拆）：保存前把分隔符换成空格并去重，内存与磁盘一致
+  function cleanTags(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (const x of list) {
+      const t = sanitizeText(x).replace(/[;,:]/g, ' ').trim();
+      if (t && !out.includes(t)) out.push(t);
+    }
+    return out;
+  }
+
+  // 纯文本标准字段写入 KDBX XML，Android 端 kotpass 会 trim 两端空白：扩展端保存时同样 trim
+  const PLAIN_TEXT_KEYS = ['username', 'url', 'notes', 'content'];
+
+  function trimPlainFields(fields) {
     const out = {};
     for (const k of Object.keys(fields || {})) {
       const v = fields[k];
       if (v == null) continue;
-      const clean = sanitizeText(v);
-      if (clean === '') continue;
-      out[sanitizeText(k)] = clean;
+      const key = sanitizeText(k);
+      let clean = sanitizeText(v);
+      if (PLAIN_TEXT_KEYS.includes(key)) clean = clean.trim();
+      out[key] = clean;
+    }
+    return out;
+  }
+
+  function cleanFields(fields) {
+    const out = {};
+    for (const [k, v] of Object.entries(trimPlainFields(fields))) {
+      if (v === '') continue;
+      out[k] = v;
     }
     return out;
   }
@@ -188,7 +212,10 @@
     const type = String(input.type || (existing && existing.type) || 'password');
     const fields = cleanFields(input.fields || {});
     const entries = (input.entries || [])
-      .map((e) => ({ key: sanitizeText(e.key || '').trim(), value: sanitizeText(e.value == null ? '' : e.value), secret: !!e.secret }))
+      .map((e) => {
+        const value = sanitizeText(e.value == null ? '' : e.value);
+        return { key: sanitizeText(e.key || '').trim(), value: e.secret ? value : value.trim(), secret: !!e.secret };
+      })
       .filter((e) => e.key);
     let passwordChanged = false;
 
@@ -203,7 +230,7 @@
       existing.type = type;
       existing.title = sanitizeText(input.title || '').trim() || '未命名';
       existing.favorite = !!input.favorite;
-      existing.tags = Array.isArray(input.tags) ? input.tags.map((x) => sanitizeText(x).trim()).filter(Boolean) : existing.tags || [];
+      existing.tags = Array.isArray(input.tags) ? cleanTags(input.tags) : existing.tags || [];
       existing.fields = fields;
       existing.entries = entries;
       existing.deleted = false;
@@ -217,7 +244,7 @@
       type,
       title: sanitizeText(input.title || '').trim() || '未命名',
       favorite: !!input.favorite,
-      tags: Array.isArray(input.tags) ? input.tags.map((x) => sanitizeText(x).trim()).filter(Boolean) : [],
+      tags: cleanTags(input.tags),
       deleted: false,
       createdAt: now,
       updatedAt: now,
@@ -311,6 +338,9 @@
 
   const api = {
     sanitizeText,
+    cleanTags,
+    trimPlainFields,
+    cleanFields,
     itemBrief,
     listItems,
     parseHistory,
