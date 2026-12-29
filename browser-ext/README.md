@@ -115,10 +115,14 @@ npm run build        # 生成 dist/
 ## 测试
 
 ```bash
-npm test             # 字段识别 + KDBX 交叉验证 + WebDAV + service worker 端到端
+npm test             # 字段识别 + KDBX 交叉验证 + WebDAV + 边界探索 + service worker 端到端
 npm run test:e2e     # Edge headless 加载真实扩展实测（需要本机 Edge 与 Python）
+npm run test:auto    # 自动化入口：自动构建 dist，依次跑全部单测 + e2e，汇总并写 JSON 报告
 ```
 
+`test/auto-test.mjs` 参数：`--rounds N` 多轮重复、`--only fields,browser-e2e` 只跑指定套件、`--skip-e2e` 跳过浏览器实测、`--retry N` 失败套件重试次数（默认 1，区分偶发失败）、`--report 文件` 报告路径（默认 `test/tmp/auto-test-report.json`）。失败时输出 ❌ 行与尾部日志，退出码非 0。
+
+- `test/edge-cases.mjs`：纯函数模块的边界 / 安全探索测试（Markdown 注入转义、密码生成器极端长度与字符集、CSV / Bitwarden JSON 特殊字符往返与畸形输入、域名匹配边界、安全体检规则、PVLT 损坏密文、300 组固定种子随机输入 fuzz）。
 - `test/kdbx-roundtrip.mjs` 需要 `pykeepass`（`pip install pykeepass`）做独立第三方读回。
 - `test/webdav.mjs`、`test/service-worker.mjs`、`test/browser-e2e.mjs` 使用仓库里的 `tools/dav_mock_server.py` 作为本地 WebDAV 服务器。
 - `test/browser-e2e.mjs` 覆盖：扩展加载、扩展 ID 由 `manifest.key` 固定（复制到不同目录加载 ID 不变）、options 配置与测试连接/版本显示、popup 解锁与重开保持解锁、popup 新版本提示、登录页自动填充、浮层候选、OTP 字段 TOTP 显示、注册表单新密码强度提示与生成强密码、提交新密码后跨页面保存提示、保存到 WebDAV 并校验 KDBX 更新与密码历史、popup 三 tab（密码分类/新建条目/详情掩码/生成器/安全体检、笔记分类/新建笔记/Markdown 渲染、带图片笔记详情显示 KDBX 二进制图片、设置页版本/在线网站图标开关/关于）。

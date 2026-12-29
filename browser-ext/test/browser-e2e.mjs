@@ -398,7 +398,7 @@ async function main() {
     popup.close();
     const popup2 = await openTab('chrome-extension://' + extId + '/popup/popup.html');
     await waitFor(
-      async () => (await popup2.eval(`document.getElementById('view-unlocked').hidden === false`)),
+      async () => (await popup2.eval(`document.getElementById('status-line').textContent.includes('已解锁')`)),
       8000,
       'popup 重开保持解锁',
     );

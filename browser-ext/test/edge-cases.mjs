@@ -1,0 +1,242 @@
+/**
+ * 边界 / 安全探索测试：纯函数模块的异常输入、极端值与注入场景（自动找 bug 用）。
+ * 用法: node test/edge-cases.mjs
+ */
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const md = require('../src/lib/markdown.js');
+require('../src/lib/totp.js');
+const types = require('../src/lib/types.js');
+const pwgen = require('../src/lib/pwgen.js');
+const interop = require('../src/lib/interop.js');
+const fields = require('../src/lib/fields.js');
+const match = require('../src/lib/match.js');
+const audit = require('../src/lib/audit.js');
+const pvlt = require('../src/lib/pvlt.js');
+const vaultops = require('../src/lib/vaultops.js');
+
+let passed = 0;
+let failed = 0;
+function assert(cond, msg) {
+  if (cond) {
+    passed++;
+    console.log('  ✓ ' + msg);
+  } else {
+    failed++;
+    console.error('  ❌ ' + msg);
+  }
+}
+function noThrow(fn, msg) {
+  try {
+    const v = fn();
+    assert(true, msg);
+    return v;
+  } catch (e) {
+    assert(false, msg + '：' + ((e && e.message) || e));
+    return undefined;
+  }
+}
+function throws(fn, msg) {
+  try {
+    fn();
+    assert(false, msg + '（没有抛错）');
+  } catch (_) {
+    assert(true, msg);
+  }
+}
+async function rejects(promise, msg) {
+  try {
+    await promise;
+    assert(false, msg + '（没有失败）');
+  } catch (_) {
+    assert(true, msg);
+  }
+}
+
+async function main() {
+  console.log('[1] Markdown 安全渲染边界');
+  assert(md.render(null) === '' && md.render(undefined) === '' && md.render('') === '', 'render(null/undefined/空) 返回空串');
+  assert(!md.render('<script>alert(1)</script>').includes('<script'), 'render 转义 <script> 标签');
+  assert(!md.render('<img src=x onerror=alert(1)>').includes('<img'), 'render 不生成未转义的 <img>');
+  const jsLink = md.render('[x](javascript:alert(1))');
+  assert(!jsLink.includes('<a ') && !jsLink.includes('href='), 'render 不生成 javascript: 链接');
+  const q = md.render('[x](https://example.com/" onmouseover="alert(1))');
+  assert(!q.includes('onmouseover="alert'), '链接 URL 里的引号被转义');
+  const img = md.render('![](monica-image://abc"><svg>)');
+  assert(!img.includes('<svg') && /data-img-id="[A-Za-z0-9_-]*"/.test(img), '图片 id 非法字符被过滤');
+  const img2 = md.render('![](monica-image://abc"><svg onload=alert(1)>)');
+  assert(!img2.includes('<svg') && img2.includes('&lt;svg'), '带空格的畸形图片引用被整体转义');
+  assert(md.render('![](monica-image://ok_1-A)').includes('data-img-id="ok_1-A"'), '合法图片 id 正常渲染');
+  assert(!md.render('# <b>t</b>').includes('<b>'), '标题里的 HTML 被转义');
+  const code = md.render('```\n<script>x</script>\n```');
+  assert(code.includes('&lt;script&gt;') && !code.includes('<script>'), '代码块里的 HTML 被转义');
+  const big = md.render('a'.repeat(100000));
+  assert(typeof big === 'string' && big.length > 0, '10 万字符输入不抛错');
+  assert(md.plain(null) === '' && md.plain('**bold** [link](https://x)').includes('bold link'), 'plain 处理空值与标记');
+
+  console.log('[2] 密码生成器边界');
+  assert(pwgen.gen(16).length === 16, 'gen(16) 长度 16');
+  assert(pwgen.gen(1).length === 1, 'gen(1) 长度 1');
+  assert(pwgen.gen(0).length === 16, 'gen(0) 回退默认 16 位');
+  assert(pwgen.gen(NaN).length === 16, 'gen(NaN) 回退默认 16 位');
+  assert(pwgen.gen(-5).length === 1, 'gen(-5) 下限 1 位');
+  assert(pwgen.gen(1000).length === 256, 'gen(1000) 上限 256 位');
+  const upperOnly = pwgen.gen(20, { upper: true, lower: false, digits: false, symbols: false });
+  assert(/^[A-HJ-NP-Z]+$/.test(upperOnly), '仅大写模式只含非易混大写字母：' + upperOnly);
+  const symOnly = pwgen.gen(4, { upper: false, lower: false, digits: false, symbols: true });
+  assert([...symOnly].every((c) => pwgen.SYMBOLS.includes(c)), '仅符号模式只含符号');
+  assert(!/[IOlo01]/.test(pwgen.gen(300)), '默认排除易混字符 I/O/l/o/0/1');
+  assert(pwgen.gen(16) !== pwgen.gen(16), '两次生成结果不同');
+  const all = pwgen.gen(32, { symbols: true });
+  assert(
+    /[A-Z]/.test(all) && /[a-z]/.test(all) && /[0-9]/.test(all) && [...all].some((c) => pwgen.SYMBOLS.includes(c)),
+    '大小写+数字+符号每类至少一个',
+  );
+
+  console.log('[3] 导入导出往返与畸形输入');
+  const vault = {
+    items: [
+      {
+        id: 'x1',
+        type: 'password',
+        title: '测试, "引号" 🎉',
+        favorite: true,
+        tags: ['工作'],
+        fields: { username: 'user,with,comma', password: 'p"a\nss', url: 'https://example.com/a?b=1&c=2', notes: '第一行\n第二行, "x"' },
+        entries: [],
+      },
+    ],
+  };
+  const csv = interop.exportCsv(vault);
+  const backCsv = interop.importCsv(csv);
+  assert(backCsv.length === 1 && backCsv[0].title === '测试, "引号" 🎉', 'CSV 往返：标题含逗号/引号/emoji 不丢');
+  assert(backCsv[0].fields.username === 'user,with,comma' && backCsv[0].fields.password === 'p"a\nss', 'CSV 往返：账号/密码含逗号引号换行不丢');
+  assert(backCsv[0].fields.url === 'https://example.com/a?b=1&c=2', 'CSV 往返：网址 query 不丢');
+  assert(backCsv[0].fields.notes === '第一行\n第二行, "x"', 'CSV 往返：备注多行不丢');
+  const json = interop.exportBitwardenJson(vault);
+  const backJson = interop.importBitwardenJson(json);
+  assert(backJson.items.length === 1 && backJson.items[0].title === '测试, "引号" 🎉', 'Bitwarden JSON 往返：标题不丢');
+  assert(backJson.items[0].fields.username === 'user,with,comma' && backJson.items[0].fields.password === 'p"a\nss', 'Bitwarden JSON 往返：账号/密码不丢');
+  assert(interop.importCsv('').length === 0 && interop.importCsv('name,url\n').length === 0, '空 CSV / 只有表头返回空数组');
+  throws(() => interop.importBitwardenJson('not json'), '畸形 JSON 抛错（由导入流程捕获）');
+  noThrow(() => interop.parseCsv('a,"unclosed\nb,c'), 'parseCsv 未闭合引号不抛错');
+  noThrow(() => interop.looksLikeJson(null), 'looksLikeJson(null) 不抛错');
+  noThrow(() => interop.looksLikeCsv(undefined), 'looksLikeCsv(undefined) 不抛错');
+  let csvLines = 'name,url,login_username,login_password\n';
+  for (let i = 0; i < 1000; i++) csvLines += 'item' + i + ',https://e.com/' + i + ',u' + i + ',p' + i + '\n';
+  const many = interop.importCsv(csvLines);
+  assert(many.length === 1000, '1000 行 CSV 全部导入：' + many.length);
+
+  console.log('[4] 字段识别与域名匹配边界');
+  assert(match.normalizeDomain('') === null, 'normalizeDomain 空串返回 null');
+  assert(match.normalizeDomain(null) === null, 'normalizeDomain(null) 返回 null');
+  assert(match.normalizeDomain('HTTPS://Example.COM:8080/path') === 'example.com', 'normalizeDomain 去协议/端口/路径并小写');
+  assert(match.baseDomain('a.b.example.com') === 'example.com', 'baseDomain 子域归并');
+  assert(match.baseDomain('example.co.uk') === 'example.co.uk', 'baseDomain 多段后缀');
+  assert(match.baseDomain('localhost') === 'localhost', 'baseDomain 本机主机');
+  assert(match.isFillable(null) === false, 'isFillable(null) 为 false');
+  noThrow(() => match.matchByDomain([], ''), 'matchByDomain 空库/空域名不抛错');
+  noThrow(() => match.search([], ''), 'search 空数组不抛错');
+  noThrow(() => fields.classifyField(null), 'classifyField(null) 不抛错');
+  noThrow(
+    () => fields.classifyField({ signals: ['<script>alert(1)</script>'], autofillHints: [], htmlAutocomplete: 'x'.repeat(10000) }),
+    'classifyField 超长/恶意信号不抛错',
+  );
+
+  console.log('[5] 类型与列表边界');
+  assert(Array.isArray(types.extractImageIds(null)) && types.extractImageIds(null).length === 0, 'extractImageIds(null) 返回空数组');
+  assert(Array.isArray(types.parseAtts(null)) && types.parseAtts(null).length === 0, 'parseAtts(null) 返回空数组');
+  noThrow(() => types.moveNote([], 'a', 'b', true, 'manual'), 'moveNote 空列表不抛错');
+  noThrow(() => types.maskedLastFour(''), 'maskedLastFour 空串不抛错');
+  assert(vaultops.removeTagInVault(null, 'x') === 0, 'removeTagInVault(null) 返回 0');
+  const emptyList = vaultops.listItems({ items: [] }, { tab: 'password' });
+  assert(emptyList.items.length === 0 && emptyList.counts.all === 0 && emptyList.tags.length === 0, 'listItems 空库返回空列表与 0 计数');
+  const weird = vaultops.listItems(
+    { items: [{ id: 'a', type: 'password', title: 'A', fields: { password: 'x' }, tags: ['t'] }] },
+    { tab: 'password', category: 'tag:不存在' },
+  );
+  assert(weird.items.length === 0, 'listItems 不存在的标签分类返回空');
+  noThrow(
+    () => vaultops.listItems({ items: [{ id: 'a', type: 'password', title: 'A' }] }, { tab: 'password', query: '%_\\[]()<script>' }),
+    'listItems 特殊字符搜索不抛错',
+  );
+
+  console.log('[6] 安全体检边界');
+  assert(audit.isWeak('') === false, 'isWeak 空密码不算弱密码（无密码条目不参与）');
+  assert(audit.isWeak('1234567') === true, 'isWeak 7 位以下算弱');
+  assert(audit.isWeak('abcdefghij') === true, 'isWeak 单类短密码算弱');
+  assert(audit.isWeak('abcdefghijkl') === false, 'isWeak 12 位单类不算弱');
+  assert(audit.isWeak('Abcdefg1') === false, 'isWeak 8 位三类不算弱');
+  assert(audit.isWeak('password') === true, 'isWeak 常见密码算弱');
+  assert(audit.isWeak('aaaaaa11') === true, 'isWeak 重复字符算弱');
+  const rep = audit.audit(null);
+  assert(rep.total === 0 && rep.weak.length === 0 && rep.todoCount === 0, 'audit(null) 返回空报告');
+  const rep2 = audit.audit([
+    { id: '1', type: 'password', fields: { password: '123', totpSecret: '' }, updatedAt: 1 },
+    { id: '2', type: 'password', fields: { password: '123', totpSecret: 'SECRET' }, updatedAt: Date.now() },
+    { id: '3', type: 'note', fields: { content: 'x' }, updatedAt: 1 },
+  ]);
+  assert(rep2.total === 2 && rep2.reused.length === 1 && rep2.reused[0].length === 2, 'audit 统计重复密码');
+  assert(rep2.stale.length === 1 && rep2.no2fa.length === 1, 'audit 统计过期与未绑定 2FA');
+
+  console.log('[7] PVLT 加解密边界');
+  const roundtrip = async (text) => pvlt.decrypt('pw-主密码-123', await pvlt.encrypt('pw-主密码-123', text));
+  assert((await roundtrip(JSON.stringify(''))) === '', 'PVLT 空字符串往返');
+  assert((await roundtrip(JSON.stringify('中文🎉"引号"\n换行'))) === '中文🎉"引号"\n换行', 'PVLT 特殊字符往返');
+  const longText = 'x'.repeat(50000);
+  assert((await roundtrip(JSON.stringify(longText))) === longText, 'PVLT 5 万字符往返');
+  const enc = await pvlt.encrypt('right-password', JSON.stringify('secret'));
+  await rejects(pvlt.decrypt('wrong-password', enc), 'PVLT 错误密码解密失败');
+  const tampered = enc.slice();
+  tampered[tampered.length - 1] ^= 1;
+  await rejects(pvlt.decrypt('right-password', tampered), 'PVLT 密文被篡改 1 字节解密失败');
+  assert(pvlt.isPvlt(null) === false && pvlt.isPvlt([]) === false && pvlt.isPvlt(new Uint8Array(10)) === false, 'isPvlt 非法输入返回 false');
+  await rejects(pvlt.decrypt('x', new Uint8Array(10)), 'PVLT 截断/非 PVLT 数据解密失败');
+
+  console.log('[8] 随机输入 fuzz（固定种子，可重现）');
+  let seed = 0x12345678;
+  function rnd() {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 4294967296;
+  }
+  function rndStr() {
+    const chars = ['a', 'Z', '0', ' ', '\n', '\t', '<', '>', '&', '"', "'", '\\', '/', ':', ';', ',', '`', '*', '_', '-', '#', '[', ']', '(', ')', '!', '{', '}', '中', '文', '🎉', '\u0000', '\uFEFF'];
+    const n = Math.floor(rnd() * 120);
+    let s = '';
+    for (let i = 0; i < n; i++) s += chars[Math.floor(rnd() * chars.length)];
+    return s;
+  }
+  let fuzzErr = null;
+  for (let i = 0; i < 300; i++) {
+    const s = rndStr();
+    try {
+      md.render(s);
+      md.plain(s);
+      interop.parseCsv(s);
+      interop.importCsv(s);
+      interop.looksLikeJson(s);
+      interop.looksLikeCsv(s);
+      match.normalizeDomain(s);
+      match.baseDomain(s);
+      fields.classifyField({ signals: [s], autofillHints: [], htmlInputType: 'text', htmlAutocomplete: s });
+      types.extractImageIds(s);
+      types.parseAtts(s);
+      pwgen.gen(1 + Math.floor(rnd() * 32));
+    } catch (e) {
+      fuzzErr = '输入 #' + i + ' 抛错：' + ((e && e.message) || e) + ' | ' + JSON.stringify(s.slice(0, 40));
+      break;
+    }
+  }
+  assert(fuzzErr === null, '300 组随机输入各模块不抛错' + (fuzzErr ? '（' + fuzzErr + '）' : ''));
+
+  console.log(`\n${failed === 0 ? '✓' : '❌'} edge-cases: ${passed} 通过, ${failed} 失败`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

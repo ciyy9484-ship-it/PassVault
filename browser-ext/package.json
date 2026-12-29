@@ -6,8 +6,9 @@
   "scripts": {
     "build": "node build.mjs",
     "watch": "node build.mjs --watch",
-    "test": "node test/fields.mjs && node test/vault-ops.mjs && node test/favicon.mjs && node test/update.mjs && node test/kdbx-roundtrip.mjs && node test/webdav.mjs && node test/service-worker.mjs",
-    "test:e2e": "node test/browser-e2e.mjs"
+    "test": "node test/fields.mjs && node test/vault-ops.mjs && node test/favicon.mjs && node test/update.mjs && node test/kdbx-roundtrip.mjs && node test/webdav.mjs && node test/edge-cases.mjs && node test/service-worker.mjs",
+    "test:e2e": "node test/browser-e2e.mjs",
+    "test:auto": "node test/auto-test.mjs"
   },
   "keywords": [],
   "author": "",
