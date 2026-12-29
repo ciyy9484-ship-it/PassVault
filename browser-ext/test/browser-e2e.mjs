@@ -475,6 +475,56 @@ async function main() {
     if (badge && badge.children && badge.children[0]) badgeText = badge.children[0].nodeValue || '';
     assert(/^\d{6} · \d+s$/.test(badgeText), 'OTP 字段浮层显示 TOTP 码：' + badgeText);
 
+    console.log('[5b] 注册表单：新密码强度提示 + 生成强密码');
+    {
+      await page.eval(`(() => {
+        const form = document.createElement('form');
+        form.id = 'signup-form';
+        form.innerHTML = '<input type="text" name="username" autocomplete="username"><input id="new-password" type="password" name="new_password" autocomplete="new-password"><input id="confirm-password" type="password" name="confirm_password"><button type="submit">注册</button>';
+        document.body.appendChild(form);
+        document.getElementById('new-password').focus();
+      })()`);
+      await waitFor(
+        async () => {
+          const root = await pierceDoc(page);
+          return !!findNode(root, (n) => hasClass(n, 'pv-strength'));
+        },
+        5000,
+        '新密码强度浮层出现',
+      );
+      assert(true, '新密码框聚焦时弹出强度浮层 .pv-strength');
+      const rootS = await pierceDoc(page);
+      const genBtn = findNode(rootS, (n) => hasClass(n, 'pv-gen-btn'));
+      assert(!!genBtn, '强度浮层带「生成强密码」按钮');
+      await page.eval(`(() => { const i = document.getElementById('new-password'); i.focus(); i.value = 'abc'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await sleep(300);
+      const rootS2 = await pierceDoc(page);
+      const labelNode = findNode(rootS2, (n) => hasClass(n, 'pv-strength-label'));
+      let labelText = '';
+      if (labelNode && labelNode.children && labelNode.children[0]) labelText = labelNode.children[0].nodeValue || '';
+      assert(labelText.includes('弱'), '弱密码显示「弱」：' + labelText);
+      const rootS3 = await pierceDoc(page);
+      const genBtn2 = findNode(rootS3, (n) => hasClass(n, 'pv-gen-btn'));
+      await clickNode(page, genBtn2);
+      await sleep(400);
+      const pwVal = await page.eval(`document.getElementById('new-password').value`);
+      const confirmVal = await page.eval(`document.getElementById('confirm-password').value`);
+      assert(
+        pwVal.length === 16 && /[a-z]/.test(pwVal) && /[A-Z]/.test(pwVal) && /[0-9]/.test(pwVal) && /[^A-Za-z0-9]/.test(pwVal),
+        '生成 16 位含大小写数字符号的强密码：' + pwVal,
+      );
+      assert(confirmVal === pwVal, '确认密码框同步填入');
+      const rootS4 = await pierceDoc(page);
+      const labelNode2 = findNode(rootS4, (n) => hasClass(n, 'pv-strength-label'));
+      let labelText2 = '';
+      if (labelNode2 && labelNode2.children && labelNode2.children[0]) labelText2 = labelNode2.children[0].nodeValue || '';
+      assert(labelText2.includes('很强') || labelText2.includes('强'), '生成后强度显示强/很强：' + labelText2);
+      await page.eval(`document.getElementById('password').focus()`);
+      await sleep(400);
+      const rootS5 = await pierceDoc(page);
+      assert(!findNode(rootS5, (n) => hasClass(n, 'pv-strength')), '登录密码框不弹强度浮层');
+    }
+
     console.log('[6] 提交新密码 → 跨页面保存提示 → 保存到 WebDAV');
     await page.eval(`(() => {
       const input = document.getElementById('password');

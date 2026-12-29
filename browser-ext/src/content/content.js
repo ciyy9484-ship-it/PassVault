@@ -11,11 +11,13 @@
  * 所有 UI 放在 closed shadow DOM 里，避免页面 CSS/脚本干扰。
  */
 import '../lib/fields.js';
+import '../lib/pwgen.js';
 
 (function () {
   'use strict';
 
   const F = globalThis.PV.fields;
+  const PG = globalThis.PV.pwgen;
 
   const HOST_ID = 'pv-extension-root';
   const PANEL_WIDTH = 320;
@@ -34,6 +36,7 @@ import '../lib/fields.js';
     hideTimer: null,
     lastSubmit: null,
     autoFilled: new WeakSet(),
+    strength: null,
   };
 
   // ---------- 基础工具 ----------
@@ -373,6 +376,12 @@ import '../lib/fields.js';
     .pv-btn:disabled { opacity: 0.6; }
     .pv-savebar-msg { padding: 10px 16px 14px; font-size: 12px; color: #1fb673; }
     .pv-savebar-msg.error { color: #e5484d; }
+    .pv-strength { position: fixed; z-index: 2147483647; display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: #ffffff; border: 1px solid rgba(0, 0, 0, 0.1); border-radius: 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16); font: 12px/1.3 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: #1a1a1a; white-space: nowrap; }
+    .pv-meter { display: flex; gap: 3px; }
+    .pv-meter-seg { width: 20px; height: 4px; border-radius: 2px; background: #e2e2e2; }
+    .pv-strength-label { color: #555555; }
+    .pv-gen-btn { border: none; background: #3482ff; color: #ffffff; border-radius: 7px; padding: 4px 8px; font-size: 12px; font-family: inherit; cursor: pointer; }
+    .pv-gen-btn:hover { filter: brightness(0.96); }
   `;
 
   function ensureRoot() {
@@ -430,6 +439,105 @@ import '../lib/fields.js';
     }
     state.activeField = null;
     state.activeKind = null;
+  }
+
+  // ---------- 新密码强度提示 + 生成强密码（注册 / 改密场景） ----------
+
+  function strengthOf(pw) {
+    const s = String(pw || '');
+    if (!s) return { score: 0, label: '未输入', color: '#d0d0d0', lit: 0 };
+    const weak = ['123456', '1234567', '12345678', '123456789', '1234567890', 'password', 'qwerty', 'abc123', '111111', '000000', 'iloveyou', 'admin', 'letmein', 'welcome', 'monkey', 'dragon', '88888888', '666666', 'a123456'];
+    const low = s.toLowerCase();
+    let classes = 0;
+    if (/[a-z]/.test(s)) classes++;
+    if (/[A-Z]/.test(s)) classes++;
+    if (/[0-9]/.test(s)) classes++;
+    if (/[^A-Za-z0-9]/.test(s)) classes++;
+    const n = s.length;
+    let score;
+    if (n < 6 || weak.includes(low) || /^(.)\1+$/.test(s) || /^(0123456789|1234567890|abcdefghij)/.test(low)) score = 0;
+    else if (n < 8 || classes <= 1) score = 1;
+    else if (n < 10 || classes === 2) score = 2;
+    else if (n < 14 || classes === 3) score = 3;
+    else score = 4;
+    const labels = ['弱', '弱', '中', '强', '很强'];
+    const colors = ['#e5484d', '#e5484d', '#b26a00', '#1fb673', '#0e9f6e'];
+    return { score, label: labels[score], color: colors[score], lit: Math.max(1, score) };
+  }
+
+  /** 是否「新密码」场景：注册 / 改密页的新密码框（确认密码框、当前密码框、登录密码框都不弹） */
+  function isNewPasswordContext(field) {
+    const info = classifyInput(field);
+    if (!info || info.kind !== 'password') return false;
+    if (info.role === 'confirm' || info.role === 'current') return false;
+    const ac = (field.getAttribute('autocomplete') || '').toLowerCase();
+    if (ac === 'new-password') return true;
+    if (info.role === 'new') return true;
+    const found = findFields(formScope(field));
+    if (found.passwords.length >= 2) return true;
+    if (found.passwords.length === 1 && found.usernames.length === 0) return true;
+    return false;
+  }
+
+  function positionStrength(field) {
+    const box = state.strength && state.strength.el;
+    if (!box || !field) return;
+    const rect = field.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const w = box.offsetWidth || 240;
+    const h = box.offsetHeight || 34;
+    let left = rect.left;
+    if (left + w > vw - 8) left = Math.max(8, vw - w - 8);
+    if (left < 8) left = 8;
+    let top = rect.bottom + 6;
+    const panel = state.panel;
+    if (panel && panel.isConnected) {
+      const pr = panel.getBoundingClientRect();
+      if (pr.left < left + w && pr.right > left && pr.top < top + h && pr.bottom > top) top = pr.bottom + 6;
+    }
+    if (top + h > vh - 8) top = Math.max(8, rect.top - h - 6);
+    box.style.left = left + 'px';
+    box.style.top = top + 'px';
+  }
+
+  function renderStrength(field) {
+    if (!isNewPasswordContext(field)) return;
+    const root = ensureRoot();
+    let box = state.strength && state.strength.el;
+    if (!box || !box.isConnected) {
+      box = el('div', 'pv-strength');
+      const meter = el('div', 'pv-meter');
+      for (let i = 0; i < 4; i++) meter.appendChild(el('span', 'pv-meter-seg'));
+      box.appendChild(meter);
+      box.appendChild(el('span', 'pv-strength-label'));
+      const gen = el('button', 'pv-gen-btn', '生成强密码');
+      gen.type = 'button';
+      gen.addEventListener('mousedown', (e) => e.preventDefault());
+      gen.addEventListener('click', () => {
+        const f = state.strength && state.strength.field;
+        if (!f || !f.isConnected) return;
+        const pw = PG.gen(16, { upper: true, lower: true, digits: true, symbols: true });
+        setNativeValue(f, pw);
+        const confirm = findFields(formScope(f)).passwords.find((p) => p.role === 'confirm');
+        if (confirm && confirm.el !== f) setNativeValue(confirm.el, pw);
+        renderStrength(f);
+        toast('已生成 16 位强密码');
+      });
+      box.appendChild(gen);
+      root.layer.appendChild(box);
+    }
+    state.strength = { el: box, field };
+    const s = strengthOf(field.value);
+    const segs = box.querySelectorAll('.pv-meter-seg');
+    for (let i = 0; i < segs.length; i++) segs[i].style.background = i < s.lit ? s.color : '#e2e2e2';
+    box.querySelector('.pv-strength-label').textContent = field.value ? '强度：' + s.label : '输入新密码';
+    positionStrength(field);
+  }
+
+  function hideStrength() {
+    if (state.strength && state.strength.el) state.strength.el.remove();
+    state.strength = null;
   }
 
   function scheduleHide() {
@@ -760,6 +868,17 @@ import '../lib/fields.js';
       const info = classifyInput(target);
       if (!info) return;
       onFieldFocus(target, info);
+      if (info.kind === 'password' && isNewPasswordContext(target)) renderStrength(target);
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'input',
+    (e) => {
+      const target = e.target;
+      if (!(target instanceof HTMLInputElement) || target.type !== 'password') return;
+      if (state.strength && state.strength.field === target) renderStrength(target);
     },
     true,
   );
@@ -770,6 +889,14 @@ import '../lib/fields.js';
       const target = e.target;
       if (!(target instanceof HTMLInputElement)) return;
       if (state.activeField === target) scheduleHide();
+      if (state.strength && state.strength.field === target) {
+        setTimeout(() => {
+          const root = state.root;
+          const active = document.activeElement;
+          if (root && active && root.host.contains(active)) return;
+          hideStrength();
+        }, 150);
+      }
     },
     true,
   );
@@ -831,7 +958,17 @@ import '../lib/fields.js';
 
   window.addEventListener('resize', () => {
     if (state.panel && state.activeField) positionPanel(state.activeField);
+    if (state.strength && state.strength.field) positionStrength(state.strength.field);
   });
+
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (state.panel && state.activeField) positionPanel(state.activeField);
+      if (state.strength && state.strength.field) positionStrength(state.strength.field);
+    },
+    true,
+  );
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || typeof msg.type !== 'string') return false;

@@ -793,7 +793,15 @@ import '../lib/types.js';
         const row = el('div', 'att-row');
         row.appendChild(el('span', 'att-name', '📎 ' + att.name));
         const binName = T.attBinaryName(att);
-        const b64 = bins[binName];
+        let b64 = bins[binName];
+        if (!b64) {
+          // 名字不完全一致（其他端改过扩展名/旧格式）时按 id 或文件名兜底匹配
+          const keys = Object.keys(bins);
+          const fallback =
+            keys.find((k) => k.startsWith('att-' + att.id + ':')) ||
+            keys.find((k) => k.startsWith('att-') && k.endsWith(':' + att.name));
+          if (fallback) b64 = bins[fallback];
+        }
         if (b64) {
           const dl = el('button', 'ghost', '下载');
           dl.type = 'button';

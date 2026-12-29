@@ -366,7 +366,10 @@
       const obj = {};
       for (const [name, val] of bins) {
         try {
-          const raw = val && typeof val === 'object' && 'value' in val ? val.value : val;
+          let raw = val;
+          // KDBX 受保护的二进制在 kdbxweb 里是 ProtectedValue（value 是 XOR 混淆字节），要用 getBinary() 还原明文
+          if (raw && typeof raw === 'object' && typeof raw.getBinary === 'function') raw = raw.getBinary();
+          else if (raw && typeof raw === 'object' && 'value' in raw && !(raw instanceof Uint8Array) && !(raw instanceof ArrayBuffer)) raw = raw.value;
           if (!raw) continue;
           obj[name] = bytesToBase64(raw);
         } catch (_) {}

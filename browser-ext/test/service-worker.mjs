@@ -840,6 +840,24 @@ async function main() {
       assert(invalid.ok && Object.keys(invalid.icons).length === 0 && iconFetchCount === 0, '非法域名/内网 IP 不请求图标服务');
       iconMode = 'ok';
     }
+
+    console.log('[11] 受保护二进制（ProtectedValue）读取');
+    {
+      const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString('prot-pw'));
+      const db = kdbxweb.Kdbx.create(creds, 'passvault');
+      const entry = db.createEntry(db.getDefaultGroup());
+      entry.fields.set('Title', 'ProtectedBin');
+      const png2 = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+      const bin = await db.createBinary(kdbxweb.ProtectedValue.fromBinary(png2));
+      entry.binaries.set('att-pt1:secret.png', bin);
+      const saved = new Uint8Array(await db.save());
+      const out = await kdbx.readBinaries(saved.buffer.slice(saved.byteOffset, saved.byteOffset + saved.byteLength), 'prot-pw');
+      const itemBins = Object.values(out)[0] || {};
+      assert(
+        itemBins['att-pt1:secret.png'] === Buffer.from(png2).toString('base64'),
+        '受保护二进制读出原始字节（不是 XOR 混淆数据）',
+      );
+    }
   } finally {
     srv.kill();
   }
