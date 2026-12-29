@@ -17,6 +17,13 @@
     return !!String(((item && item.fields) || {}).totpSecret || '').trim();
   }
 
+  function domainOf(item) {
+    const fav = root.PV && root.PV.favicon;
+    if (!fav) return null;
+    const f = (item && item.fields) || {};
+    return fav.domainFor(f.url, f.address, f.host);
+  }
+
   /** 列表用摘要（不含密码明文） */
   function itemBrief(item) {
     const t = types();
@@ -26,6 +33,7 @@
       title: item.title || '未命名',
       summary: t.itemSummary(item),
       preview: t.previewLines(item),
+      domain: domainOf(item),
       favorite: !!item.favorite,
       tags: Array.isArray(item.tags) ? item.tags.slice() : [],
       hasTotp: hasTotp(item),

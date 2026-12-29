@@ -362,6 +362,7 @@ import '../lib/types.js';
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(item);
     }
+    const favEls = new Map();
     for (const [letter, items] of groups) {
       if (state.sort.password === 'title') list.appendChild(el('div', 'list-section', letter));
       for (const item of items) {
@@ -371,6 +372,10 @@ import '../lib/types.js';
         const icon = el('span', 'item-icon', def.emoji);
         icon.style.background = def.color;
         btn.appendChild(icon);
+        if (item.domain) {
+          if (!favEls.has(item.domain)) favEls.set(item.domain, []);
+          favEls.get(item.domain).push(icon);
+        }
         const main = el('span', 'item-main');
         main.appendChild(el('span', 'item-title', item.title));
         main.appendChild(el('span', 'item-sub', item.summary || def.label));
@@ -382,6 +387,24 @@ import '../lib/types.js';
         wrap.appendChild(btn);
         list.appendChild(wrap);
       }
+    }
+    if (favEls.size) {
+      send({ type: 'pv:favicon-get', domains: Array.from(favEls.keys()) }).then((r) => {
+        if (!r || !r.ok || !r.icons) return;
+        for (const [domain, els] of favEls) {
+          const dataUrl = r.icons[domain];
+          if (!dataUrl) continue;
+          for (const ic of els) {
+            if (!ic.isConnected) continue;
+            ic.classList.add('fav');
+            ic.textContent = '';
+            const img = el('img');
+            img.alt = '';
+            img.src = dataUrl;
+            ic.appendChild(img);
+          }
+        }
+      });
     }
   }
 
@@ -1714,6 +1737,34 @@ import '../lib/types.js';
         card.appendChild(row);
       }
       body.appendChild(card);
+
+      const favCard = el('div', 'detail-card');
+      const favRow = el('div', 'toggle-row');
+      const favMain = el('div', null);
+      favMain.appendChild(el('div', 't-label', '在线网站图标'));
+      favMain.appendChild(el('div', 't-sub', '开启后会向第三方图标服务查询你保存的域名；默认关闭，只用本地缓存'));
+      favRow.appendChild(favMain);
+      const favSw = el('label', 'switch');
+      const favCb = el('input');
+      favCb.type = 'checkbox';
+      favCb.id = 'toggle-online-icons';
+      favCb.checked = !!prefs.onlineIcons;
+      favSw.appendChild(favCb);
+      favSw.appendChild(el('span'));
+      favRow.appendChild(favSw);
+      favCard.appendChild(favRow);
+      body.appendChild(favCard);
+      favCb.addEventListener('change', async () => {
+        const r = await send({ type: 'pv:prefs-save', prefs: { onlineIcons: favCb.checked } });
+        if (r && r.ok) {
+          state.status.prefs = r.prefs;
+          toast(favCb.checked ? '已开启在线网站图标' : '已关闭在线网站图标（只用本地缓存）', 'ok');
+          if (favCb.checked) loadList('password');
+        } else {
+          favCb.checked = !favCb.checked;
+          toast((r && r.error) || '保存失败', 'error');
+        }
+      });
     });
   }
 

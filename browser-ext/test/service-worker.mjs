@@ -123,8 +123,20 @@ globalThis.chrome = {
 const realFetch = globalThis.fetch.bind(globalThis);
 let ghMode = 'same'; // same | newer | fail
 let ghFetchCount = 0;
+const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4, 5, 6]);
+let iconFetchCount = 0;
+let iconMode = 'ok'; // ok | fail
 globalThis.fetch = async (url, init) => {
   const u = String(url);
+  if (
+    u.startsWith('https://icons.bitwarden.net/') ||
+    u.startsWith('https://www.google.com/s2/favicons') ||
+    u.startsWith('https://icons.duckduckgo.com/')
+  ) {
+    iconFetchCount++;
+    if (iconMode === 'fail') return new Response('not found', { status: 404 });
+    return new Response(PNG_BYTES, { status: 200, headers: { 'Content-Type': 'image/png' } });
+  }
   if (u.startsWith('https://api.github.com/')) {
     ghFetchCount++;
     if (ghMode === 'fail') throw new Error('github unreachable');
@@ -767,6 +779,15 @@ async function main() {
       const remote3 = await dav.getKdbx();
       const dec3 = await kdbx.decode(toArrayBuffer(remote3.bytes), PASSWORD);
       assert(dec3.items.some((i) => i.id === localOnlyId), '同步后远端含本地新增条目');
+      const savedDomain = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: { id: 'eeeeeeee-ffff-4000-8000-222222222222', type: 'password', title: 'DomainSite', fields: { url: 'https://www.Example.com/login', username: 'u', password: 'p' }, entries: [], tags: [] },
+      });
+      assert(savedDomain.ok, '新建带网址条目成功');
+      const listDom = await sendToSw({ type: 'pv:list', tab: 'password', category: 'all', query: 'DomainSite', sort: 'title' });
+      const domItem = listDom.items && listDom.items.find((i) => i.title === 'DomainSite');
+      assert(!!domItem && domItem.domain === 'example.com', '列表条目带网站域名（去 www.）：' + (domItem && domItem.domain));
     }
 
     console.log('[9] 清空本机数据');
@@ -775,6 +796,49 @@ async function main() {
       assert(cleared.ok, '清空本机数据成功');
       const st = await sendToSw({ type: 'pv:status' });
       assert(st.locked === true && st.configured === false && st.hasCache === false, '清空后回到未配置/未解锁状态');
+    }
+
+    console.log('[10] 网站图标（在线开关、缓存与负缓存）');
+    {
+      const prefs0 = await sendToSw({ type: 'pv:prefs-get' });
+      assert(prefs0.ok && prefs0.prefs.onlineIcons === false, '在线网站图标默认关闭');
+
+      iconFetchCount = 0;
+      const off = await sendToSw({ type: 'pv:favicon-get', domains: ['example.com'] });
+      assert(off.ok && off.icons['example.com'] === null && iconFetchCount === 0, '关闭时不发网络请求：' + JSON.stringify(off.icons));
+
+      const on = await sendToSw({ type: 'pv:prefs-save', prefs: { onlineIcons: true } });
+      assert(on.ok && on.prefs.onlineIcons === true, '开启在线网站图标');
+      const stOn = await sendToSw({ type: 'pv:status' });
+      assert(stOn.prefs.onlineIcons === true, 'status 带在线图标偏好');
+
+      iconFetchCount = 0;
+      iconMode = 'ok';
+      const got = await sendToSw({ type: 'pv:favicon-get', domains: ['www.Example.com'] });
+      const expectData = 'data:image/png;base64,' + Buffer.from(PNG_BYTES).toString('base64');
+      assert(got.ok && got.icons['example.com'] === expectData, '在线获取图标并转成 data URL');
+      assert(iconFetchCount === 1, '第一个源（Bitwarden）成功即停止：' + iconFetchCount);
+
+      iconFetchCount = 0;
+      const again = await sendToSw({ type: 'pv:favicon-get', domains: ['example.com'] });
+      assert(again.icons['example.com'] === expectData && iconFetchCount === 0, '第二次命中内存缓存不再请求');
+
+      const stored = store.local.get('pvFavicons');
+      assert(!!(stored && stored['example.com'] && stored['example.com'].data === expectData), '图标写入本地缓存');
+
+      iconFetchCount = 0;
+      iconMode = 'fail';
+      const failedIcon = await sendToSw({ type: 'pv:favicon-get', domains: ['missing.example.net'] });
+      assert(failedIcon.ok && failedIcon.icons['missing.example.net'] === null, '三个源都失败返回 null');
+      assert(iconFetchCount === 3, '失败时依次尝试三个源：' + iconFetchCount);
+      iconFetchCount = 0;
+      const failedAgain = await sendToSw({ type: 'pv:favicon-get', domains: ['missing.example.net'] });
+      assert(failedAgain.icons['missing.example.net'] === null && iconFetchCount === 0, '失败负缓存 10 分钟内不再请求');
+
+      iconFetchCount = 0;
+      const invalid = await sendToSw({ type: 'pv:favicon-get', domains: ['192.168.1.1', 'localhost', ''] });
+      assert(invalid.ok && Object.keys(invalid.icons).length === 0 && iconFetchCount === 0, '非法域名/内网 IP 不请求图标服务');
+      iconMode = 'ok';
     }
   } finally {
     srv.kill();

@@ -18,9 +18,9 @@ PassVault 密码保险库的浏览器伴侣：在网页里安全填充账号密�
 | 保存提示 | 提交登录表单（含跨页面跳转）后，若密码与已保存的不同，在页面右上角提示「保存密码到 PassVault？」；按精确 origin + 同账号匹配更新，不拿主域/子域猜 |
 | 本地导入 | 设置页可导入 `.kdbx` 或 `.pvault`（PVLT 格式）离线解锁；不会自动写回 WebDAV |
 | 同步 | 写入前 `COPY` 备份 `.bak` → `PUT` 临时文件 → `MOVE` 覆盖，`MOVE` 前用 `PROPFIND` 复核 ETag，冲突（412）自动重试合并；不支持 `MOVE` 时回退条件 `PUT`。合并规则与 Android 端一致的三方合并（基线指纹）：只有一方改过的条目取改过方；同一条目双方都改过时保留 `updatedAt` 较新者为胜者，败者复制为「冲突副本」条目（`conflictOf` 指向胜者 id），不静默丢数据。WebDAV 暂不可用时保存登录会写入本地缓存，下次同步再合并上传 |
-| 密码页 | 搜索 / 分类（全部、收藏、动态码、标签）/ 排序（按名称、最近更新、收藏优先）/ 字母分组 / 类型图标；详情显示账号、密码（默认掩码可显示）、网址（可打开）、TOTP 实时码、密码修改历史、自定义字段；支持填充当前页、复制账号/密码/TOTP |
+| 密码页 | 搜索 / 分类（全部、收藏、动态码、标签）/ 排序（按名称、最近更新、收藏优先）/ 字母分组 / 类型图标（有网址时按域名抓取网站 favicon：Bitwarden 图标服务器 → Google S2 → DuckDuckGo 三级回退，本地缓存 200 条、失败负缓存 10 分钟；默认关闭，在「设置 → 外观与主题」开启「在线网站图标」后才向第三方图标服务查询域名，未开启只用本地缓存）；详情显示账号、密码（默认掩码可显示）、网址（可打开）、TOTP 实时码、密码修改历史、自定义字段；支持填充当前页、复制账号/密码/TOTP |
 | 笔记页 | 搜索 / 分类（全部、面板、VPS、域名、证书、笔记、自定义）/ 排序（手动排序、最近更新、创建时间、按标题）；卡片显示类型、预览行、标签；详情渲染 Markdown（标题、粗体/斜体/删除线/行内代码/链接、代码块、列表、任务列表、引用、图片引用），支持笔记图片查看与附件下载；编辑可插入图片（压缩为 WebP q90，最长边 1080）与添加附件（≤25MB），图片/附件二进制随 KDBX `entry.binaries`（`img-*` / `att-*`）与 Android 端同步 |
-| 设置页 | 同步与自动锁定（WebDAV 配置、测试连接、立即同步、自动同步开关、自动锁定 1/5/15/30 分钟）、外观与主题（跟随系统/浅色/深色）、备份与导入导出（导出 KDBX/.pvault/Bitwarden JSON/CSV；导入自动识别 KDBX/.pvault/JSON/CSV）、回收站（恢复/彻底删除/清空）、修改同步库密码、清空本机数据、关于与更新 |
+| 设置页 | 同步与自动锁定（WebDAV 配置、测试连接、立即同步、自动同步开关、自动锁定 1/5/15/30 分钟）、外观与主题（跟随系统/浅色/深色、在线网站图标开关）、备份与导入导出（导出 KDBX/.pvault/Bitwarden JSON/CSV；导入自动识别 KDBX/.pvault/JSON/CSV）、回收站（恢复/彻底删除/清空）、修改同步库密码、清空本机数据、关于与更新 |
 | 条目管理 | 新建/编辑/删除 10 种类型条目（密码、银行卡、银行账户、证件、面板、VPS、域名、证书、笔记、自定义）；按类型渲染字段表单；自定义字段（可标敏感）；标签（逗号分隔）、收藏；删除进回收站（墓碑同步），可恢复或彻底删除；改密码时记录旧密码历史（与 Android 端一致） |
 | 密码生成器 / 安全体检 | 生成器移植 Android `PwGen.kt`（长度 1–256、大小写/数字/符号、易混字符开关、每类至少一个）；安全体检移植 Android `SecurityAudit.kt`（弱密码、重复密码组、超过 180 天未改、未开 2FA），可点条目跳详情 |
 
@@ -46,6 +46,7 @@ browser-ext/
 │   │   ├── audit.js              # 安全体检规则（移植 Android SecurityAudit.kt）
 │   │   ├── pwgen.js              # 密码生成器（移植 Android PwGen.kt）
 │   │   ├── markdown.js           # 笔记 Markdown 渲染（转义 + 图片引用占位）
+│   │   ├── favicon.js            # 网站图标规则（域名提取 / 图标源，移植 Android Favicon.kt）
 │   │   ├── interop.js            # Bitwarden JSON / CSV 导入导出（移植 Android Interop.kt）
 │   │   └── argon2-impl.js        # hash-wasm Argon2d/Argon2id → kdbxweb 注入
 │   ├── background/
@@ -118,7 +119,7 @@ npm run test:e2e     # Edge headless 加载真实扩展实测（需要本机 Edg
 
 - `test/kdbx-roundtrip.mjs` 需要 `pykeepass`（`pip install pykeepass`）做独立第三方读回。
 - `test/webdav.mjs`、`test/service-worker.mjs`、`test/browser-e2e.mjs` 使用仓库里的 `tools/dav_mock_server.py` 作为本地 WebDAV 服务器。
-- `test/browser-e2e.mjs` 覆盖：扩展加载、扩展 ID 由 `manifest.key` 固定（复制到不同目录加载 ID 不变）、options 配置与测试连接/版本显示、popup 解锁与重开保持解锁、popup 新版本提示、登录页自动填充、浮层候选、OTP 字段 TOTP 显示、提交新密码后跨页面保存提示、保存到 WebDAV 并校验 KDBX 更新与密码历史、popup 三 tab（密码分类/新建条目/详情掩码/生成器/安全体检、笔记分类/新建笔记/Markdown 渲染、设置页版本与关于）。
+- `test/browser-e2e.mjs` 覆盖：扩展加载、扩展 ID 由 `manifest.key` 固定（复制到不同目录加载 ID 不变）、options 配置与测试连接/版本显示、popup 解锁与重开保持解锁、popup 新版本提示、登录页自动填充、浮层候选、OTP 字段 TOTP 显示、提交新密码后跨页面保存提示、保存到 WebDAV 并校验 KDBX 更新与密码历史、popup 三 tab（密码分类/新建条目/详情掩码/生成器/安全体检、笔记分类/新建笔记/Markdown 渲染、带图片笔记详情显示 KDBX 二进制图片、设置页版本/在线网站图标开关/关于）。
 
 ## 与 Android 端的数据兼容
 

@@ -1,3 +1,24 @@
+# PassVault ext-v0.3.0
+
+浏览器扩展 v0.3.0：补上 APK 的「在线网站图标」，并验证笔记图片显示。仅更新浏览器扩展，Android 版本号未变。
+
+## 在线网站图标（对齐 Android 端 Favicon.kt）
+
+- 密码列表条目有网址 / 主机时，按域名显示网站 favicon（圆形白底图标）；取不到图标时保留类型 emoji。
+- 域名提取规则与 Android 端一致：从 `url` / `address` / `host` 依次取首个可用域名，去掉 `www.` 前缀、转小写，排除 IPv4/IPv6 字面量与 `localhost` 等无点主机（内网地址不会发给第三方图标服务）。
+- 图标源按序回退：`icons.bitwarden.net` → Google S2 → DuckDuckGo；5 秒超时、512KB 上限，校验图片字节头（PNG / JPEG / GIF / WebP / ICO / BMP）。
+- 本地缓存：`chrome.storage.local` 最多 200 条（超出按时间淘汰），内存缓存 60 条，失败负缓存 10 分钟。
+- **默认关闭**：在「设置 → 外观与主题」里打开「在线网站图标」后才会向第三方图标服务查询域名；关闭时只用本地缓存。
+
+## 笔记图片
+
+- 笔记详情里的 `![](monica-image://<id>)` 图片从 KDBX `entry.binaries` 的 `img-<id>` 二进制加载为 data URL 显示（Android 端写入的图片直接可见）；e2e 新增带图片笔记的显示验证（`naturalWidth > 0`、无「未找到二进制」）。
+- 提示：旧版扩展（1.9.1 及之前）不支持笔记图片渲染与在线网站图标，需要更新到本版；首次从旧版切换需在扩展页删除旧条目、重新加载目录（扩展 ID `ohepbpdjokaepbigedianeoagfmalmej`）并重填一次 WebDAV。
+
+## 测试
+
+- 扩展单测：`npm test`（fields 75、vault-ops 79、favicon 35、update 31、kdbx-roundtrip 5、webdav、service-worker 110 项）；`node test/browser-e2e.mjs` 38 项（新增：带图片笔记详情显示 KDBX 图片、在线网站图标开关默认关闭与保存）。
+
 # PassVault ext-v0.2.1
 
 浏览器扩展 v0.2.1：界面小修，仅更新浏览器扩展，Android 版本号未变。

@@ -17,6 +17,7 @@ import '../lib/audit.js';
 import '../lib/pwgen.js';
 import '../lib/interop.js';
 import '../lib/vaultops.js';
+import '../lib/favicon.js';
 import { callOffscreen, toBase64, fromBase64 } from './offscreen-client.js';
 
 const CONFIG_KEY = 'pvConfig';
@@ -29,9 +30,9 @@ const UPDATE_KEY = 'pvUpdateInfo';
 const UPDATE_ALARM = 'pv-update-check';
 const UPDATE_CHECK_INTERVAL_MIN = 720; // 12 小时
 const UPDATE_AUTO_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-// 扩展偏好（主题 / 自动锁定 / 自动同步）
+// 扩展偏好（主题 / 自动锁定 / 自动同步 / 在线网站图标）
 const PREFS_KEY = 'pvPrefs';
-const DEFAULT_PREFS = { theme: 'system', autoLockMin: 0, autoSync: true };
+const DEFAULT_PREFS = { theme: 'system', autoLockMin: 0, autoSync: true, onlineIcons: false };
 // 离线保存笔记时新增的图片/附件二进制（base64），等下次联网同步时写入远端 KDBX
 const PENDING_BINARIES_KEY = 'pvPendingBinaries';
 const LAST_ACTIVE_KEY = 'pvLastActiveAt';
@@ -85,6 +86,7 @@ async function setPrefs(patch) {
       if (Number.isFinite(n) && n >= 0) next.autoLockMin = Math.min(240, Math.floor(n));
     }
     if (patch.autoSync != null) next.autoSync = !!patch.autoSync;
+    if (patch.onlineIcons != null) next.onlineIcons = !!patch.onlineIcons;
   }
   await chrome.storage.local.set({ [PREFS_KEY]: next });
   return next;
@@ -1448,10 +1450,134 @@ async function changePassword(msg) {
   return { ok: true };
 }
 
+// ---------- 网站图标（favicon）：本地缓存 + 可选在线拉取（默认关闭，对齐 Android 端） ----------
+
+const FAVICON_CACHE_KEY = 'pvFavicons';
+const FAVICON_CACHE_MAX = 200;
+const FAVICON_MEM_MAX = 60;
+const FAVICON_FAIL_TTL_MS = 10 * 60 * 1000;
+const FAVICON_MAX_BYTES = 512 * 1024;
+const FAVICON_TIMEOUT_MS = 5000;
+
+const faviconMem = new Map();
+const faviconFail = new Map();
+
+function faviconLib() {
+  return pv().favicon;
+}
+
+function faviconMemSet(domain, dataUrl) {
+  faviconMem.delete(domain);
+  faviconMem.set(domain, dataUrl);
+  while (faviconMem.size > FAVICON_MEM_MAX) faviconMem.delete(faviconMem.keys().next().value);
+}
+
+function faviconRecentlyFailed(domain) {
+  const at = faviconFail.get(domain);
+  if (!at) return false;
+  if (Date.now() - at < FAVICON_FAIL_TTL_MS) return true;
+  faviconFail.delete(domain);
+  return false;
+}
+
+async function readFaviconCache() {
+  try {
+    const r = await chrome.storage.local.get(FAVICON_CACHE_KEY);
+    const v = r[FAVICON_CACHE_KEY];
+    return v && typeof v === 'object' ? v : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function bytesToDataUrl(bytes, mime) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return 'data:' + mime + ';base64,' + btoa(s);
+}
+
+async function fetchFaviconFrom(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => {
+    try {
+      ctrl.abort();
+    } catch (_) {}
+  }, FAVICON_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { credentials: 'omit', cache: 'no-store', signal: ctrl.signal });
+    if (!res || !res.ok) return null;
+    const type = String(res.headers && res.headers.get ? res.headers.get('content-type') || '' : '').toLowerCase();
+    if (type && !/^image\//.test(type) && !type.includes('svg')) return null;
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (!buf.length || buf.length > FAVICON_MAX_BYTES) return null;
+    let mime = faviconLib().mimeOfBytes(buf);
+    if (!mime && /svg/.test(type)) mime = 'image/svg+xml';
+    if (!mime && /^image\//.test(type)) mime = type.split(';')[0];
+    if (!mime) return null;
+    return bytesToDataUrl(buf, mime);
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getFavicon(domain) {
+  const lib = faviconLib();
+  const d = lib.normalizeDomain(domain);
+  if (!lib.isValidDomain(d)) return null;
+  if (faviconMem.has(d)) return faviconMem.get(d);
+  const cache = await readFaviconCache();
+  const hit = cache[d];
+  if (hit && hit.data) {
+    faviconMemSet(d, hit.data);
+    return hit.data;
+  }
+  if (faviconRecentlyFailed(d)) return null;
+  const prefs = await getPrefs();
+  if (!prefs.onlineIcons) return null;
+  for (const src of lib.sourcesFor(d)) {
+    const dataUrl = await fetchFaviconFrom(src);
+    if (!dataUrl) continue;
+    faviconMemSet(d, dataUrl);
+    const next = { ...cache, [d]: { data: dataUrl, at: Date.now() } };
+    const keys = Object.keys(next);
+    if (keys.length > FAVICON_CACHE_MAX) {
+      keys.sort((a, b) => (next[a].at || 0) - (next[b].at || 0));
+      for (const k of keys.slice(0, keys.length - FAVICON_CACHE_MAX)) delete next[k];
+    }
+    await chrome.storage.local.set({ [FAVICON_CACHE_KEY]: next });
+    return dataUrl;
+  }
+  faviconFail.set(d, Date.now());
+  return null;
+}
+
+async function faviconGet(msg) {
+  const lib = faviconLib();
+  const uniq = [];
+  for (const raw of Array.isArray(msg.domains) ? msg.domains : []) {
+    const d = lib.normalizeDomain(raw);
+    if (lib.isValidDomain(d) && !uniq.includes(d) && uniq.length < 60) uniq.push(d);
+  }
+  const icons = {};
+  let idx = 0;
+  const worker = async () => {
+    while (idx < uniq.length) {
+      const d = uniq[idx++];
+      icons[d] = (await getFavicon(d)) || null;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, uniq.length) }, worker));
+  return { ok: true, icons };
+}
+
 async function clearLocalData() {
   await chrome.storage.local.clear();
   await chrome.storage.session.clear();
   invalidateBinariesCache();
+  faviconMem.clear();
+  faviconFail.clear();
   return { ok: true };
 }
 
@@ -1505,6 +1631,7 @@ const HANDLERS = {
   'pv:import': (msg) => importVault(msg),
   'pv:change-password': (msg) => changePassword(msg),
   'pv:clear-local': () => clearLocalData(),
+  'pv:favicon-get': (msg) => faviconGet(msg),
   'pv:prefs-get': async () => ({ ok: true, prefs: await getPrefs() }),
   'pv:prefs-save': (msg) => savePrefs(msg),
 };

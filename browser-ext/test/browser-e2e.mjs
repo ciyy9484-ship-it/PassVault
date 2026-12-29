@@ -571,11 +571,60 @@ async function main() {
       await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
       await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
 
+      // 带图片的笔记：正文 monica-image:// 引用，图片从 KDBX 二进制加载为 data URL
+      const pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+      const noteImgId = 'e2e00000-0000-4000-8000-000000000001';
+      const saveImgRes = await p.eval(`new Promise((resolve) => {
+        chrome.runtime.sendMessage({
+          type: 'pv:item-save',
+          isNew: true,
+          item: {
+            id: ${JSON.stringify(noteImgId)},
+            type: 'note',
+            title: 'E2E 图片笔记',
+            favorite: false,
+            tags: [],
+            fields: { content: '# 图片\\n\\n![](monica-image://e2eimg1)' },
+            entries: []
+          },
+          binaries: { add: [{ name: 'img-e2eimg1', data: ${JSON.stringify(pngB64)} }] }
+        }, resolve);
+      })`);
+      assert(!!(saveImgRes && saveImgRes.ok), '新建带图片的笔记成功：' + JSON.stringify(saveImgRes && saveImgRes.error));
+      await p.eval(`document.querySelector('#bottom-nav [data-tab="password"]').click()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('tab-password').hidden === false`)), 5000, '切回密码 tab');
+      await p.eval(`document.querySelector('#bottom-nav [data-tab="note"]').click()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('note-list').textContent.includes('E2E 图片笔记')`)), 8000, '图片笔记出现在列表');
+      await p.eval(`(() => { for (const c of document.querySelectorAll('#note-list .note-card')) { if (c.textContent.includes('E2E 图片笔记')) { c.click(); break; } } })()`);
+      await waitFor(
+        async () => (await p.eval(`(() => { const img = document.querySelector('#subpage .md-body img.md-img'); return !!img && img.src.startsWith('data:image/png') && img.complete && img.naturalWidth > 0; })()`)),
+        8000,
+        '笔记图片加载',
+      );
+      const imgInfo = await p.eval(`(() => { const img = document.querySelector('#subpage .md-body img.md-img'); return { src: img ? img.src.slice(0, 30) : '', w: img ? img.naturalWidth : 0, miss: document.querySelector('#subpage').textContent.includes('未找到二进制') }; })()`);
+      assert(imgInfo.src.startsWith('data:image/png') && imgInfo.w > 0 && !imgInfo.miss, '笔记详情显示 KDBX 里的图片：' + JSON.stringify(imgInfo));
+      await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
+
       await p.eval(`document.querySelector('#bottom-nav [data-tab="settings"]').click()`);
       await waitFor(async () => (await p.eval(`document.getElementById('tab-settings').hidden === false`)), 5000, '切到设置 tab');
       await waitFor(async () => (await p.eval(`document.getElementById('set-version-sub').textContent.includes('v' + ${JSON.stringify(EXT_VERSION)})`)), 5000, '设置页显示版本');
       const verSub = await p.eval(`document.getElementById('set-version-sub').textContent`);
       assert(verSub.includes('v' + EXT_VERSION), '设置页显示版本：' + verSub);
+      await p.eval(`document.querySelector('#tab-settings .set-row[data-sub="appearance"]').click()`);
+      await waitFor(async () => (await p.eval(`!!document.getElementById('toggle-online-icons')`)), 5000, '外观与主题子页显示');
+      const favOff = await p.eval(`document.getElementById('toggle-online-icons').checked`);
+      assert(favOff === false, '在线网站图标默认关闭');
+      await p.eval(`document.getElementById('toggle-online-icons').click()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('msg').textContent.includes('已开启在线网站图标')`)), 5000, '开启在线网站图标');
+      const favPref = await p.eval(`chrome.storage.local.get('pvPrefs').then((r) => !!(r.pvPrefs && r.pvPrefs.onlineIcons))`);
+      assert(favPref === true, '在线网站图标偏好已保存（开）');
+      await p.eval(`document.getElementById('toggle-online-icons').click()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('msg').textContent.includes('已关闭在线网站图标')`)), 5000, '关闭在线网站图标');
+      const favPref2 = await p.eval(`chrome.storage.local.get('pvPrefs').then((r) => !!(r.pvPrefs && r.pvPrefs.onlineIcons))`);
+      assert(favPref2 === false, '在线网站图标偏好已保存（关）');
+      await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回设置');
       await p.eval(`document.querySelector('#tab-settings .set-row[data-sub="about"]').click()`);
       await waitFor(async () => (await p.eval(`document.getElementById('subpage').textContent.includes('PassVault 浏览器扩展')`)), 5000, '关于页显示');
       assert(true, '关于与更新子页显示');
