@@ -62,4 +62,56 @@ class ControlCharTest {
         KdbxVault.encode(src, "pw")
         assertEquals("标\u0001题", src.items.first().title)
     }
+
+    @Test
+    fun `plain text fields trim to match kdbx and keep secret whitespace`() {
+        val it = VaultItem(id = "11111111-1111-1111-1111-111111111111").apply {
+            type = "password"
+            title = " 标题 "
+            tags = listOf(" tag ", " ", "a b")
+            fields["username"] = "\nuser\n"
+            fields["password"] = " pw "
+            fields["url"] = " https://a.b "
+            fields["notes"] = "\n行1\n行2\n"
+            entries += FieldEntry(" k1 ", " v1 ")
+            entries += FieldEntry("k2", " v2 ", secret = true)
+            entries += FieldEntry("   ", "v3")
+            createdAt = 1700000000000
+            updatedAt = 1700000000000
+        }.sanitizeInPlace()
+        assertEquals("标题", it.title)
+        assertEquals(listOf("tag", "a b"), it.tags)
+        assertEquals("user", it.fields["username"])
+        assertEquals(" pw ", it.fields["password"])
+        assertEquals("https://a.b", it.fields["url"])
+        assertEquals("行1\n行2", it.fields["notes"])
+        assertEquals("k1", it.entries[0].key)
+        assertEquals("v1", it.entries[0].value)
+        assertEquals(" v2 ", it.entries[1].value)
+        assertEquals("自定义字段", it.entries[2].key)
+
+        val src = Vault(rev = 1, updatedAt = 1700000000000, items = mutableListOf(it))
+        val got = KdbxVault.decode(KdbxVault.encode(src, "pw"), "pw").items.first()
+        assertEquals(it.title, got.title)
+        assertEquals(it.tags, got.tags)
+        assertEquals(it.fields["username"], got.fields["username"])
+        assertEquals(it.fields["password"], got.fields["password"])
+        assertEquals(it.fields["url"], got.fields["url"])
+        assertEquals(it.fields["notes"], got.fields["notes"])
+        assertEquals(it.entries.map { e -> e.key to e.value }, got.entries.map { e -> e.key to e.value })
+    }
+
+    @Test
+    fun `tags with kdbx separators are replaced and deduped to match round trip`() {
+        val sep = VaultItem(id = "22222222-2222-2222-2222-222222222222").apply {
+            type = "password"
+            tags = listOf("a;b", "c,d", "e:f", "a b", " a b ", ";;")
+            createdAt = 1700000000000
+            updatedAt = 1700000000000
+        }.sanitizeInPlace()
+        assertEquals(listOf("a b", "c d", "e f"), sep.tags)
+        val src = Vault(rev = 1, updatedAt = 1700000000000, items = mutableListOf(sep))
+        val got = KdbxVault.decode(KdbxVault.encode(src, "pw"), "pw").items.first()
+        assertEquals(sep.tags, got.tags)
+    }
 }

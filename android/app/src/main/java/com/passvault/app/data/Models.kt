@@ -144,13 +144,27 @@ private val XML_ILLEGAL_CHARS = Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u
 
 internal fun sanitizeXmlText(s: String): String = s.replace(XML_ILLEGAL_CHARS, "")
 
-/** 清洗条目里所有会写进 KDBX XML 的文本，保持内存与磁盘一致 */
+/** KDBX 里以纯文本 XML 元素写入的标准字段：kotpass 写 XML 时会 trim 两端空白，内存同步 trim 保持一致 */
+private val PLAIN_TEXT_FIELDS = listOf("username", "url", "notes", "content")
+
+private val TAG_SEPARATORS = Regex("[;,:]")
+
+/** 清洗条目里所有会写进 KDBX XML 的文本，保持内存与磁盘一致（控制字符 + 纯文本字段两端空白 + 标签分隔符） */
 internal fun VaultItem.sanitized(): VaultItem {
-    val t = sanitizeXmlText(title)
-    val tg = tags.map { sanitizeXmlText(it) }
+    val t = sanitizeXmlText(title).trim()
+    // kotpass 写入 KDBX 时按 ";" "," ":" 拆分标签：保存前把分隔符换成空格并去重，内存与磁盘一致
+    val tg = tags.map { sanitizeXmlText(it).replace(TAG_SEPARATORS, " ").trim() }.filter { it.isNotEmpty() }.distinct()
     val f = LinkedHashMap<String, String>(fields.size)
     for ((k, v) in fields) f[sanitizeXmlText(k)] = sanitizeXmlText(v)
-    val es = entries.map { it.copy(key = sanitizeXmlText(it.key), value = sanitizeXmlText(it.value)) }
+    for (key in PLAIN_TEXT_FIELDS) {
+        val v = f[key] ?: continue
+        if (v.isNotEmpty()) f[key] = v.trim()
+    }
+    val es = entries.map {
+        val k = sanitizeXmlText(it.key).trim().ifEmpty { "自定义字段" }
+        val v = sanitizeXmlText(it.value)
+        it.copy(key = k, value = if (it.secret) v else v.trim())
+    }
     if (t == title && tg == tags && f == fields && es == entries) return this
     return copy(title = t, tags = tg, fields = f, entries = es.toMutableList())
 }
