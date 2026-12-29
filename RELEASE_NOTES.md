@@ -1,3 +1,17 @@
+# PassVault ext-v0.4.10
+
+浏览器扩展 v0.4.10：修复 Steam 令牌以 otpauth URI 形式导入/保存时被当成普通 TOTP（生成 6 位数字码而非 5 位 Steam 字母码）的问题，以及无 secret 参数的 otpauth URI 被当成 Base32 密钥生成垃圾码。Android 端同步发布 v1.17.13 对齐。
+
+## 修复
+
+- **Steam 令牌 otpauth URI 生成错误验证码**：`totp.otpauthToSecret` 此前只识别 `steam://` 前缀，`otpauth://totp/Steam:xxx?issuer=Steam&secret=...`（Bitwarden / KeePassXC 导出的 Steam 令牌）会返回裸 Base32，`code()` 按普通 6 位数字码计算。现在与 Android 端一致：`issuer=Steam`（忽略大小写）或标签路径含 `Steam` 的 otpauth URI 转为 `steam://<secret>`，`code()` 基于转换后的值判断 Steam 并输出 5 位 Steam 字母码；`interop.js`/`kdbx.js` 的 fallback 同步更新。
+- **无 secret 的 otpauth URI**：返回空串（`code()` 返回 null），不再把整串 URI 当 Base32 解码出随机字节生成错误码。
+
+## 测试
+
+- 扩展单测：`npm test`（fields 75、vault-ops 94、favicon 35、update 31、kdbx-roundtrip 45、webdav 22、edge-cases 74、service-worker 175 项）；`node test/browser-e2e.mjs` 66 项；`npm run test:auto` 9 个套件共 617 项全部通过。
+- 新增 vault-ops 7 项：Steam otpauth（issuer=Steam / Steam: 标签 / 编码空格）转 steam://、普通 otpauth 与 issuer=Steam Guard 不误判、无 secret 返回空串、Steam otpauth 生成 5 位 Steam 字母码。
+
 # PassVault v1.17.12
 
 Android 端修复标签含 `;` `,` `:` 或首尾空白时写入 KDBX 后被拆分、纯文本字段首尾空白保存后丢失（内存与磁盘/同步不一致）的问题。浏览器扩展同步发布 v0.4.9 对齐同一规则。

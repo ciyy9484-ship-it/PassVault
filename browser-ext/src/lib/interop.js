@@ -32,7 +32,10 @@
     const tt = totp();
     if (tt && tt.otpauthToSecret) return tt.otpauthToSecret(t);
     const m = /[?&]secret=([^&]+)/i.exec(t);
-    return m ? decodeURIComponent(m[1]) : '';
+    const secret = m ? decodeURIComponent(m[1]).replace(/\s+/g, '') : '';
+    if (!secret) return '';
+    const steam = /[?&]issuer=steam(?:&|$)/i.test(t) || /^otpauth:\/\/[^/]*\/[^?]*steam/i.test(t);
+    return steam ? 'steam://' + secret : secret;
   }
 
   /** 条目自带 entries + 未映射的 fields（JSON/CSV 共用） */

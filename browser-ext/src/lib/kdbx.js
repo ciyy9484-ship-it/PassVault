@@ -532,7 +532,10 @@
     if (/^steam:\/\//i.test(t)) return t;
     if (!/^otpauth:\/\//i.test(t)) return t;
     const m = /[?&]secret=([^&]+)/i.exec(t);
-    return m ? decodeURIComponent(m[1]) : '';
+    const secret = m ? decodeURIComponent(m[1]).replace(/\s+/g, '') : '';
+    if (!secret) return '';
+    const steam = /[?&]issuer=steam(?:&|$)/i.test(t) || /^otpauth:\/\/[^/]*\/[^?]*steam/i.test(t);
+    return steam ? 'steam://' + secret : secret;
   }
 
   const api = {

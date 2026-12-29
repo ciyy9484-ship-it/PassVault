@@ -247,6 +247,19 @@ async function main() {
   assert(vaultops.cleanTags(['x', 'x', ' y ']).join('|') === 'x|y', 'cleanTags 去重并 trim');
   assert(vaultops.trimPlainFields({ content: ' 正文 ', password: ' p ' }).content === '正文' && vaultops.trimPlainFields({ password: ' p ' }).password === ' p ', 'trimPlainFields 只 trim 纯文本标准字段');
 
+  // Steam 令牌 otpauth（issuer=Steam 或 Steam: 标签）→ steam://，生成 5 位 Steam 字母码（对齐 Android 端）
+  const totp = globalThis.PV.totp;
+  const steamUri = 'otpauth://totp/Steam:alice?issuer=Steam&secret=JBSWY3DPEHPK3PXP';
+  assert(totp.otpauthToSecret(steamUri) === 'steam://JBSWY3DPEHPK3PXP', 'Steam otpauth（issuer=Steam）转 steam://');
+  assert(totp.otpauthToSecret('otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP') === 'steam://JBSWY3DPEHPK3PXP', 'Steam otpauth（Steam: 标签）转 steam://');
+  assert(totp.otpauthToSecret('otpauth://totp/GitHub:alice?issuer=GitHub&secret=JBSWY3DPEHPK3PXP') === 'JBSWY3DPEHPK3PXP', '普通 otpauth 仍返回裸 secret');
+  assert(totp.otpauthToSecret('otpauth://totp/alice?issuer=Steam%20Guard&secret=JBSWY3DPEHPK3PXP') === 'JBSWY3DPEHPK3PXP', 'issuer 非精确 Steam 且标签不含 Steam 不按 Steam 处理');
+  assert(totp.otpauthToSecret('otpauth://totp/Steam%20Guard:alice?secret=JBSWY3DPEHPK3PXP') === 'steam://JBSWY3DPEHPK3PXP', 'Steam 标签（含空格编码）按 Steam 处理');
+  assert(totp.otpauthToSecret('otpauth://totp/x') === '', '无 secret 的 otpauth 返回空串');
+  const steamCode = await totp.code(steamUri, 1700000000);
+  const bareSteam = await totp.code('steam://JBSWY3DPEHPK3PXP', 1700000000);
+  assert(steamCode === bareSteam && steamCode.length === 5 && /^[23456789BCDFGHJKMNPQRTVWXY]+$/.test(steamCode), 'Steam otpauth 生成 5 位 Steam 字母码: ' + steamCode);
+
   console.log(`\n${failed === 0 ? '✓' : '❌'} vault-ops: ${passed} 通过, ${failed} 失败`);
   process.exit(failed === 0 ? 0 : 1);
 }

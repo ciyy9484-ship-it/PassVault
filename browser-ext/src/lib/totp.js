@@ -46,19 +46,32 @@
     }
   }
 
-  /** otpauth://totp/...?secret=XXX → 裸 secret；steam:// 原样保留 */
+  /** otpauth://totp/...?secret=XXX → 裸 secret；steam:// 原样保留；issuer=Steam 或 Steam: 标签的 otpauth 转 steam://（对齐 Android 端） */
   function otpauthToSecret(raw) {
     const t = String(raw || '').trim();
     if (/^steam:\/\//i.test(t)) return t.replace(/\s+/g, '');
     if (!/^otpauth:\/\//i.test(t)) return t;
+    let secret = '';
+    let isSteam = false;
     try {
       const url = new URL(t);
-      const secret = url.searchParams.get('secret');
-      return secret ? secret.replace(/\s+/g, '') : '';
+      const s = url.searchParams.get('secret');
+      secret = s ? s.replace(/\s+/g, '') : '';
+      const issuer = url.searchParams.get('issuer') || '';
+      let label = url.pathname.replace(/^\//, '');
+      try {
+        label = decodeURIComponent(label);
+      } catch (_) {
+        /* 保留原始 label */
+      }
+      isSteam = issuer.toLowerCase() === 'steam' || /steam/i.test(label);
     } catch (_) {
       const m = /[?&]secret=([^&]+)/i.exec(t);
-      return m ? decodeURIComponent(m[1]).replace(/\s+/g, '') : '';
+      secret = m ? decodeURIComponent(m[1]).replace(/\s+/g, '') : '';
+      isSteam = /steam/i.test(t);
     }
+    if (!secret) return '';
+    return isSteam ? 'steam://' + secret : secret;
   }
 
   async function hmacSha1(keyBytes, message) {
@@ -84,9 +97,9 @@
     const raw0 = String(secret || '').trim();
     if (!raw0) return null;
 
-    const isSteam = /^steam:\/\//i.test(raw0);
     const bare = otpauthToSecret(raw0);
     if (!bare) return null;
+    const isSteam = /^steam:\/\//i.test(bare);
     const body = isSteam ? bare.replace(/^steam:\/\//i, '').trim() : bare;
 
     let key;
