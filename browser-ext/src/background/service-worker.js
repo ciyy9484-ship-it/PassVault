@@ -346,17 +346,35 @@ async function encodeKdbx(vault, password, baseKdbxBase64, binaryOps) {
   });
 }
 
+// 规范化 vault：畸形导入（.pvault / JSON）或异常 KDBX 里的非字符串字段、null 条目、缺失/重复 id 会让列表/搜索/导出崩溃或丢条目，这里统一兜底
 function normalizeVault(vault) {
   const v = vault && typeof vault === 'object' ? vault : {};
   v.app = v.app || 'passvault';
   v.format = v.format || 1;
   v.rev = v.rev || 1;
   v.updatedAt = v.updatedAt || Date.now();
-  v.items = Array.isArray(v.items) ? v.items : [];
+  v.items = (Array.isArray(v.items) ? v.items : []).filter((it) => it && typeof it === 'object');
+  const seenIds = new Set();
   for (const item of v.items) {
-    item.fields = item.fields && typeof item.fields === 'object' ? item.fields : {};
-    item.entries = Array.isArray(item.entries) ? item.entries : [];
-    item.tags = Array.isArray(item.tags) ? item.tags : [];
+    let id = item.id == null ? '' : String(item.id);
+    if (!id || seenIds.has(id)) id = crypto.randomUUID();
+    item.id = id;
+    seenIds.add(id);
+    item.type = item.type == null ? 'password' : String(item.type);
+    const clean = (v) => pv().vaultops.sanitizeText(v);
+    item.title = clean(item.title == null ? '' : item.title);
+    const rawFields = item.fields && typeof item.fields === 'object' ? item.fields : {};
+    const fields = {};
+    for (const k of Object.keys(rawFields)) {
+      const val = rawFields[k];
+      if (val == null) continue;
+      fields[clean(k)] = clean(val);
+    }
+    item.fields = fields;
+    item.entries = (Array.isArray(item.entries) ? item.entries : [])
+      .filter((e) => e && typeof e === 'object')
+      .map((e) => ({ key: clean(e.key == null ? '' : e.key), value: clean(e.value == null ? '' : e.value), secret: !!e.secret }));
+    item.tags = (Array.isArray(item.tags) ? item.tags : []).map((t) => clean(t == null ? '' : t)).filter(Boolean);
   }
   return v;
 }
@@ -739,18 +757,21 @@ async function unlock(password) {
   let davPass = '';
   let passSource = 'none';
   let davPassCorrupt = false;
+  let davPassUndecrypted = false;
   let davPassWarning = '';
+  const corruptWarning = '已保存的 WebDAV 密码密文已损坏，已忽略；请在设置里重新填写并保存 WebDAV 密码';
   if (pendingR[PENDING_DAV_PASS_KEY]) {
     davPass = pendingR[PENDING_DAV_PASS_KEY];
     passSource = 'pending';
   } else if (raw.davPassEnc) {
     const dec = await decryptDavPassEx(password, raw.davPassEnc);
     if (dec.corrupt) {
-      // 保存的 WebDAV 密码密文已损坏：忽略密文（不删除，重新保存 WebDAV 密码会覆盖），跳过 WebDAV 直接用本地缓存解锁
+      // 保存的 WebDAV 密码密文格式非法：忽略密文（不删除，重新保存 WebDAV 密码会覆盖），跳过 WebDAV 直接用本地缓存解锁
       davPassCorrupt = true;
-      davPassWarning = '已保存的 WebDAV 密码密文已损坏，已忽略；请在设置里重新填写并保存 WebDAV 密码';
+      davPassWarning = corruptWarning;
     } else if (!dec.value) {
-      return { ok: false, error: '保险库密码错误' };
+      // 密文格式有效但解不开：可能是主密码错，也可能是密文被篡改；先用本地缓存验证主密码再决定
+      davPassUndecrypted = true;
     } else {
       davPass = dec.value;
       passSource = 'enc';
@@ -761,10 +782,11 @@ async function unlock(password) {
   }
   const cfg = { davUrl: raw.davUrl, davUser: raw.davUser, davDir: raw.davDir, davPass };
   const cache = await getCache();
+  const skipDav = davPassCorrupt || davPassUndecrypted;
 
   let remote = null;
   let remoteErr = null;
-  if (cfg.davUrl && !davPassCorrupt) {
+  if (cfg.davUrl && !skipDav) {
     try {
       remote = await makeDav(cfg).getKdbx();
     } catch (e) {
@@ -802,15 +824,23 @@ async function unlock(password) {
 
   if (cache && cache.kdbx) {
     const res = await decodeKdbx(cache.kdbx, password);
-    if (!res.ok) return res;
+    if (!res.ok) {
+      if (davPassUndecrypted) return { ok: false, error: '保险库密码错误' };
+      return res;
+    }
     const vault = normalizeVault(res.vault);
+    if (davPassUndecrypted) {
+      // 主密码能解开本地缓存，说明密码正确，是保存的 WebDAV 密码密文被篡改/损坏
+      davPassCorrupt = true;
+      davPassWarning = corruptWarning;
+    }
     await setSession({
       vault,
       password,
       etag: cache.etag || null,
       lastModified: cache.lastModified || null,
       unlockedAt: Date.now(),
-      offline: !!remoteErr,
+      offline: !!remoteErr || skipDav,
     });
     await finishUnlock(password, davPass, passSource, raw);
     return {
@@ -823,6 +853,7 @@ async function unlock(password) {
     };
   }
 
+  if (davPassUndecrypted) return { ok: false, error: '保险库密码错误' };
   if (davPassCorrupt) {
     return { ok: false, error: '已保存的 WebDAV 密码密文已损坏且没有本地缓存，请在设置里重新填写并保存 WebDAV 密码' };
   }
@@ -971,8 +1002,9 @@ function decideLogin(vault, payload) {
   const rawOrigin = payload.origin || payload.url || '';
   const origin = fields.loginOrigin(rawOrigin, null, true);
   if (!origin) return { action: 'blocked', error: '无法确认当前网站地址' };
-  const username = String(payload.username || '').trim();
-  const password = String(payload.password || '');
+  const clean = pv().vaultops.sanitizeText;
+  const username = clean(String(payload.username || '')).trim();
+  const password = clean(String(payload.password || ''));
   if (!password) return { action: 'blocked', error: '密码为空' };
   const matches = (vault.items || []).filter(
     (i) =>
@@ -1001,7 +1033,7 @@ function applyLogin(vault, payload) {
   }
   const now = Date.now();
   const username = decision.username;
-  const password = String(payload.password || '');
+  const password = pv().vaultops.sanitizeText(String(payload.password || ''));
   const origin = decision.origin;
 
   if (decision.action === 'update') {
@@ -1324,6 +1356,13 @@ async function importLocalInner(msg) {
     unlockedAt: Date.now(),
     offline: true,
   });
+  // 写入本地缓存：导入后锁定/重启仍能从缓存恢复（KDBX 原文件直接缓存以保留图片/附件二进制；.pvault 重新编码为 KDBX）
+  if (msg.format === 'pvault') {
+    const enc = await encodeKdbx(vault, msg.password, null, null);
+    if (enc.ok) await setCache({ kdbx: enc.kdbx, etag: null, lastModified: null });
+  } else {
+    await setCache({ kdbx: toBase64(fromBase64(msg.data)), etag: null, lastModified: null });
+  }
   // 本地导入的文件没有远端基线：下次同步退回按 updatedAt 取新
   await clearBaseHashes();
   return { ok: true, count: activeCount(vault), warning: '已从本地文件导入并解锁；该文件不会自动写回 WebDAV，需要时请在设置里点「立即同步」' };
@@ -1625,6 +1664,7 @@ async function importVault(msg) {
   } else {
     return { ok: false, error: '无法识别文件格式' };
   }
+  imported = normalizeVault({ items: imported }).items;
   if (!imported.length) return { ok: false, error: '未从文件中解析出任何条目' };
   const remoteVault = { app: 'passvault', format: 1, rev: 1, updatedAt: Date.now(), items: imported };
   const out = await mutateVault(async (vault) => {

@@ -310,6 +310,7 @@
   }
 
   const api = {
+    sanitizeText,
     itemBrief,
     listItems,
     parseHistory,

@@ -554,6 +554,8 @@ async function main() {
       password: PASSWORD,
     });
     assert(imp1.ok && imp1.count === 2, '.pvault 导入并解锁');
+    const cacheAfterImp1 = store.local.get('pvCache') || {};
+    assert(typeof cacheAfterImp1.kdbx === 'string' && cacheAfterImp1.kdbx.length > 100, '本地导入 .pvault 后写入本地缓存（锁定后可重新解锁）');
 
     const imp2 = await sendToSw({
       type: 'pv:import-local',
@@ -562,6 +564,8 @@ async function main() {
       password: PASSWORD,
     });
     assert(imp2.ok && imp2.count === 2, '.kdbx 导入并解锁');
+    const cacheAfterImp2 = store.local.get('pvCache') || {};
+    assert(cacheAfterImp2.kdbx === Buffer.from(kdbxBytes).toString('base64'), '本地导入 KDBX 后写入本地缓存（保留原始文件字节）');
 
     console.log('[6] 跨页面待保存暂存');
     const pendingPayload = { origin: 'https://pending.example.com', username: 'dave', password: 'p1' };
@@ -970,6 +974,39 @@ async function main() {
       const unBack = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
       assert(unBack.ok === true, '恢复正常配置后解锁成功');
 
+      // 密文格式有效但被篡改（AES-GCM 校验失败）：主密码正确时用本地缓存验证并降级解锁
+      const goodBytes = Buffer.from(rawCfg4.davPassEnc, 'base64');
+      const tampered = Buffer.from(goodBytes);
+      tampered[tampered.length - 1] ^= 0x01;
+      const tamperedEnc = tampered.toString('base64');
+      store.local.set('pvConfig', { davUrl: 'http://127.0.0.1:' + PORT, davUser: 'u@example.com', davPassEnc: tamperedEnc, davDir: 'passvault' });
+      store.session.delete('pvDavPass');
+      store.session.delete('pvSession');
+      store.session.delete('pvSessionMeta');
+      const unTampered = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(
+        unTampered.ok === true && unTampered.source === 'cache' && /WebDAV 密码密文已损坏/.test(unTampered.warning || ''),
+        '有效密文被篡改时不误报密码错误（降级本地缓存解锁并提示）：' +
+          JSON.stringify({ ok: unTampered.ok, source: unTampered.source, error: unTampered.error, warning: unTampered.warning }),
+      );
+      assert((store.local.get('pvConfig') || {}).davPassEnc === tamperedEnc, '被篡改的密文保留不删（重新保存密码时覆盖）');
+      store.session.delete('pvDavPass');
+      store.session.delete('pvSession');
+      store.session.delete('pvSessionMeta');
+      const unTamperedWrong = await sendToSw({ type: 'pv:unlock', password: 'wrong-password-xxx' });
+      assert(
+        unTamperedWrong.ok === false && unTamperedWrong.error === '保险库密码错误',
+        '篡改密文 + 错误主密码仍报保险库密码错误：' + (unTamperedWrong.error || ''),
+      );
+
+      // 恢复原配置并重新从远端解锁，后续剪贴板测试继续
+      store.local.set('pvConfig', { davUrl: 'http://127.0.0.1:' + PORT, davUser: 'u@example.com', davPassEnc: rawCfg4.davPassEnc, davDir: 'passvault' });
+      store.session.delete('pvDavPass');
+      store.session.delete('pvSession');
+      store.session.delete('pvSessionMeta');
+      const unBack2 = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(unBack2.ok === true && unBack2.source === 'remote', '恢复正常配置后重新从远端解锁成功');
+
       const clipRes = await sendToSw({ type: 'pv:clipboard-clear-later', text: 'super-secret-clip' });
       assert(clipRes.ok === true && clipRes.scheduled === true, '复制后调度剪贴板清除');
       const pendingClip = store.session.get('pvClipboardPending');
@@ -1062,6 +1099,64 @@ async function main() {
       const ctrlDetail2 = await sendToSw({ type: 'pv:item-get', id: 'c0000001-0000-4000-8000-000000000004' });
       const itCtrl2 = ctrlDetail2 && ctrlDetail2.item;
       assert(!!itCtrl2 && itCtrl2.title === '控制字符标题' && itCtrl2.fields.password === 'pw', '重新解锁后标题/密码与控制字符清洗结果一致');
+
+      // 畸形 .pvault 导入：null 条目、非字符串字段、重复/缺失 id 不应让列表/搜索崩溃或丢条目
+      const weirdVault = {
+        app: 'passvault',
+        format: 1,
+        rev: 1,
+        updatedAt: Date.now(),
+        items: [
+          null,
+          { id: 'dup-id', type: 'password', title: 12345, fields: { username: 678, url: {}, password: null }, tags: 'x', entries: [null, { key: 1, value: 2 }] },
+          { id: 'dup-id', type: 'note', title: '重复 id 笔记', fields: { content: 999 }, tags: [1, null], entries: null },
+          { type: 'custom', title: '缺 id 自定义', fields: [], tags: [], entries: 'bad' },
+        ],
+      };
+      const weirdBytes = await pvlt.encrypt(PASSWORD, JSON.stringify(weirdVault));
+      const impWeird = await sendToSw({
+        type: 'pv:import',
+        format: 'pvault',
+        data: Buffer.from(weirdBytes).toString('base64'),
+        password: PASSWORD,
+      });
+      assert(impWeird.ok === true && impWeird.count === 3, '畸形 .pvault 导入成功（丢弃 null，保留 3 条有效条目）：' + JSON.stringify(impWeird));
+      const listWeirdPw = await sendToSw({ type: 'pv:list', tab: 'password', category: 'all', query: '', sort: 'title' });
+      const listWeirdNote = await sendToSw({ type: 'pv:list', tab: 'note', category: 'all', query: '', sort: 'title' });
+      assert(listWeirdPw.ok === true && listWeirdNote.ok === true, '导入畸形条目后列表不崩溃');
+      const weirdPw = (listWeirdPw.items || []).find((x) => x.title === '12345');
+      assert(!!weirdPw && weirdPw.summary === '678', '非字符串字段被规范化为字符串：' + JSON.stringify(weirdPw && weirdPw.summary));
+      const weirdNote = (listWeirdNote.items || []).find((x) => x.title === '重复 id 笔记');
+      assert(!!weirdNote && weirdNote.preview.length > 0, '重复 id 的条目都保留（第二个换新 id）');
+      const searchWeird = await sendToSw({ type: 'pv:search', query: '678' });
+      assert(searchWeird.ok === true && (searchWeird.items || []).length > 0, '畸形导入后搜索不崩溃');
+
+      // 保存登录与导入的控制字符同样清洗（内存与 KDBX 一致）
+      const ctrlLogin = await sendToSw({
+        type: 'pv:save-login',
+        payload: { origin: 'https://ctrl-login.example.com', username: 'user\u0000name', password: 'pw\u0001ord' },
+      });
+      assert(ctrlLogin.ok === true && !!ctrlLogin.itemId, '含控制字符的登录保存成功');
+      const ctrlLoginDetail = await sendToSw({ type: 'pv:item-get', id: ctrlLogin.itemId });
+      const itLogin = ctrlLoginDetail && ctrlLoginDetail.item;
+      assert(
+        !!itLogin && itLogin.fields.username === 'username' && itLogin.fields.password === 'pword',
+        '保存登录的用户名/密码控制字符被清洗：' + JSON.stringify({ u: itLogin && itLogin.fields.username, p: itLogin && itLogin.fields.password }),
+      );
+
+      const ctrlCsv =
+        'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n' +
+        ',0,login,"CSV\u0000标题","备注\u0001",,0,https://csv.example.com,u\u0002,pw\u0003,\n';
+      const impCtrlCsv = await sendToSw({
+        type: 'pv:import',
+        format: 'csv',
+        data: Buffer.from(ctrlCsv, 'utf8').toString('base64'),
+        password: '',
+      });
+      assert(impCtrlCsv.ok === true && impCtrlCsv.count === 1, '含控制字符的 CSV 导入成功：' + JSON.stringify(impCtrlCsv));
+      const listCtrlCsv = await sendToSw({ type: 'pv:list', tab: 'password', category: 'all', query: '', sort: 'title' });
+      const csvBrief = (listCtrlCsv.items || []).find((x) => x.title === 'CSV标题');
+      assert(!!csvBrief, 'CSV 导入的标题控制字符被清洗：' + (listCtrlCsv.items || []).map((x) => x.title).filter((t) => t.startsWith('CSV')).join('|'));
     }
   } finally {
     srv.kill();

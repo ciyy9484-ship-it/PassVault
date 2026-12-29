@@ -17,7 +17,7 @@
     for (const raw of String(s == null ? '' : s).split('\n')) {
       const l = raw.trim();
       if (!l || l.startsWith('```') || (l.startsWith('---') && l.length >= 3)) continue;
-      const t = l
+      let t = l
         .replace(/^#{1,6}\s+/, '')
         .replace(/^[-*]\s+\[( |x|X)\]\s*/, '○ ')
         .replace(/^[-*]\s+/, '· ')
@@ -25,10 +25,14 @@
         .replace(/\*\*/g, '')
         .replace(/__/g, '')
         .replace(/~~/g, '')
-        .replace(/`/g, '')
-        .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-        .trim();
+        .replace(/`/g, '');
+      if (t.includes('](')) {
+        // 字符类排除 [ 和 ]，避免大量 "[" 时回溯成 O(n²)
+        t = t
+          .replace(/!\[([^\[\]]*)\]\([^)]*\)/g, '$1')
+          .replace(/\[([^\[\]]*)\]\([^)]*\)/g, '$1');
+      }
+      t = t.trim();
       if (t) out.push(t);
     }
     return out.join('\n');

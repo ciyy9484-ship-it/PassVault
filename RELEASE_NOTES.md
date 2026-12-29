@@ -1,3 +1,22 @@
+# PassVault ext-v0.4.7
+
+浏览器扩展 v0.4.7：继续极限测试修复——笔记预览/图片提取的 ReDoS 与图片 id 提取错误、畸形导入崩溃、本地导入不写缓存、编辑页生成器「使用此密码」退出编辑页、密文被篡改时误报密码错误等。仅更新浏览器扩展，Android 版本号未变。
+
+## 修复
+
+- **笔记预览与图片引用提取卡顿**：`md.plain`（列表摘要/搜索/预览）的图片与链接正则字符类排除 `[` `]` 且仅含 `](` 时匹配；`types.extractImageIds` 同样排除 `[` `]`。1MB 全是 `[` 的笔记 `md.plain` 从 6 秒+ 降到 1ms 内，`extractImageIds` 1MB 约 10ms。
+- **图片 id 提取错误**：`extractImageIds` 的正则改为非捕获组后，`![](monica-image://id)` 与带 alt 的引用都能正确提取 id（此前重构中曾把 alt 当 id）。
+- **畸形数据导入导致列表/搜索崩溃**：`normalizeVault` 统一规范化导入的 `.pvault` / JSON / KDBX 条目——丢弃 null 条目、字段值与自定义字段转字符串、过滤 null 自定义字段、缺失或重复 id 自动补新 UUID，列表/搜索/导出不再抛 TypeError；畸形 `.pvault` 导入后条目不再丢失。
+- **本地导入不写缓存**：从文件导入并解锁（`pv:import-local`）后写入本地缓存（KDBX 原文件保留图片/附件二进制，`.pvault` 重新编码），锁定或重启后可重新从缓存解锁，不再丢失刚导入的数据。
+- **保存登录 / 导入的控制字符清洗**：`saveLogin`、`importVault` 与 `normalizeVault` 同样清洗 XML 1.0 非法控制字符，内存与 KDBX 保持一致。
+- **被篡改的 WebDAV 密码密文**：有效 PVLT 密文但解不开时，先用本地缓存验证主密码——主密码正确则忽略损坏密文、降级本地缓存解锁并提示重新保存 WebDAV 密码；主密码错误仍报「保险库密码错误」。
+- **编辑页生成器「使用此密码」**：点击后回到编辑页并填入密码字段（之前会直接关闭编辑页，生成的密码丢失）。
+
+## 测试
+
+- 扩展单测：`npm test`（fields 75、vault-ops 79、favicon 35、update 31、kdbx-roundtrip 40、webdav 22、edge-cases 74、service-worker 175 项）；`node test/browser-e2e.mjs` 61 项；`npm run test:auto` 9 个套件共 592 项全部通过。
+- 新增测试：1MB `[` / `![` 输入的 ReDoS 回归断言、图片 id 提取、畸形 `.pvault` 导入（null/非字符串/重复 id）、本地导入写缓存、保存登录与 CSV 导入控制字符清洗、篡改密文降级解锁与错误密码仍报错、编辑页生成器使用此密码回填。
+
 # PassVault ext-v0.4.6
 
 浏览器扩展 v0.4.6：修复并发保存丢更新、控制字符写入 KDBX 后丢失导致内存与磁盘不一致、Markdown 渲染极端输入卡顿，以及 WebDAV 密码密文损坏时解锁误报「保险库密码错误」。仅更新浏览器扩展，Android 版本号未变。

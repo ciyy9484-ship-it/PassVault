@@ -265,7 +265,8 @@
 
   // ---------- 笔记图片 / 附件（对齐 Android KdbxVault / NoteAtts / NoteImages / NoteFiles） ----------
 
-  const IMAGE_REF_RE = /!\[[^\]]*\]\(monica-image:\/\/([^)\s]+)\)/g;
+  // 字符类排除 [ 和 ]，避免大量 "![" 时回溯成 O(n²)（与 markdown.js 的 IMAGE_RE 一致）
+  const IMAGE_REF_RE = /!\[(?:[^\[\]]*)\]\(monica-image:\/\/([^)\s]+)\)/g;
   const IMAGE_BINARY_PREFIX = 'img-';
   const ATT_BINARY_PREFIX = 'att-';
 

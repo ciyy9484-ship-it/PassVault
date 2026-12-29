@@ -1467,7 +1467,6 @@ import '../lib/types.js';
         use.addEventListener('click', () => {
           if (!g.password) return;
           if (state.edit) state.edit.fields[g.target] = g.password;
-          state.subHistory.pop();
           state.sub = state.subHistory.pop() || null;
           if (state.sub && state.sub.name === 'edit') renderSub();
           else {

@@ -697,6 +697,18 @@ async function main() {
       await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
       await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
 
+      // 编辑页内生成器「使用此密码」：应回到编辑页并填入密码字段（不能把编辑页关掉）
+      await p.eval(`document.getElementById('btn-pw-new').click()`);
+      await waitFor(async () => (await p.eval(`!!document.getElementById('ef-password')`)), 5000, '新建条目编辑页');
+      await p.eval(`document.getElementById('ef-password').closest('.edit-field').querySelector('button[title="生成密码"]').click()`);
+      await waitFor(async () => (await p.eval(`!!document.querySelector('#subpage .pw-box') && document.querySelector('#subpage .pw-box').textContent.length >= 12`)), 5000, '编辑页生成器显示密码');
+      const genPw = await p.eval(`document.querySelector('#subpage .pw-box').textContent`);
+      await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .actions-row button')].find(x => x.textContent === '使用此密码'); if (b) b.click(); })()`);
+      await waitFor(async () => (await p.eval(`!!document.getElementById('ef-password') && document.getElementById('ef-password').value === ${JSON.stringify(genPw)}`)), 5000, '使用此密码后回到编辑页并填入密码');
+      assert(true, '编辑页生成器使用此密码后回到编辑页并填入密码字段');
+      await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
+
       await p.eval(`document.getElementById('btn-audit').click()`);
       await waitFor(async () => (await p.eval(`document.getElementById('subpage').textContent.includes('密码条目')`)), 8000, '体检报告显示');
       assert(true, '安全体检显示报告');
