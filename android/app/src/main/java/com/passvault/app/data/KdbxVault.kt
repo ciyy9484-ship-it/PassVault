@@ -127,11 +127,19 @@ object KdbxVault {
             if (item.type == "note") {
                 for (imageId in extractImageIds(notes)) {
                     val bytes = imgStore.read(imageId) ?: continue
-                    val bs = bytes.toByteString()
-                    binaries[bs] = BinaryData.Uncompressed(memoryProtection = false, rawContent = bytes)
+                    // 上传前把旧数据里的 PNG 转成 WebP（q90，更小），并写回本机避免每次同步重复压缩
+                    val compressed = ImageCompress.pngToWebp(bytes)
+                    val finalBytes = if (compressed != null) {
+                        runCatching { imgStore.write(imageId, compressed) }
+                        compressed
+                    } else {
+                        bytes
+                    }
+                    val bs = finalBytes.toByteString()
+                    binaries[bs] = BinaryData.Uncompressed(memoryProtection = false, rawContent = finalBytes)
                     imageRefs += BinaryReference(bs, "$IMAGE_BINARY_PREFIX$imageId")
                 }
-                // 附件（文件/文档）：att-<id>:<文件名>
+                // 附件（文件/文档）：att-<id>:<文件名>（导入/下载时已把 PNG 图片附件转成 WebP）
                 for (att in NoteAtts.parse(f["atts"])) {
                     val bytes = NoteFiles.read(com.passvault.app.App.appContext, att.id) ?: continue
                     val bs = bytes.toByteString()
@@ -363,7 +371,9 @@ object KdbxVault {
                     ref.name.startsWith(IMAGE_BINARY_PREFIX) -> {
                         val imageId = ref.name.removePrefix(IMAGE_BINARY_PREFIX)
                         binaries[ref.hash]?.let { data ->
-                            NoteImages.write(imageId, data.getContent())
+                            val raw = data.getContent()
+                            // 下载落盘时也把 PNG 转 WebP（q90，本机存储更小，下次上传也是压缩后的）
+                            NoteImages.write(imageId, ImageCompress.pngToWebp(raw) ?: raw)
                         }
                     }
                     ref.name.startsWith(ATT_BINARY_PREFIX) -> {
@@ -373,8 +383,13 @@ object KdbxVault {
                             val attId = body.substring(0, sep)
                             val attName = body.substring(sep + 1)
                             binaries[ref.hash]?.let { data ->
-                                NoteFiles.write(com.passvault.app.App.appContext, attId, data.getContent())
-                                attList += NoteAtts.Att(attId, attName)
+                                val raw = data.getContent()
+                                val compressed = ImageCompress.pngToWebp(raw)
+                                NoteFiles.write(com.passvault.app.App.appContext, attId, compressed ?: raw)
+                                attList += NoteAtts.Att(
+                                    attId,
+                                    if (compressed != null) ImageCompress.compressedName(attName) else attName,
+                                )
                             }
                         }
                     }

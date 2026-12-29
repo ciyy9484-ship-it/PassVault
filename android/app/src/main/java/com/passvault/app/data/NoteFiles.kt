@@ -87,7 +87,13 @@ object NoteFiles {
             if (declared > MAX_ATTACHMENT_BYTES) return null
             val bytes = ctx.contentResolver.openInputStream(uri)?.use { readUpTo(it, MAX_ATTACHMENT_BYTES) }
                 ?: return null
-            if (bytes.isEmpty() || bytes.size > MAX_ATTACHMENT_BYTES) null else name to bytes
+            if (bytes.isEmpty() || bytes.size > MAX_ATTACHMENT_BYTES) return null
+            // 图片附件（PNG）转 WebP（q90，保持原分辨率）：体积更小，文件名扩展名同步改成 .webp
+            if (isImage(name) && ImageCompress.isPng(bytes)) {
+                val compressed = ImageCompress.pngToWebp(bytes)
+                if (compressed != null) return ImageCompress.compressedName(name) to compressed
+            }
+            name to bytes
         } catch (_: Exception) {
             null
         }

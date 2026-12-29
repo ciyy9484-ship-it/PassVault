@@ -61,10 +61,27 @@ object NoteImages {
                 android.provider.MediaStore.Images.Media.getBitmap(ctx.contentResolver, source)
             } ?: return null
             val scaled = scaleDown(bitmap, 1080)
-            ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.PNG, 88, it) }.toByteArray()
+            encodeWebp(scaled)
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** 插入的图片用 WebP（q90，原分辨率）保存：比 PNG 小得多，肉眼几乎无差；编码失败回退 PNG */
+    private fun encodeWebp(bitmap: Bitmap): ByteArray {
+        val out = ByteArrayOutputStream()
+        val ok = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, ImageCompress.WEBP_QUALITY, out)
+            } else {
+                @Suppress("DEPRECATION")
+                bitmap.compress(Bitmap.CompressFormat.WEBP, ImageCompress.WEBP_QUALITY, out)
+            }
+        } catch (_: Throwable) {
+            false
+        }
+        if (ok && out.size() > 0) return out.toByteArray()
+        return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 
     /** 新插图的本地 id；先登记进编辑草稿再落盘，见 App.importNoteImage */
