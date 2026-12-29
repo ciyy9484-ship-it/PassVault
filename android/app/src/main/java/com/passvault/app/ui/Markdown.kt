@@ -54,12 +54,25 @@ object Md {
                 .replace("__", "")
                 .replace("~~", "")
                 .replace("`", "")
-                .replace(Regex("!\\[([^\\]]*)\\]\\([^)]*\\)"), "$1")
-                .replace(Regex("\\[([^\\]]*)\\]\\([^)]*\\)"), "$1")
+                .let { t ->
+                    if (!t.contains("](")) return@let t
+                    // 字符类排除 [ 和 ]，避免大量 "[" 时回溯成 O(n²)
+                    t.replace(Regex("!\\[([^\\[\\]]*)\\]\\([^)]*\\)"), "$1")
+                        .replace(Regex("\\[([^\\[\\]]*)\\]\\([^)]*\\)"), "$1")
+                }
                 .trim()
                 .ifBlank { null }
         }
     }.joinToString("\n")
+
+    private val HR_RE = Regex("^-{3,}$")
+    private val H_RE = Regex("^#{1,3}\\s+.*$")
+    private val TASK_RE = Regex("^[-*]\\s+\\[( |x|X)\\]\\s*.*$")
+    private val TASK_PREFIX_RE = Regex("^[-*]\\s+\\[( |x|X)\\]\\s*")
+    private val BULLET_RE = Regex("^[-*]\\s+.*$")
+    private val BULLET_PREFIX_RE = Regex("^[-*]\\s+")
+    private val QUOTE_RE = Regex("^>\\s?.*$")
+    private val QUOTE_PREFIX_RE = Regex("^>\\s?")
 
     /** 渲染为 AnnotatedString */
     fun build(
@@ -87,12 +100,12 @@ object Md {
 
             val trimmed = line.trim()
             when {
-                trimmed.matches(Regex("^-{3,}$")) -> {
+                trimmed.matches(HR_RE) -> {
                     pushStyle(SpanStyle(color = sub))
                     append("────────────")
                     pop()
                 }
-                trimmed.matches(Regex("^#{1,3}\\s+.*$")) -> {
+                trimmed.matches(H_RE) -> {
                     val level = trimmed.takeWhile { it == '#' }.length
                     val body = trimmed.dropWhile { it == '#' }.trim()
                     val style = when (level) {
@@ -102,23 +115,23 @@ object Md {
                     }
                     inline(body, style, base, primary, sub)
                 }
-                trimmed.matches(Regex("^[-*]\\s+\\[( |x|X)\\]\\s*.*$")) -> {
+                trimmed.matches(TASK_RE) -> {
                     val done = trimmed.contains("[x]", true)
                     pushStyle(SpanStyle(color = if (done) primary else sub))
                     append(if (done) "☑ " else "☐ ")
                     pop()
-                    inline(trimmed.replace(Regex("^[-*]\\s+\\[( |x|X)\\]\\s*"), ""), SpanStyle(color = base), base, primary, sub)
+                    inline(trimmed.replace(TASK_PREFIX_RE, ""), SpanStyle(color = base), base, primary, sub)
                 }
-                trimmed.matches(Regex("^[-*]\\s+.*$")) -> {
+                trimmed.matches(BULLET_RE) -> {
                     pushStyle(SpanStyle(color = primary))
                     append("•  ")
                     pop()
-                    inline(trimmed.replace(Regex("^[-*]\\s+"), ""), SpanStyle(color = base), base, primary, sub)
+                    inline(trimmed.replace(BULLET_PREFIX_RE, ""), SpanStyle(color = base), base, primary, sub)
                 }
-                trimmed.matches(Regex("^>\\s?.*$")) -> {
+                trimmed.matches(QUOTE_RE) -> {
                     pushStyle(SpanStyle(color = sub, fontStyle = FontStyle.Italic))
                     append("▎ ")
-                    inline(trimmed.replace(Regex("^>\\s?"), ""), SpanStyle(color = sub), base, primary, sub)
+                    inline(trimmed.replace(QUOTE_PREFIX_RE, ""), SpanStyle(color = sub), base, primary, sub)
                     pop()
                 }
                 trimmed.isBlank() -> { /* 空行 */ }
@@ -135,72 +148,76 @@ object Md {
         primary: Color,
         sub: Color,
     ) {
-        val patterns = listOf(
-            Regex("""\*\*(.+?)\*\*"""),                      // 加粗
-            Regex("""~~(.+?)~~"""),                          // 删除线
-            Regex("""`([^`]+?)`"""),                         // 行内代码
-            Regex("""\[([^\]]+)]\((https?://[^\s)]+)\)"""),  // 链接
-            Regex("""(?<!\*)\*([^*\s][^*]*?)\*(?!\*)"""),    // 斜体
-        )
-        var best: MatchResult? = null
-        var bestIdx = -1
-        patterns.forEachIndexed { i, p ->
-            val m = p.find(text)
-            val cur = best
-            if (m != null && (cur == null || m.range.first < cur.range.first)) {
-                best = m
-                bestIdx = i
+        var rest = text
+        while (rest.isNotEmpty()) {
+            var best: MatchResult? = null
+            var bestIdx = -1
+            INLINE_PATTERNS.forEachIndexed { i, p ->
+                val m = p.find(rest)
+                val cur = best
+                if (m != null && (cur == null || m.range.first < cur.range.first)) {
+                    best = m
+                    bestIdx = i
+                }
             }
-        }
-        val m = best
-        if (m == null) {
-            if (text.isNotEmpty()) pushStyle(style)
-            append(text)
-            if (text.isNotEmpty()) pop()
-            return
-        }
-        // 命中标记之前的普通文本
-        if (m.range.first > 0) {
-            pushStyle(style)
-            append(text.substring(0, m.range.first))
-            pop()
-        }
-        when (bestIdx) {
-            0 -> inline(m.groupValues[1], style.copy(fontWeight = FontWeight.Bold), base, primary, sub)
-            1 -> inline(m.groupValues[1], style.copy(textDecoration = TextDecoration.LineThrough), base, primary, sub)
-            2 -> {
-                pushStyle(style.copy(fontFamily = FontFamily.Monospace, background = sub.copy(alpha = 0.14f)))
-                append(m.groupValues[1])
+            val m = best
+            if (m == null) {
+                pushStyle(style)
+                append(rest)
+                pop()
+                return
+            }
+            // 命中标记之前的普通文本
+            if (m.range.first > 0) {
+                pushStyle(style)
+                append(rest.substring(0, m.range.first))
                 pop()
             }
-            3 -> {
-                val label = m.groupValues[1]
-                val url = m.groupValues[2]
-                val linkStyle = style.copy(color = primary, textDecoration = TextDecoration.Underline)
-                try {
-                    withLink(
-                        LinkAnnotation.Url(
-                            url,
-                            TextLinkStyles(style = linkStyle),
-                        ),
-                    ) {
+            when (bestIdx) {
+                0 -> inline(m.groupValues[1], style.copy(fontWeight = FontWeight.Bold), base, primary, sub)
+                1 -> inline(m.groupValues[1], style.copy(textDecoration = TextDecoration.LineThrough), base, primary, sub)
+                2 -> {
+                    pushStyle(style.copy(fontFamily = FontFamily.Monospace, background = sub.copy(alpha = 0.14f)))
+                    append(m.groupValues[1])
+                    pop()
+                }
+                3 -> {
+                    val label = m.groupValues[1]
+                    val url = m.groupValues[2]
+                    val linkStyle = style.copy(color = primary, textDecoration = TextDecoration.Underline)
+                    try {
+                        withLink(
+                            LinkAnnotation.Url(
+                                url,
+                                TextLinkStyles(style = linkStyle),
+                            ),
+                        ) {
+                            pushStyle(linkStyle)
+                            append(label)
+                            pop()
+                        }
+                    } catch (_: Exception) {
+                        // LinkAnnotation 不可用时降级为纯着色文本
                         pushStyle(linkStyle)
                         append(label)
                         pop()
                     }
-                } catch (_: Exception) {
-                    // LinkAnnotation 不可用时降级为纯着色文本
-                    pushStyle(linkStyle)
-                    append(label)
-                    pop()
                 }
+                4 -> inline(m.groupValues[1], style.copy(fontStyle = FontStyle.Italic), base, primary, sub)
             }
-            4 -> inline(m.groupValues[1], style.copy(fontStyle = FontStyle.Italic), base, primary, sub)
+            // 命中标记之后的剩余文本继续迭代（不递归，避免大量标记时栈溢出）
+            rest = rest.substring(m.range.last + 1)
         }
-        // 命中标记之后的剩余文本
-        val rest = text.substring(m.range.last + 1)
-        if (rest.isNotEmpty()) inline(rest, style, base, primary, sub)
     }
+
+    private val INLINE_PATTERNS = listOf(
+        Regex("""\*\*(.+?)\*\*"""),                      // 加粗
+        Regex("""~~(.+?)~~"""),                          // 删除线
+        Regex("""`([^`]+?)`"""),                         // 行内代码
+        // 字符类排除 [ 和 ]，避免大量 "[" 时回溯成 O(n²)
+        Regex("""\[([^\[\]]+)]\((https?://[^\s)]+)\)"""), // 链接
+        Regex("""(?<!\*)\*([^*\s][^*]*?)\*(?!\*)"""),    // 斜体
+    )
 }
 
 /** 笔记正文的 Markdown 展示 */
@@ -221,7 +238,7 @@ fun MdText(markdown: String, modifier: Modifier = Modifier) {
  */
 @Composable
 fun MdRich(markdown: String, modifier: Modifier = Modifier) {
-    val imageLine = Regex("^!\\[[^\\]]*\\]\\(" + Regex.escape(KdbxVault.IMAGE_REF_PREFIX) + "([^\\)\\s]+)\\)\\s*$")
+    val imageLine = Regex("^!\\[[^\\[\\]]*\\]\\(" + Regex.escape(KdbxVault.IMAGE_REF_PREFIX) + "([^\\)\\s]+)\\)\\s*$")
     Column(modifier = modifier) {
         val textBuf = StringBuilder()
         @Composable fun flush() {

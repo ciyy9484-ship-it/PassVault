@@ -486,7 +486,8 @@ object KdbxVault {
 
     /** 笔记正文里的图片引用 id */
     fun extractImageIds(content: String): List<String> =
-        Regex("!\\[[^\\]]*\\]\\($IMAGE_REF_PREFIX([^\\)\\s]+)\\)").findAll(content)
+        // 字符类排除 [ 和 ]，避免大量 "![" 时回溯成 O(n²)
+        Regex("!\\[[^\\[\\]]*\\]\\($IMAGE_REF_PREFIX([^\\)\\s]+)\\)").findAll(content)
             .mapNotNull { it.groupValues.getOrNull(1) }
             .map { it.trim() }
             .filter { it.isNotEmpty() }
