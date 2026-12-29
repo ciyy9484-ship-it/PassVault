@@ -327,6 +327,157 @@ async function main() {
     const history = JSON.parse(gh.fields.history || '[]');
     assert(history.some((h) => h.a === '修改密码' && h.old === 'old-pass'), '密码修改历史记录旧密码');
 
+    console.log('[4b] 三方合并：拉取远端修改（模拟 Android 端编辑）');
+    {
+      const cur = await dav.getKdbx();
+      const rv = await kdbx.decode(toArrayBuffer(cur.bytes), PASSWORD);
+      const gl = rv.items.find((i) => i.title === 'GitLab');
+      gl.fields.password = 'gl-pass-android';
+      gl.updatedAt = Date.now() + 5000;
+      await dav.putKdbx(new Uint8Array(await kdbx.encode(rv, PASSWORD)), { ifMatch: cur.etag });
+      const s = await sendToSw({ type: 'pv:sync' });
+      assert(s.ok && s.action === 'up-to-date', '远端只改一条：同步 up-to-date（无需上传）');
+      const cred = await sendToSw({ type: 'pv:get-credential', id: '22222222-3333-4444-8555-666666666666' });
+      assert(cred.ok && cred.credential.password === 'gl-pass-android', '扩展拿到远端新密码 gl-pass-android');
+    }
+
+    console.log('[4c] 冲突合并：本地修改 + 远端修改同一条目 → 胜者 + 冲突副本');
+    {
+      const sess = store.session.get('pvSession');
+      const ghLocal = sess.vault.items.find((i) => i.title === 'GitHub');
+      ghLocal.fields.password = 'offline-pass-1';
+      ghLocal.updatedAt = Date.now() + 10000;
+      const cur = await dav.getKdbx();
+      const rv = await kdbx.decode(toArrayBuffer(cur.bytes), PASSWORD);
+      const ghR = rv.items.find((i) => i.title === 'GitHub');
+      ghR.fields.username = 'alice-android@example.com';
+      ghR.updatedAt = Date.now() + 9000;
+      await dav.putKdbx(new Uint8Array(await kdbx.encode(rv, PASSWORD)), { ifMatch: cur.etag });
+
+      const s = await sendToSw({ type: 'pv:sync' });
+      assert(s.ok && s.action === 'synced', '冲突同步成功并上传合并结果：' + JSON.stringify(s));
+      const after = await dav.getKdbx();
+      const decoded = await kdbx.decode(toArrayBuffer(after.bytes), PASSWORD);
+      const gh = decoded.items.find((i) => i.id === '11111111-2222-4333-8444-555555555555');
+      assert(
+        !!gh && gh.fields.password === 'offline-pass-1' && gh.fields.username === 'alice@example.com',
+        '胜者（本地，updatedAt 更新）保留 password=offline-pass-1',
+      );
+      const copies = decoded.items.filter((i) => (i.fields || {}).conflictOf === '11111111-2222-4333-8444-555555555555');
+      assert(copies.length === 1, '败者被复制为 1 条冲突副本');
+      const copy = copies[0] || {};
+      assert(
+        typeof copy.title === 'string' &&
+          copy.title.startsWith('GitHub (冲突副本 ') &&
+          copy.fields.username === 'alice-android@example.com' &&
+          copy.fields.password === 'newer-pass',
+        '冲突副本保留远端修改内容（username=alice-android@example.com, password=newer-pass）',
+      );
+      assert(copy && copy.id !== gh.id, '冲突副本使用新 id');
+      const srch = await sendToSw({ type: 'pv:search', query: '冲突副本' });
+      assert(srch.ok && srch.items.some((i) => i.title.includes('冲突副本')), '扩展搜索能看到冲突副本');
+
+      const s2 = await sendToSw({ type: 'pv:sync' });
+      assert(s2.ok && s2.action === 'up-to-date', '再次同步 up-to-date，不重复生成冲突副本');
+      const after2 = await dav.getKdbx();
+      const decoded2 = await kdbx.decode(toArrayBuffer(after2.bytes), PASSWORD);
+      assert(
+        decoded2.items.filter((i) => (i.fields || {}).conflictOf === '11111111-2222-4333-8444-555555555555').length === 1,
+        '远端仍只有 1 条冲突副本',
+      );
+    }
+
+    console.log('[4d] 保存登录时保留远端笔记条目的二进制（图片/附件）');
+    {
+      const cur = await dav.getKdbx();
+      const kw = globalThis.kdbxweb;
+      const creds = new kw.KdbxCredentials(kw.ProtectedValue.fromString(PASSWORD));
+      const db = await kw.Kdbx.load(toArrayBuffer(cur.bytes), creds);
+      const noteGroup = db.groups[0].groups.find((g) => g.name === '笔记') || db.createGroup(db.getDefaultGroup(), '笔记');
+      const e = db.createEntry(noteGroup);
+      e.fields.set('Title', '带图片的笔记');
+      e.fields.set('Notes', '正文 pvimg-abc123');
+      e.customData = new Map([
+        ['PV_Id', { value: 'note-with-binary-1' }],
+        ['PV_Type', { value: 'note' }],
+        ['PV_CreatedAt', { value: String(Date.now()) }],
+        ['PV_UpdatedAt', { value: String(Date.now()) }],
+      ]);
+      const img = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 7, 7, 7]);
+      e.binaries.set('pvimg-abc123', await db.createBinary(img.buffer));
+      const withBin = new Uint8Array(await db.save());
+      await dav.putKdbx(withBin, { ifMatch: cur.etag });
+
+      const s = await sendToSw({ type: 'pv:sync' });
+      assert(s.ok, '同步拉取带图片的笔记条目');
+      const noteCred = await sendToSw({ type: 'pv:get-credential', id: 'note-with-binary-1' });
+      assert(noteCred.ok && noteCred.credential.title === '带图片的笔记', '同步后扩展 vault 包含笔记条目');
+
+      const saved2 = await sendToSw({
+        type: 'pv:save-login',
+        payload: { origin: 'https://keepbin.example.com', username: 'eve', password: 'eve-pass' },
+      });
+      assert(saved2.ok && saved2.changed && saved2.created, '保存新登录（触发扩展重新编码上传）');
+
+      const after = await dav.getKdbx();
+      const check = await kw.Kdbx.load(
+        toArrayBuffer(after.bytes),
+        new kw.KdbxCredentials(kw.ProtectedValue.fromString(PASSWORD)),
+      );
+      let note = null;
+      const walk = (g) => {
+        for (const en of g.entries || []) if (String(en.fields.get('Title')) === '带图片的笔记') note = en;
+        for (const c of g.groups || []) walk(c);
+      };
+      walk(check.groups[0]);
+      const kept = note && note.binaries.get('pvimg-abc123');
+      const val = kept && typeof kept === 'object' && 'value' in kept ? kept.value : kept;
+      const arr = val ? Array.from(new Uint8Array(val)) : null;
+      assert(
+        !!kept && JSON.stringify(arr) === JSON.stringify(Array.from(img)),
+        '扩展重新编码上传后，远端笔记条目的图片二进制仍在且字节一致',
+      );
+    }
+
+    console.log('[4e] 离线保存（WebDAV 不可达）→ 稍后同步冲突合并保留两边');
+    {
+      await sendToSw({
+        type: 'pv:config-save',
+        config: { davUrl: 'http://127.0.0.1:1', davUser: '', davPass: '', davDir: 'passvault' },
+      });
+      const off = await sendToSw({
+        type: 'pv:save-login',
+        payload: { origin: 'https://github.com', username: 'alice@example.com', password: 'offline-pass-2' },
+      });
+      assert(off.ok && off.changed && /本地缓存/.test(off.warning || ''), '离线保存成功并写入本地缓存：' + JSON.stringify(off));
+      await sendToSw({
+        type: 'pv:config-save',
+        config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' },
+      });
+
+      const cur = await dav.getKdbx();
+      const rv = await kdbx.decode(toArrayBuffer(cur.bytes), PASSWORD);
+      const ghR = rv.items.find((i) => i.id === '11111111-2222-4333-8444-555555555555');
+      ghR.fields.password = 'android-pass-2';
+      ghR.updatedAt = Date.now() + 60000;
+      await dav.putKdbx(new Uint8Array(await kdbx.encode(rv, PASSWORD)), { ifMatch: cur.etag });
+
+      const s = await sendToSw({ type: 'pv:sync' });
+      assert(s.ok && s.action === 'synced', '离线修改与远端修改冲突时同步成功上传合并结果：' + JSON.stringify(s));
+      const after = await dav.getKdbx();
+      const decoded = await kdbx.decode(toArrayBuffer(after.bytes), PASSWORD);
+      const gh = decoded.items.find((i) => i.id === '11111111-2222-4333-8444-555555555555');
+      assert(!!gh && gh.fields.password === 'android-pass-2', '胜者为远端较新版本 password=android-pass-2');
+      const copy = decoded.items.find(
+        (i) =>
+          (i.fields || {}).conflictOf === '11111111-2222-4333-8444-555555555555' &&
+          (i.fields || {}).password === 'offline-pass-2',
+      );
+      assert(!!copy, '扩展离线修改被保留为冲突副本（password=offline-pass-2）');
+      const s2 = await sendToSw({ type: 'pv:sync' });
+      assert(s2.ok && s2.action === 'up-to-date', '冲突解决后再次同步 up-to-date');
+    }
+
     console.log('[5] 锁定与本地导入');
     const locked = await sendToSw({ type: 'pv:lock' });
     assert(locked.ok === true, '锁定成功');

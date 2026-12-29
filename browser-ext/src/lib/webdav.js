@@ -142,7 +142,8 @@
       if (!h.has('User-Agent')) h.set('User-Agent', 'passvault/Extension');
       if (auth && options.withAuth !== false) h.set('Authorization', auth);
       // 用普通对象传头：Node undici 对 Headers 实例的 content-length 处理有 bug（invalid content-length header）
-      const init = { method, headers: Object.fromEntries(h.entries()), redirect: 'manual' };
+      // no-store：WebDAV 文件可能被其他设备更新，绝不能让浏览器 HTTP 缓存返回旧 KDBX
+      const init = { method, headers: Object.fromEntries(h.entries()), redirect: 'manual', cache: 'no-store' };
       if (body != null) init.body = body;
       try {
         return await fetch(url, init);

@@ -253,6 +253,76 @@ print(len(kp.entries))
   assert(n === '4', '重写后第三方仍读到 4 条');
 }
 
+async function step5_preserve_binaries() {
+  console.log('\n[4] 保留源 KDBX 的二进制（笔记图片/附件）');
+  // 用 kdbxweb 直接构造带 entry.binaries 的源 KDBX（模拟 Android 端写入的图片/附件二进制）
+  const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(PASSWORD));
+  const db = kdbxweb.Kdbx.create(creds, 'passvault');
+  const noteGroup = db.createGroup(db.getDefaultGroup(), '笔记');
+  const e = db.createEntry(noteGroup);
+  e.fields.set('Title', '带图片的笔记');
+  e.fields.set('Notes', '正文 pvimg-abc123');
+  e.customData = new Map([
+    ['PV_Id', { value: 'note-with-binary-1' }],
+    ['PV_Type', { value: 'note' }],
+    ['PV_CreatedAt', { value: '1735560000000' }],
+    ['PV_UpdatedAt', { value: '1735560001000' }],
+  ]);
+  const imgBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
+  const bin = await db.createBinary(imgBytes.buffer);
+  e.binaries.set('pvimg-abc123', bin);
+  const srcBytes = await db.save();
+
+  // 1) 扩展 decode 源 KDBX
+  const vault = await kdbx.decode(srcBytes, PASSWORD);
+  const note = vault.items.find((i) => i.title === '带图片的笔记');
+  assert(!!note && note.type === 'note' && note.fields.content === '正文 pvimg-abc123', '解码源 KDBX 的笔记条目');
+
+  // 2) 模拟扩展保存新登录：新增密码条目，然后带 baseKdbx 重新编码
+  vault.items.push({
+    id: '77777777-8888-4999-8aaa-bbbbbbbbbbbb',
+    type: 'password',
+    title: 'example.com',
+    favorite: false,
+    tags: [],
+    deleted: false,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    fields: { username: 'carol', password: 'carol-pass', url: 'https://example.com' },
+    entries: [],
+  });
+  const outBytes = await kdbx.encode(vault, PASSWORD, srcBytes);
+
+  // 3) 用 kdbxweb 读回输出：笔记条目的二进制必须还在且内容一致
+  const checkDb = await kdbxweb.Kdbx.load(
+    outBytes,
+    new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(PASSWORD)),
+  );
+  let found = null;
+  const walk = (g) => {
+    for (const en of g.entries || []) {
+      if (String(en.fields.get('Title')) === '带图片的笔记') found = en;
+    }
+    for (const c of g.groups || []) walk(c);
+  };
+  walk(checkDb.groups[0]);
+  assert(!!found, '输出 KDBX 仍包含笔记条目');
+  const kept = found && found.binaries.get('pvimg-abc123');
+  assert(!!kept, '输出 KDBX 保留笔记图片二进制引用 pvimg-abc123');
+  const val = kept && typeof kept === 'object' && 'value' in kept ? kept.value : kept;
+  const arr = val instanceof Uint8Array ? Array.from(val) : Array.from(new Uint8Array(val));
+  assert(JSON.stringify(arr) === JSON.stringify(Array.from(imgBytes)), '保留的二进制字节与源一致');
+  let hasExample = false;
+  const walk2 = (g) => {
+    for (const en of g.entries || []) {
+      if (String(en.fields.get('Title')) === 'example.com') hasExample = true;
+    }
+    for (const c of g.groups || []) walk2(c);
+  };
+  walk2(checkDb.groups[0]);
+  assert(hasExample, '新增的 example.com 条目也写入输出 KDBX');
+}
+
 async function main() {
   const fs = await import('node:fs');
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -260,6 +330,7 @@ async function main() {
   await step2_pykeepass_read();
   await step3_pykeepass_write();
   await step4_repack();
+  await step5_preserve_binaries();
   console.log('\n全部交叉验证通过 ✅');
 }
 

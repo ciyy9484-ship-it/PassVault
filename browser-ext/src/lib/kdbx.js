@@ -170,8 +170,44 @@
 
   // ---------- Vault → KDBX ----------
 
-  async function encode(vault, password) {
+  /**
+   * 从源 KDBX（通常是刚从 WebDAV 下载的远端文件）收集各条目的二进制（笔记图片/附件）。
+   * Android 端把笔记图片与附件作为 entry.binaries 写入 KDBX；扩展重编码时必须原样保留，
+   * 否则扩展保存一次登录就会把其他设备上的图片/附件二进制抹掉。
+   */
+  async function collectBinaries(bytes, password) {
+    const map = new Map();
+    if (!bytes) return map;
+    const srcCreds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(password));
+    const srcDb = await kdbxweb.Kdbx.load(bytes, srcCreds);
+    const root = srcDb.groups && srcDb.groups[0];
+    if (!root) return map;
+    const walk = (group) => {
+      for (const entry of group.entries || []) {
+        const id = customData(entry, FIELD_ID) || String(entry.uuid);
+        const bins = new Map();
+        for (const [name, bin] of entry.binaries || []) {
+          const val = bin && typeof bin === 'object' && 'hash' in bin && 'value' in bin ? bin.value : bin;
+          if (val) bins.set(name, val);
+        }
+        if (bins.size) map.set(id, bins);
+      }
+      for (const child of group.groups || []) walk(child);
+    };
+    walk(root);
+    return map;
+  }
+
+  async function encode(vault, password, baseKdbx) {
     ensureArgon2();
+    let sourceBinaries = null;
+    if (baseKdbx) {
+      try {
+        sourceBinaries = await collectBinaries(baseKdbx, password);
+      } catch (_) {
+        sourceBinaries = null;
+      }
+    }
     const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(password));
     const db = kdbxweb.Kdbx.create(creds, ROOT_GROUP);
 
@@ -188,7 +224,7 @@
         : PASSWORD_TYPES.has(item.type) ? pvGroup
           : NOTE_TYPES.has(item.type) ? noteGroup
             : otherGroup;
-      await addEntry(db, group, item);
+      await addEntry(db, group, item, sourceBinaries);
     }
 
     // 回收站 UUID：Android 端用 meta.recycleBinUuid 标识
@@ -198,7 +234,7 @@
     return db.save();
   }
 
-  async function addEntry(db, group, item) {
+  async function addEntry(db, group, item, sourceBinaries) {
     const entry = db.createEntry(group);
     const f = item.fields || {};
 
@@ -275,6 +311,17 @@
     entry.times.lastModTime = updated;
     entry.times.lastAccessTime = updated;
     entry.times.locationChanged = updated;
+
+    // 保留源 KDBX 中同一条目的图片/附件二进制（kdbxweb 要求每个引用都来自当前 db 的二进制池）
+    const bins = sourceBinaries && sourceBinaries.get(item.id);
+    if (bins && bins.size) {
+      for (const [name, val] of bins) {
+        try {
+          const withHash = await db.createBinary(val);
+          entry.binaries.set(name, withHash);
+        } catch (_) {}
+      }
+    }
   }
 
   function setCustomData(entry, key, value) {

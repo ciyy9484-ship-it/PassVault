@@ -75,8 +75,14 @@ async function decodeKdbx(kdbxBase64, password) {
   return callOffscreen({ type: 'offscreen:decode-kdbx', kdbx: kdbxBase64, password });
 }
 
-async function encodeKdbx(vault, password) {
-  return callOffscreen({ type: 'offscreen:encode-kdbx', vault, password });
+async function encodeKdbx(vault, password, baseKdbxBase64) {
+  return callOffscreen({
+    type: 'offscreen:encode-kdbx',
+    vault,
+    password,
+    // 远端原始 KDBX（base64）：编码时从里面保留笔记图片/附件等二进制池（与 Android 端共用）
+    baseKdbx: baseKdbxBase64 || null,
+  });
 }
 
 function normalizeVault(vault) {
@@ -96,6 +102,191 @@ function normalizeVault(vault) {
 
 function activeCount(vault) {
   return (vault.items || []).filter((i) => !i.deleted).length;
+}
+
+// ---------- 同步基线（对齐 Android 端三方合并） ----------
+
+const BASE_KEY = 'pvBaseHashes';
+
+async function getBaseHashes() {
+  const r = await chrome.storage.local.get(BASE_KEY);
+  return r[BASE_KEY] && typeof r[BASE_KEY] === 'object' ? r[BASE_KEY] : {};
+}
+
+/** 记录「上次与远端一致时」的条目指纹（id → sha256），供下次三方合并识别谁改了什么 */
+async function setBaseHashes(vault) {
+  const map = {};
+  for (const item of (vault && vault.items) || []) {
+    if (!item || !item.id) continue;
+    map[item.id] = await fingerprintHash(item);
+  }
+  await chrome.storage.local.set({ [BASE_KEY]: map });
+}
+
+async function clearBaseHashes() {
+  await chrome.storage.local.remove(BASE_KEY);
+}
+
+/** 条目指纹：复刻 Android 端 App.itemFingerprint 的字段顺序与拼接规则 */
+function itemFingerprint(item) {
+  const f = item.fields || {};
+  let s = '';
+  s += String(item.type || '') + '|' + String(item.title || '') + '|' + String(!!item.favorite) + '|' + String(!!item.deleted) + '|';
+  s += (item.noteOrder == null ? 'null' : String(item.noteOrder)) + '|' + String(item.createdAt || 0) + '|';
+  s += (Array.isArray(item.tags) ? item.tags.slice().sort().join(',') : '');
+  for (const k of Object.keys(f).sort()) s += '|' + k + '=' + (f[k] == null ? '' : String(f[k]));
+  const entries = Array.isArray(item.entries) ? item.entries.slice() : [];
+  entries.sort((a, b) => {
+    if ((a.key || '') !== (b.key || '')) return (a.key || '') < (b.key || '') ? -1 : 1;
+    if ((a.value || '') !== (b.value || '')) return (a.value || '') < (b.value || '') ? -1 : 1;
+    return 0;
+  });
+  for (const e of entries) s += '|e:' + (e.key || '') + '=' + (e.value || '') + String(!!e.secret);
+  return s;
+}
+
+async function fingerprintHash(item) {
+  const data = new TextEncoder().encode(itemFingerprint(item));
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** 冲突副本正文指纹：去掉标题/收藏/删除/时间戳与 conflictOf、history 后比较，避免重试时重复复制 */
+function conflictBodyFingerprint(item) {
+  const fields = {};
+  for (const k of Object.keys(item.fields || {})) {
+    if (k === 'conflictOf' || k === 'history') continue;
+    fields[k] = item.fields[k];
+  }
+  return itemFingerprint({ ...item, title: '', favorite: false, deleted: false, createdAt: 0, updatedAt: 0, fields });
+}
+
+/** 两份 vault 的条目集合（按 id 的指纹）是否不同；忽略顺序与 rev/updatedAt */
+async function vaultsDiffer(a, b) {
+  const ha = new Map();
+  for (const it of (a && a.items) || []) ha.set(it.id, await fingerprintHash(it));
+  const hb = new Map();
+  for (const it of (b && b.items) || []) hb.set(it.id, await fingerprintHash(it));
+  if (ha.size !== hb.size) return true;
+  for (const [id, h] of ha) if (hb.get(id) !== h) return true;
+  return false;
+}
+
+function conflictTimeLabel(ms) {
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+/**
+ * 三方合并：base 是上次成功同步时的条目指纹（与 Android 端 App.mergeVaults 同一套规则）。
+ * - 只有一方改过的条目取改过的那一方
+ * - 双方都改过的同一条目：保留 updatedAt 较新的胜者，败者复制成「冲突副本」条目（fields.conflictOf = 胜者 id）
+ * - 没有基线时退回按 updatedAt 取新
+ * 返回合并后的 vault（与远端不同时 syncNow/saveLogin 会上传）。
+ */
+async function mergeVaults(localVault, remoteVault, base) {
+  const localItems = (localVault && localVault.items) || [];
+  const remoteItems = (remoteVault && remoteVault.items) || [];
+  const localMap = new Map(localItems.map((i) => [i.id, i]));
+  const remoteMap = new Map(remoteItems.map((i) => [i.id, i]));
+  const ids = [];
+  const seen = new Set();
+  for (const id of [...localMap.keys(), ...remoteMap.keys()]) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  const out = [];
+
+  const isConflictCopyOf = (item, winnerId, loser) =>
+    item.id !== winnerId &&
+    (item.fields || {}).conflictOf === winnerId &&
+    conflictBodyFingerprint(item) === conflictBodyFingerprint(loser);
+
+  const addConflictCopy = (loser, winnerId) => {
+    if (localItems.some((it) => isConflictCopyOf(it, winnerId, loser))) return;
+    if (out.some((it) => isConflictCopyOf(it, winnerId, loser))) return;
+    const now = Date.now();
+    const copy = {
+      ...structuredClone(loser),
+      id: crypto.randomUUID(),
+      title: String(loser.title || '') + ' (冲突副本 ' + conflictTimeLabel(now) + ')',
+      favorite: false,
+      deleted: false,
+      createdAt: now,
+      updatedAt: now,
+      tags: Array.isArray(loser.tags) ? loser.tags.slice() : [],
+      fields: { ...(loser.fields || {}) },
+      entries: (loser.entries || []).map((e) => ({ ...e })),
+    };
+    copy.fields.conflictOf = winnerId;
+    out.push(copy);
+  };
+
+  for (const id of ids) {
+    const l = localMap.get(id);
+    const r = remoteMap.get(id);
+    const b = base[id] || null;
+    if (!l && !r) continue;
+    if (!l) {
+      // 本地没有：本地删除，或远端新增
+      if (b && r && (await fingerprintHash(r)) === b) continue; // 本地删除，远端未改 → 保持删除
+      if (r) out.push(r);
+      continue;
+    }
+    if (!r) {
+      // 远端没有：远端删除，或本地新增
+      if (b && (await fingerprintHash(l)) === b) continue; // 远端删除，本地未改 → 跟随删除
+      out.push(l);
+      continue;
+    }
+    const lf = await fingerprintHash(l);
+    const rf = await fingerprintHash(r);
+    if (lf === rf) {
+      out.push(l);
+      continue;
+    }
+    if (!b) {
+      // 没有基线：按 updatedAt 取新（同毫秒按指纹收敛）
+      if (l.updatedAt > r.updatedAt) out.push(l);
+      else if (l.updatedAt < r.updatedAt) out.push(r);
+      else if (lf > rf) out.push(l);
+      else out.push(r);
+      continue;
+    }
+    const lChanged = lf !== b;
+    const rChanged = rf !== b;
+    if (lChanged && !rChanged) {
+      out.push(l);
+    } else if (!lChanged && rChanged) {
+      out.push(r);
+    } else if (!lChanged && !rChanged) {
+      out.push(l);
+    } else if (l.deleted && r.deleted) {
+      out.push(l.updatedAt >= r.updatedAt ? l : r);
+    } else if (l.deleted) {
+      out.push(r); // 删除 vs 编辑：编辑优先，避免内容丢失
+    } else if (r.deleted) {
+      out.push(l);
+    } else {
+      const winner = l.updatedAt >= r.updatedAt ? l : r;
+      const loser = winner === l ? r : l;
+      out.push(winner);
+      addConflictCopy(loser, winner.id);
+    }
+  }
+
+  const items = out
+    .map((it) => structuredClone(it))
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  return {
+    ...structuredClone(remoteVault),
+    rev: Math.max(localVault.rev || 1, remoteVault.rev || 1) + 1,
+    updatedAt: Date.now(),
+    items,
+  };
 }
 
 // ---------- 业务 ----------
@@ -167,6 +358,8 @@ async function unlock(password) {
       etag: remote.etag || null,
       lastModified: remote.lastModified || null,
     });
+    // 刚与远端一致：记录基线，供后续三方合并识别本机/其他设备的修改
+    await setBaseHashes(vault);
     return { ok: true, source: 'remote', count: activeCount(vault) };
   }
 
@@ -412,38 +605,6 @@ async function clearPendingSave() {
   return { ok: true };
 }
 
-/** 合并本地与远端：按 id 取并集，同 id 取 updatedAt 较新的；返回合并后的 vault 与是否与 remote 有差异 */
-function mergeVault(localVault, remoteVault) {
-  const match = pv().match;
-  const localById = new Map((localVault.items || []).map((i) => [i.id, i]));
-  const out = [];
-  let differsFromRemote = false;
-
-  const remoteIds = new Set();
-  for (const r of remoteVault.items || []) {
-    remoteIds.add(r.id);
-    const l = localById.get(r.id);
-    if (l && (l.updatedAt || 0) > (r.updatedAt || 0)) {
-      out.push(l);
-      differsFromRemote = true;
-    } else {
-      out.push(r);
-    }
-  }
-  for (const l of localVault.items || []) {
-    if (!remoteIds.has(l.id)) {
-      out.push(l);
-      differsFromRemote = true;
-    }
-  }
-  // 保持与 match 无关的稳定顺序：仅当有差异时返回新 vault
-  if (!differsFromRemote) return { vault: remoteVault, differsFromRemote: false };
-  return {
-    vault: { ...remoteVault, items: out, updatedAt: Math.max(remoteVault.updatedAt || 0, localVault.updatedAt || 0) },
-    differsFromRemote: true,
-  };
-}
-
 /** 上传一个 vault（带并发冲突重试）。成功返回 {ok:true, etag, lastModified} */
 async function uploadVaultWithRetry(dav, buildVault, password) {
   const webdav = pv().webdav;
@@ -452,7 +613,21 @@ async function uploadVaultWithRetry(dav, buildVault, password) {
     try {
       remote = await dav.getKdbx();
     } catch (e) {
-      return { ok: false, error: '读取远端失败：' + e.message, offline: true };
+      // 离线：仍然基于本地会话构建修改后的 vault，供 saveLogin 写入本地缓存稍后同步
+      let builtOffline = null;
+      try {
+        builtOffline = await buildVault(null);
+      } catch (_) {
+        builtOffline = null;
+      }
+      return {
+        ok: false,
+        error: '读取远端失败：' + e.message,
+        offline: true,
+        vault: builtOffline && builtOffline.vault,
+        itemId: builtOffline && builtOffline.itemId,
+        created: builtOffline && builtOffline.created,
+      };
     }
     let baseVault;
     if (remote) {
@@ -462,12 +637,21 @@ async function uploadVaultWithRetry(dav, buildVault, password) {
     } else {
       baseVault = null;
     }
-    const built = buildVault(baseVault);
+    const built = await buildVault(baseVault);
     if (built.error) return { ok: false, error: built.error };
     if (!built.changed) {
-      return { ok: true, changed: false, itemId: built.itemId, vault: baseVault, etag: remote && remote.etag, lastModified: remote && remote.lastModified };
+      return {
+        ok: true,
+        changed: false,
+        itemId: built.itemId,
+        vault: baseVault,
+        // 把这次已经下载的字节带回给 syncNow 刷缓存，避免未变化时再 GET 一次（省一半下载流量）
+        kdbx: remote ? toBase64(remote.bytes) : null,
+        etag: remote && remote.etag,
+        lastModified: remote && remote.lastModified,
+      };
     }
-    const enc = await encodeKdbx(built.vault, password);
+    const enc = await encodeKdbx(built.vault, password, remote ? toBase64(remote.bytes) : null);
     if (!enc.ok) return enc;
     try {
       await dav.putKdbx(fromBase64(enc.kdbx), {
@@ -503,7 +687,7 @@ async function saveLogin(payload) {
   if (dav) {
     const out = await uploadVaultWithRetry(
       dav,
-      (baseVault) => {
+      async (baseVault) => {
         const vault = normalizeVault(baseVault || JSON.parse(JSON.stringify(session.vault)));
         const applied = applyLogin(vault, payload);
         return { ...applied, vault };
@@ -519,6 +703,7 @@ async function saveLogin(payload) {
         lastModified: out.lastModified || null,
         offline: false,
       });
+      await setBaseHashes(vault);
       if (out.kdbx) {
         await setCache({ kdbx: out.kdbx, etag: out.etag || null, lastModified: out.lastModified || null });
       }
@@ -564,14 +749,16 @@ async function syncNow() {
   if (!cfg.davUrl) return { ok: false, error: '未配置 WebDAV' };
   const dav = makeDav(cfg);
 
+  const base = await getBaseHashes();
   const out = await uploadVaultWithRetry(
     dav,
-    (baseVault) => {
+    async (baseVault) => {
       if (!baseVault) {
-        return { changed: true, vault: normalizeVault(session.vault) };
+        return { changed: true, vault: normalizeVault(structuredClone(session.vault)) };
       }
-      const merged = mergeVault(session.vault, baseVault);
-      return { changed: merged.differsFromRemote, vault: merged.vault };
+      const merged = await mergeVaults(session.vault, baseVault, base);
+      const changed = await vaultsDiffer(merged, baseVault);
+      return { changed, vault: merged };
     },
     session.password,
   );
@@ -589,6 +776,7 @@ async function syncNow() {
     lastModified: out.lastModified || session.lastModified || null,
     offline: false,
   });
+  await setBaseHashes(vault);
   if (out.kdbx) {
     await setCache({ kdbx: out.kdbx, etag: out.etag || null, lastModified: out.lastModified || null });
   } else {
@@ -628,6 +816,8 @@ async function importLocal(msg) {
     unlockedAt: Date.now(),
     offline: true,
   });
+  // 本地导入的文件没有远端基线：下次同步退回按 updatedAt 取新
+  await clearBaseHashes();
   return { ok: true, count: activeCount(vault), warning: '已从本地文件导入并解锁；该文件不会自动写回 WebDAV，需要时请在设置里点「立即同步」' };
 }
 

@@ -17,7 +17,7 @@ PassVault 密码保险库的浏览器伴侣：在网页里安全填充账号密�
 | TOTP | 聚焦 OTP 输入框时浮层显示实时 6 位码与剩余秒数（每 30 秒刷新），点击条目填入验证码；支持 Steam Guard 字母表 |
 | 保存提示 | 提交登录表单（含跨页面跳转）后，若密码与已保存的不同，在页面右上角提示「保存密码到 PassVault？」；按精确 origin + 同账号匹配更新，不拿主域/子域猜 |
 | 本地导入 | 设置页可导入 `.kdbx` 或 `.pvault`（PVLT 格式）离线解锁；不会自动写回 WebDAV |
-| 同步 | 写入前 `COPY` 备份 `.bak` → `PUT` 临时文件 → `MOVE` 覆盖，`MOVE` 前用 `PROPFIND` 复核 ETag，冲突（412）自动重试合并；不支持 `MOVE` 时回退条件 `PUT` |
+| 同步 | 写入前 `COPY` 备份 `.bak` → `PUT` 临时文件 → `MOVE` 覆盖，`MOVE` 前用 `PROPFIND` 复核 ETag，冲突（412）自动重试合并；不支持 `MOVE` 时回退条件 `PUT`。合并规则与 Android 端一致的三方合并（基线指纹）：只有一方改过的条目取改过方；同一条目双方都改过时保留 `updatedAt` 较新者为胜者，败者复制为「冲突副本」条目（`conflictOf` 指向胜者 id），不静默丢数据。WebDAV 暂不可用时保存登录会写入本地缓存，下次同步再合并上传 |
 | 弹窗 | 解锁 / 搜索全库 / 填充当前页 / 复制账号、密码、TOTP / 立即同步 / 锁定 |
 
 字段识别规则移植自 Android 端 `AutofillParser.kt`：OTP > 密码 > 用户名；支付密码、安全码、CVV 不碰；英文关键词按 token 边界匹配（`hotel` 不会命中 `tel`）；改密表单只保存新密码 + 确认框且要求两者一致。
@@ -93,6 +93,7 @@ npm run test:e2e     # Edge headless 加载真实扩展实测（需要本机 Edg
   - 分组：根组 `passvault` / `密码` / `笔记` / `其他` / `回收站`
 - 保存登录只按精确 origin + 同账号匹配已有条目（与 Android 端 `BrowserLogin.decide` 一致），子域、`www` 与裸域视为不同站点；同 origin 同账号多条时拒绝自动覆盖。
 - 密码修改会写入 `fields.history`（`a: "修改密码"`，保留旧密码，最多 20 条），与 Android 端历史格式一致。
+- 扩展重新编码上传时会从远端 KDBX 原样保留各条目的二进制（笔记图片 `pvimg-*`、附件 `pvatt-*` 的 `entry.binaries`），不会抹掉 Android 端写入的图片/附件；WebDAV 请求带 `cache: no-store`，不会读到浏览器缓存的旧 KDBX。
 
 ## 安全说明与已知限制
 

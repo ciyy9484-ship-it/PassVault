@@ -52,7 +52,8 @@ async function handle(msg) {
       return { ok: true, vault };
     }
     case 'offscreen:encode-kdbx': {
-      const out = await kdbx.encode(msg.vault, msg.password);
+      const base = msg.baseKdbx ? toArrayBuffer(fromBase64(msg.baseKdbx)) : null;
+      const out = await kdbx.encode(msg.vault, msg.password, base);
       return { ok: true, kdbx: toBase64(new Uint8Array(out)) };
     }
     case 'offscreen:decode-pvault': {
