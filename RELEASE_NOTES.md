@@ -1,3 +1,16 @@
+# PassVault ext-v0.4.16
+
+浏览器扩展 v0.4.16：锁定 / 清空本机数据 / 切换 tab / 保存或删除条目后清理笔记图片与附件的内存缓存（`state.binaries`），锁定后不再残留明文二进制。
+
+## 修复
+
+- **锁定后笔记二进制缓存残留在内存**：`popup.js` 锁定（`btn-lock` 与 `render()` 锁定分支）和「清空本机数据」时清掉了 `state.detail` / `state.edit` / `state.list`，但 `state.binaries`（笔记图片 / 附件明文 base64，按条目 id 缓存）没有清，与 Android 端锁定清 `NoteImages.clearMemory()` 不一致。现在锁定、清空本机数据、切换 tab 时清空 `state.binaries`，保存编辑后清掉该条目的旧缓存（避免已移除的图片继续显示旧数据）、删除条目后清掉对应缓存。
+
+## 测试
+
+- 扩展端 `browser-e2e` 套件 69 → 70 项（新增：带图笔记详情加载图片后锁定 → 重新解锁 → 重新打开该笔记，图片仍从 KDBX 正常加载），9 套件共 646 项全部通过（fields 80、vault-ops 97、favicon 35、update 32、kdbx-roundtrip 45、webdav 22、edge-cases 78、service-worker 187、browser-e2e 70）。
+- Android 端本轮无改动（1.17.18），单元测试 352 项全过。
+
 # PassVault v1.17.18
 
 Android 端修复笔记页「筛选分类」弹窗里「全部」计数包含密码条目的问题（列表只显示笔记类型，计数却把所有未删除条目都算进去）。

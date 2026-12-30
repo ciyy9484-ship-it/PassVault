@@ -875,6 +875,26 @@ async function main() {
       );
       const imgInfo = await p.eval(`(() => { const img = document.querySelector('#subpage .md-body img.md-img'); return { src: img ? img.src.slice(0, 30) : '', w: img ? img.naturalWidth : 0, miss: document.querySelector('#subpage').textContent.includes('未找到二进制') }; })()`);
       assert(imgInfo.src.startsWith('data:image/png') && imgInfo.w > 0 && !imgInfo.miss, '笔记详情显示 KDBX 里的图片：' + JSON.stringify(imgInfo));
+      // 锁定再解锁：清理内存里的笔记二进制缓存后重新打开带图笔记，图片仍从 KDBX 正常加载
+      await p.eval(`document.getElementById('btn-lock').click()`);
+      await waitFor(async () => (await p.eval(`document.getElementById('view-locked').hidden === false`)), 8000, '锁定后回到解锁视图');
+      await p.eval(`(() => {
+        document.getElementById('password').value = ${JSON.stringify(PASSWORD)};
+        document.getElementById('unlock-form').requestSubmit();
+      })()`);
+      await waitFor(
+        async () => (await p.eval(`document.getElementById('view-unlocked').hidden === false && document.getElementById('subpage').hidden === true`)),
+        10000,
+        '重新解锁成功',
+      );
+      await waitFor(async () => (await p.eval(`document.getElementById('note-list').textContent.includes('E2E 图片笔记')`)), 8000, '解锁后图片笔记出现在列表');
+      await p.eval(`(() => { for (const c of document.querySelectorAll('#note-list .note-card')) { if (c.textContent.includes('E2E 图片笔记')) { c.click(); break; } } })()`);
+      await waitFor(
+        async () => (await p.eval(`(() => { const img = document.querySelector('#subpage .md-body img.md-img'); return !!img && img.src.startsWith('data:image/png') && img.complete && img.naturalWidth > 0; })()`)),
+        8000,
+        '锁定解锁后笔记图片仍加载',
+      );
+      assert(true, '锁定 → 解锁后重新打开带图笔记，图片仍正常加载');
       await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
       await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
 
