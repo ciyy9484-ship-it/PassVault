@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2026-12-30 23:58 (+08:00)
+更新时间：2026-12-31 01:10 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2026-12-30 23:57–2026-12-31 01:10 | 第 10 轮 | I（主攻，按上轮建议）：真实 Edge 自动填充实测（有/无 form 多表单、同源 iframe、动态渲染、生成器、锁定后不填充）→ 修无 form 多表单错配（ext-v0.4.29）。G（必选）：TOTP 跨端 126 条一致。D（必选）+A：Bitwarden 2FA/令牌过期 401/断网 7 项 | 修 1 个问题（ext-v0.4.29）；扩展 804→807、Android 389→398 全绿；16384 v1.17.29 无 FATAL/ANR |
 | 2026-12-30 23:26–23:58 | 第 9 轮 | F（清遗留）：Android 敏感剪贴板定时清除改 AlarmManager 兜底（进程被杀/休眠仍清除，16384 am kill 46s 后剪贴板已清、前台 46s 已清）。G（必选回归）：Unicode 跨端样本（emoji/零宽/RTL/组合字符）扩展→Android→扩展往返 0 diff + 重开幂等。B（自选 ⬜）：emoji/零宽/RTL/组合字符两端解析一致 | 修 1 个问题（v1.17.29）；两端全绿（扩展 804、Android 389）；16384 实测通过 |
 | 2026-12-30 22:56–23:10 | 第 8 轮 | G（必选）：两端同时改不同/同一条目 17 组共享样本跨端对比（冲突副本 history 不一致→已修）。C（必选）：双端同时改同一条目/标签（同一样本）。D（自选 ⬜）：远端 503/断网/上传 503 同步失败不损坏本地、恢复后 synced | 修 1 个问题（ext-v0.4.28）；两端全绿（扩展 804、Android 384）；Android 无产品改动 |
 | 2026-12-30 22:30–22:46 | 第 7 轮（用户请求专项） | 优化「没一会就要输入主密码」：解锁会话原仅存 storage.session，浏览器/雨见重启或扩展重载即清空。改为默认开启「浏览器重启后保持解锁」（AES-GCM 加密副本存 local，可关闭；锁定/超时/清空/关开关均清除） | 修 1 个问题（ext-v0.4.27）；扩展 768→787、Android 无改动 382；雨见目录已更新 0.4.27 |
@@ -23,6 +24,7 @@
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| 扩展无 `<form>` 同页多表单（SPA）点第二组账号/密码框会把密码/账号误填进第一组，提交按钮保存也配对第一组 | formScope 无 form 时返回整个容器，填充取 usernames[0]/fillable[0] | e2a58ba | ext-v0.4.29 |
 | 历史修复（台账建立前） | 见 RELEASE_NOTES.md（v1.17.22–v1.17.24、ext-v0.4.22 及之前） | — | — |
 | Android 敏感剪贴板定时清除靠主线程 Handler.postDelayed，复制密码/验证码后进程被杀/休眠时 45 秒清除不执行，剪贴板保留明文 | Handler 回调随进程被杀/休眠丢失，无持久定时兜底 | e6266a3 | v1.17.29 |
 | 两端同时改同一条目生成冲突副本时 fields.history 不一致：扩展保留旧版遗留动作/old:null/未知字段，Android 只留「修改密码」 | 扩展 addConflictCopy 未对齐 Android History.stripNonPassword | f81bc56 | ext-v0.4.28 |
@@ -42,6 +44,8 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2026-12-31 | G/A TOTP 跨端回归 | 18 secret（Base32 大小写/空格/填充、otpauth 参数大小写/重复 secret、fragment、中文 label、Steam issuer/label/Base64、非法/空密钥、2038/2100）× 7 时间戳 126 条，扩展 totp.js 与 Android Totp.code/secondsRemaining 逐条一致，边界换码 | CrossEndTotpTest；round-20261230-2357/interop/totp-cases.json |
+| 2026-12-31 | I 自动填充真机 + F 锁定后不填充 | Edge headless+真实 dist：有 form 多表单、无 form 同层多表单（修前 2 失败→修后过）、同源 iframe 填充+浮层+提交保存提示、动态表单填充+生成强密码、锁定后不填充+面板已锁定+接口拒绝 | fill-e2e.mjs 13/13；round-20261230-2357/fill-e2e-result.txt |
 | 2026-12-30 | B/G 字符与跨端往返 | Unicode 样本（emoji ZWJ/旗帜/肤色、零宽 ZWSP/ZWNJ/ZWJ/BOM、RTL RLO/阿拉伯/希伯来、组合字符 e+U+0301）扩展生成 KDBX→Android 解码逐字符一致→重编码重开一致→扩展解 Android 产物 0 diff | CrossEndInteropTest unicode；round-20261230-2326/interop/unicode-compare.txt |
 | 2026-12-30 | G 跨端合并 | 17 组共享样本（改不同/同一条目、本地/远端较新、删除 vs 编辑、双方删、删除传播、无基线取新/同毫秒收敛、笔记 entries、已有副本重试、tags/favorite、空字段）两端 mergeVaults 归一化逐字段一致 | MergeCrossEndTest；round-20261230-2255/interop/compare.txt |
 | 2026-12-30 | F 安全与隐私 | 解锁会话本地加密副本：AES-GCM（密钥由扩展 id PBKDF2 派生），副本不含明文主密码/条目；手动锁定/自动锁定超时/清空本机数据/关闭开关均清除副本；副本损坏回到锁定不崩溃 | service-worker [8.8] 19 项；round-20261230-2240/acceptance.txt |
@@ -71,7 +75,7 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 9 轮 → 第 10 轮 | I 真机自动填充失效 + A Bitwarden 登录/拉取/推送/退出 + 扩展重启持久解锁回归 | 候选：I 子项 ⬜/◐ 真实 Edge/雨见自动填充（iframe/多表单）与锁定后不填充真机实测；A 子项 ⬜ Bitwarden 登录/两步验证/拉取/推送/退出登录；第 7 轮新功能「浏览器重启后保持解锁」回归；force-stop 启动时剪贴板兜底；必选 G×1 + C/D×1 |
+| 第 10 轮 → 第 11 轮 | A Bitwarden 模拟器端到端 + E 扩展目录热覆盖 + F 内存/TOTP 窗口 | 候选：A 子项 ◐ Bitwarden 登录/2FA/拉取/推送/退出用 bw_mock_server + 16384 真机点测；E 子项 ⬜ 扩展目录原地热覆盖后状态不丢（雨见 0.4.28→0.4.29 真机验证）；F 子项 ⬜ 内存残留密钥/TOTP 窗口容错；B 子项 ⬜ 畸形 TOTP secret/压缩炸弹；D 子项 ⬜ 输入法遮挡/存储只读；必选 G×1 + C/D×1 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -84,9 +88,9 @@
 |---|---|---|---|---|
 | A 功能正确性与边界 | 条目/分组 CRUD、回收站恢复 | ✅ | 第 1 轮 | ui-05..ui-24（16384） |
 | A | 搜索排序、密码生成器 | ⬜ | — | 未覆盖 |
-| A | TOTP 生成与倒计时 | ✅ | 第 1 轮 | 跨端同窗口一致 |
+| A | TOTP 生成与倒计时 | ✅ | 第 10 轮 | 126 条跨端样本一致 + 窗口边界（CrossEndTotpTest） |
 | A | 导入导出（KDBX/JSON/CSV） | ◐ | 第 1–4 轮 | 往返一致；CSV 边界子项未细测 |
-| A | Bitwarden 登录/两步验证/拉取/推送/退出 | ⬜ | — | 未覆盖 |
+| A | Bitwarden 登录/两步验证/拉取/推送/退出 | ◐ | 第 10 轮 | BwTokenExpiryTest 7 项：2FA 两步/邮箱验证码/令牌过期 401/断网/Argon2/推送 401；模拟器端到端未测 |
 | A | 安全体检各项判定 | ✅ | 第 6 轮 | 23 条跨端样本两端逐条一致 |
 | A | 设置项生效与持久化 | ◐ | 第 7 轮 | keepUnlocked 开关 SW 层生效/持久化已测；popup UI 生效未真机点测 |
 | B 畸形与恶意输入 | 畸形 JSON / Bitwarden 导入 | ✅ | 第 2 轮 | bw-malformed.json |
@@ -105,7 +109,7 @@
 | D | 未配置 WebDAV 点同步 | ✅ | 第 1 轮 | toast 不崩溃 |
 | D | SAF 导出权限（0 字节） | ✅ | 第 5 轮 | MediaStore 兜底；KDBX 2861B / .pvault 3050B 实测 |
 | D | 断网/弱网/超时/远端 5xx | ◐ | 第 8 轮 | 扩展 [8.9] 14 项：503/断网/上传 503 失败不损坏本地、恢复后 synced；超时与 Android 端未测 |
-| D | 令牌过期、存储只读/写满 | ⬜ | — | 未覆盖 |
+| D | 令牌过期、存储只读/写满 | ◐ | 第 10 轮 | 令牌过期：refresh invalid_grant→会话已失效、5 个接口 401→登录已过期（BwTokenExpiryTest）；存储只读/写满未测 |
 | D | 系统时间跳变、跨时区 | ✅ | 第 5 轮 | 解锁冷却单调时钟，16384 改时间 ±1h 实测 |
 | D | 输入法遮挡、软键盘切换 | ⬜ | — | 未覆盖 |
 | E 升级与迁移 | KDBX 3.1/4.0 旧库两端读取 | ✅ | 第 4 轮 | cross-end 376 项 |
@@ -119,7 +123,7 @@
 | F 安全与隐私 | 清空数据后会话不复活 | ✅ | 第 2 轮 | service-worker 216 项并发清空用例 |
 | F | 剪贴板定时清除 | ✅ | 第 9 轮 | 扩展 label/定时清除核对；Android v1.17.29 AlarmManager 兜底，16384 am kill 46s/前台 46s 剪贴板已清（force-stop 系统机制另记） |
 | F | 切后台/锁屏自动锁定 | ✅ | 第 6 轮 | lock_min=1 后台 70s 回前台自动锁定（16384 实测） |
-| F | 锁定后自动填充立即失效 | ◐ | 第 6 轮 | AutofillService 检查 App.unlocked 源码核对；未真机表单实测 |
+| F | 锁定后自动填充立即失效 | ✅ | 第 10 轮 | fill-e2e：锁定后点击密码框不填充、面板已锁定、get-credential 拒绝、get-matches locked |
 | F | 日志/崩溃不吐明文密钥 | ✅ | 第 5 轮 | AppLog 调用点扫描无明文密钥 |
 | F | 导出文件权限与落盘位置 | ◐ | 第 3 轮 | SAF 兜底已测 |
 | F | FLAG_SECURE 生效 | ✅ | 第 5 轮 | MainActivity/两个 Activity 按 blockCapture 设置 |
@@ -136,8 +140,8 @@
 | H | APK 冷启动、常驻内存峰值 | ⬜ | — | 未覆盖 |
 | H | UI 卡顿（jank）观察 | ⬜ | — | 未覆盖 |
 | I 兼容性与手工 | Android 自动填充服务识别 | ✅ | 第 1 轮 | dumpsys autofill |
-| I | 真实 Edge/Chrome/雨见自动填充（iframe/多表单/动态渲染） | ⬜ | — | 未覆盖 |
-| I | 保存提示条、密码生成器插入 | ⬜ | — | 未覆盖 |
+| I | 真实 Edge/Chrome/雨见自动填充（iframe/多表单/动态渲染） | ◐ | 第 10 轮 | Edge headless 真实扩展：有/无 form 多表单、同源 iframe、动态渲染 13/13（修 ext-v0.4.29）；Chrome/雨见真机未点测 |
+| I | 保存提示条、密码生成器插入 | ✅ | 第 10 轮 | fill-e2e iframe 内提交保存提示、动态表单生成 16 位强密码同步确认框；browser-e2e [5b] |
 | I | 深色模式、字体放大、TalkBack | ⬜ | — | 未覆盖 |
 | I | 横竖屏/分屏/小窗、不同 DPI | ⬜ | — | 未覆盖 |
 | I | 真实 Chrome/短信/微信触发自动填充 | ⬜ | — | 未覆盖 |
@@ -145,7 +149,7 @@
 | J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 1–7 轮 | 每轮发版必做 |
 | J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 1–7 轮 | 每轮发版必做 |
 
-**覆盖率速查（每轮更新）**：✅ 已验证 36 项 / ◐ 部分 6 项 / ⬜ 未覆盖 20 项（共 62 子项）；未覆盖率 32%，优先补 ⬜。
+**覆盖率速查（每轮更新）**：✅ 已验证 38 项 / ◐ 部分 8 项 / ⬜ 未覆盖 16 项（共 62 子项）；未覆盖率 26%，优先补 ⬜。
 
 ## flaky 用例
 | 用例 | 现象 | 处理 |
@@ -160,12 +164,13 @@
 ## 两端测试总数基线
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 389 | 2026-12-30 | v1.17.29 / versionCode 107 |
-| 浏览器扩展 | 804（9 套件：fields 80 / vault-ops 119 / favicon 35 / update 32 / kdbx-roundtrip 67 / webdav 51 / edge-cases 82 / service-worker 264 / browser-e2e 74） | 2026-12-30 | 0.4.28 |
+| Android 单测 | 398 | 2026-12-31 | v1.17.29 / versionCode 107 |
+| 浏览器扩展 | 807（9 套件：fields 80 / vault-ops 119 / favicon 35 / update 32 / kdbx-roundtrip 67 / webdav 51 / edge-cases 82 / service-worker 264 / browser-e2e 77） | 2026-12-31 | 0.4.29 |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2026-12-31 | e2a58ba(E)+528d258(测试) | ext-v0.4.29 | ext run 52788819415 ✓ | ext zip digest 90a7b82e… 一致、manifest 0.4.29、zip 与 dist 17/17、雨见 16/16 非 manifest 一致（备份 0.4.28）；Android 无新包（v1.17.29，16384 versionName 1.17.29/107 无 FATAL）；扩展 807 / Android 398 全绿；证据 round-20261230-2357/ |
 | 2026-12-30 | e6266a3(A) | v1.17.29 | run 52782237458 ✓ | APK digest 4cbb89a3… 一致、签名 a071dacd…、16384 versionName 1.17.29/107 覆盖安装保留数据（10 项）；Release 同含扩展 zip v0.4.28（digest d10b257e…，解压 17/17 与 dist 一致）；16384 实测：alarm 已注册、am kill 46s 后剪贴板已清、前台 46s 已清、无 FATAL/ANR；证据 round-20261230-2326/ |
 | 2026-12-30 | f81bc56(E)+Android 测试样本 | ext-v0.4.28 | ext run 52776792048 ✓ | ext zip digest 63919031… 一致、manifest 0.4.28、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.27）；Android 无新包（v1.17.28 不变，16384 versionName 1.17.28/106 无 FATAL）；扩展 804 / Android 384 全绿；证据 round-20261230-2255/ |
 | 2026-12-30 | ee45759(E) | ext-v0.4.27 | ext run 52772519828 ✓ | ext zip digest 0bb0e684… 一致、manifest 0.4.27、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.26）；Android 无改动（v1.17.28）；扩展 787 / Android 382 全绿；证据 round-20261230-2240/ |
