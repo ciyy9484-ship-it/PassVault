@@ -860,6 +860,13 @@ async function main() {
       assert(impCsv.ok && impCsv.count > 0, '导入 CSV（自动识别）成功：' + JSON.stringify(impCsv));
       const impJson = await sendToSw({ type: 'pv:import', format: 'auto', data: Buffer.from(jsonText, 'utf8').toString('base64'), password: '' });
       assert(impJson.ok && impJson.count > 0, '导入 Bitwarden JSON（自动识别）成功：' + JSON.stringify(impJson));
+      const impKdbx = await sendToSw({ type: 'pv:import', format: 'auto', data: expKdbx.base64, password: PASSWORD });
+      assert(impKdbx.ok === true && impKdbx.count > 0, '导入 KDBX（自动识别）成功：' + JSON.stringify(impKdbx));
+      const listAfterKdbx = await sendToSw({ type: 'pv:list', tab: 'note', category: 'all', query: '', sort: 'title' });
+      assert(
+        (listAfterKdbx.items || []).some((x) => x.title === '笔记A'),
+        '导入 KDBX 后条目在库中（笔记A）',
+      );
 
       const prefsSaved = await sendToSw({ type: 'pv:prefs-save', prefs: { theme: 'dark', autoLockMin: 15, autoSync: false } });
       assert(prefsSaved.ok && prefsSaved.prefs.theme === 'dark' && prefsSaved.prefs.autoLockMin === 15 && prefsSaved.prefs.autoSync === false, '保存偏好（主题/自动锁定/自动同步）');

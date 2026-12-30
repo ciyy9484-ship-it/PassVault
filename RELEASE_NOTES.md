@@ -1,3 +1,18 @@
+# PassVault ext-v0.4.23
+
+浏览器扩展 v0.4.23：修复 popup「备份与导入导出」自动识别 KDBX 文件失败（文件头魔数写错）与不支持 MOVE 的 WebDAV 服务器每次上传残留临时文件两处问题。
+
+## 修复
+
+- **popup 导入 KDBX 文件（自动识别）必然失败**：`service-worker.js` 的 `isKdbxBytes` 检查的是 `03 9F 02 00`，不是 KDBX 魔数 `03 D9 A2 9A`，真正的 `.kdbx` 文件会被当成 `.pvault` 去解密，报「不是 passvault 文件（缺少 PVLT 标识）」。现在按 KDBX 魔数识别（与 `webdav.js` 的 `isKdbx` 一致），popup 与设置页都能导入 KDBX。
+- **不支持 MOVE 的 WebDAV 服务器每次上传残留临时文件**：`putKdbx` 在 MOVE 失败回退直接 PUT（或读不到校验值改走条件 PUT）成功后没有删除 `passvault.kdbx.upload-*` 临时文件，会在网盘目录里不断堆积。现在两条直接 PUT 路径成功后都清理临时文件（与 Android 端 WebDavClient 一致）。
+
+## 测试
+
+- 扩展 9 套件 712 → 715 项全过（`service-worker` 新增 KDBX 自动识别导入回归；`webdav` 新增 MOVE 不可用回退 PUT 后无残留临时文件断言）。
+- Android 端本轮改动见 v1.17.25 条目。
+- 发版产物验收与真机（MuMu 模拟器）实测见 TEST_LEDGER.md。
+
 # PassVault v1.17.24
 
 Android 端修复「清空数据」后在途 Bitwarden 请求仍把凭据写回已清空 Prefs 的问题（复用 1.17.23 的退出代次机制）。

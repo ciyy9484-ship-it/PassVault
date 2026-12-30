@@ -468,14 +468,16 @@
           // 下载时拿到的校验值现在读不到了：不能无条件 MOVE，改走带条件头的直接 PUT 让服务器判定
           if (expectedSha256 != null) await this.requireUnchangedContent(expectedSha256);
           await this.putDirect(b, meta, ifMatch, ifUnmodifiedSince);
+          await this.deleteQuiet(tmp);
         } else {
           // 没有任何条件头可用的服务器（123 云盘这类下载拿不到校验值）：替换前按内容复核
           if (!hadValidators && expectedSha256 != null) {
             await this.requireUnchangedContent(expectedSha256);
           }
-          // 3) MOVE 覆盖；不支持（405/501/500 等）时回退直接条件 PUT
+          // 3) MOVE 覆盖；不支持（405/501/500 等）时回退直接条件 PUT，成功后清理临时文件
           if (!(await this.safeMove(tmp))) {
             await this.putDirect(b, meta, ifMatch, ifUnmodifiedSince);
+            await this.deleteQuiet(tmp);
           }
         }
         return await this.verifyUploaded(rollback);

@@ -1640,8 +1640,9 @@ async function exportVault(msg) {
   return { ok: false, error: '不支持的导出格式：' + format };
 }
 
+/** KDBX 文件头魔数（KDBX 2/3/4 通用）：03 D9 A2 9A */
 function isKdbxBytes(bytes) {
-  return !!bytes && bytes.length >= 4 && bytes[0] === 0x03 && bytes[1] === 0x9f && bytes[2] === 0x02 && bytes[3] === 0x00;
+  return !!bytes && bytes.length >= 4 && bytes[0] === 0x03 && bytes[1] === 0xd9 && bytes[2] === 0xa2 && bytes[3] === 0x9a;
 }
 
 async function importVault(msg) {

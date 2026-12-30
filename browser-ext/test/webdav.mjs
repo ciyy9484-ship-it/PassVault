@@ -173,6 +173,9 @@ async function main() {
     await client2.putKdbx(fakeKdbx('a2'), { ifMatch: g1.etag });
     const g2 = await client2.getKdbx();
     assert(new TextDecoder().decode(g2.bytes.slice(16, 18)) === 'a2', 'MOVE 不可用时回退条件 PUT 成功');
+    const fsNomove = await import('node:fs');
+    const filesNomove = fsNomove.readdirSync(path.join(ROOT, 'passvault-nomove'));
+    assert(!filesNomove.some((f) => f.startsWith('passvault.kdbx.upload-')), 'MOVE 不可用回退 PUT 后也没有残留临时上传文件：' + filesNomove.join(','));
 
     let err2 = null;
     try { await client2.putKdbx(fakeKdbx('a3'), { ifMatch: g1.etag }); } catch (e) { err2 = e; }
