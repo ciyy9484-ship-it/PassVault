@@ -1981,6 +1981,31 @@ import '../lib/types.js';
       lockCard.appendChild(seg);
       body.appendChild(lockCard);
 
+      // 浏览器重启后保持解锁
+      const keepCard = el('div', 'detail-card');
+      const keepRow = el('div', 'toggle-row');
+      const keepMain = el('div', null);
+      keepMain.appendChild(el('div', 't-label', '浏览器重启后保持解锁'));
+      keepMain.appendChild(el('div', 't-sub', '在本机加密保存解锁会话，浏览器重启后无需重新输入主密码；关闭后重启浏览器需重新解锁'));
+      keepRow.appendChild(keepMain);
+      const keepSw = el('label', 'switch');
+      const keepCb = el('input');
+      keepCb.type = 'checkbox';
+      keepCb.id = 'toggle-keep-unlocked';
+      keepCb.checked = prefs.keepUnlocked !== false;
+      keepSw.appendChild(keepCb);
+      keepSw.appendChild(el('span'));
+      keepRow.appendChild(keepSw);
+      keepCard.appendChild(keepRow);
+      body.appendChild(keepCard);
+      keepCb.addEventListener('change', async () => {
+        const r = await send({ type: 'pv:prefs-save', prefs: { keepUnlocked: keepCb.checked } });
+        if (r && r.ok) {
+          state.status.prefs = r.prefs;
+          toast(keepCb.checked ? '已开启：浏览器重启后保持解锁' : '已关闭：重启浏览器后需重新输入主密码', 'ok');
+        }
+      });
+
       const syncBtn = el('button', 'primary', '立即同步');
       syncBtn.type = 'button';
       syncBtn.addEventListener('click', async () => {

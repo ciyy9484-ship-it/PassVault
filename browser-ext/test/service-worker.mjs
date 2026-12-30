@@ -981,6 +981,53 @@ async function main() {
       assert(saveDuring && (saveDuring.ok === true || saveDuring.locked === true || /锁定/.test(String(saveDuring.error || ''))), '解锁中并发保存有明确结果（成功或提示锁定）：' + JSON.stringify(saveDuring));
     }
 
+    console.log('[8.8] 浏览器重启后保持解锁（本地加密会话持久化）');
+    {
+      const st0 = await sendToSw({ type: 'pv:status' });
+      assert(st0.ok && st0.locked === false, '持久化测试前已解锁');
+      assert(st0.prefs && st0.prefs.keepUnlocked === true, '默认开启「浏览器重启后保持解锁」');
+      assert(store.local.has('pvSessionPersist'), '解锁后写入本地加密会话副本（pvSessionPersist）');
+      const persisted = store.local.get('pvSessionPersist');
+      assert(persisted && persisted.v === 1 && typeof persisted.n === 'string' && typeof persisted.c === 'string', '持久副本格式为 {v:1,n,c}');
+      assert(!JSON.stringify(persisted).includes(PASSWORD), '持久副本不含明文主密码');
+      assert(!JSON.stringify(persisted).includes('解锁中保存'), '持久副本不含明文条目内容');
+      // 模拟浏览器重启/扩展重载：storage.session 清空
+      store.session.clear();
+      const st1 = await sendToSw({ type: 'pv:status' });
+      assert(st1.ok && st1.locked === false, '浏览器重启（session 清空）后自动恢复解锁：' + JSON.stringify({ locked: st1.locked }));
+      assert(st1.itemCount > 0, '恢复后条目数正常：' + st1.itemCount);
+      const list1 = await sendToSw({ type: 'pv:list', tab: 'password', category: 'all', query: '', sort: 'title' });
+      assert(list1.ok && (list1.items || []).length > 0, '恢复后无需重新输入主密码即可读取条目：' + (list1.items || []).length);
+      assert(!!store.session.get('pvSessionMeta'), '恢复后写回 pvSessionMeta 供 popup 快速显示');
+      // 手动锁定 → 清除持久副本
+      const lock1 = await sendToSw({ type: 'pv:lock' });
+      assert(lock1.ok === true && !store.local.has('pvSessionPersist'), '手动锁定清除本地会话副本');
+      store.session.clear();
+      const st2 = await sendToSw({ type: 'pv:status' });
+      assert(st2.locked === true, '手动锁定后即使清 session 也不会恢复解锁（需重新输入主密码）');
+      // 关闭开关：不写持久副本；解锁后清 session → 保持锁定
+      const prefOff = await sendToSw({ type: 'pv:prefs-save', prefs: { keepUnlocked: false } });
+      assert(prefOff.ok && prefOff.prefs.keepUnlocked === false, '关闭「浏览器重启后保持解锁」');
+      const un2 = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(un2.ok === true && !store.local.has('pvSessionPersist'), '关闭开关后解锁不写本地会话副本');
+      store.session.clear();
+      const st3 = await sendToSw({ type: 'pv:status' });
+      assert(st3.locked === true, '关闭开关后浏览器重启需重新输入主密码');
+      // 重新开启 + 解锁 → 副本损坏不崩溃
+      await sendToSw({ type: 'pv:prefs-save', prefs: { keepUnlocked: true } });
+      const un3 = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(un3.ok === true && store.local.has('pvSessionPersist'), '重新开启后解锁写回本地会话副本');
+      store.local.set('pvSessionPersist', { v: 1, n: 'bad', c: 'bad' });
+      store.session.clear();
+      const st4 = await sendToSw({ type: 'pv:status' });
+      assert(st4.ok && st4.locked === true, '本地会话副本损坏时不崩溃，回到锁定状态');
+      // 清空本机数据后无残留
+      const un4 = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(un4.ok === true && store.local.has('pvSessionPersist'), '损坏后重新解锁成功并写回副本');
+      await sendToSw({ type: 'pv:clear-local' });
+      assert(!store.local.has('pvSessionPersist') && !store.local.has('pvConfig'), '清空本机数据后本地会话副本不残留');
+    }
+
     console.log('[9] 清空本机数据');
     {
       const cleared = await sendToSw({ type: 'pv:clear-local' });

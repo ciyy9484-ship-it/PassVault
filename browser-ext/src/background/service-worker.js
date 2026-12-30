@@ -32,7 +32,9 @@ const UPDATE_CHECK_INTERVAL_MIN = 720; // 12 小时
 const UPDATE_AUTO_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 // 扩展偏好（主题 / 自动锁定 / 自动同步 / 在线网站图标）
 const PREFS_KEY = 'pvPrefs';
-const DEFAULT_PREFS = { theme: 'system', autoLockMin: 0, autoSync: true, onlineIcons: false };
+const DEFAULT_PREFS = { theme: 'system', autoLockMin: 0, autoSync: true, onlineIcons: false, keepUnlocked: true };
+// 解锁会话的本地加密副本：浏览器重启/扩展重载后 storage.session 清空时恢复解锁（可在设置里关闭）
+const PERSIST_KEY = 'pvSessionPersist';
 // 离线保存笔记时新增的图片/附件二进制（base64），等下次联网同步时写入远端 KDBX
 const PENDING_BINARIES_KEY = 'pvPendingBinaries';
 const LAST_ACTIVE_KEY = 'pvLastActiveAt';
@@ -118,27 +120,28 @@ async function getConfig() {
     davPass: '',
     hasDavPass: !!(raw.davPassEnc || raw.davPass),
   };
-  const r = await chrome.storage.session.get([DAV_PASS_KEY, PENDING_DAV_PASS_KEY, SESSION_META_KEY]);
-  if (r[SESSION_META_KEY]) {
+  const r = await chrome.storage.session.get([DAV_PASS_KEY, PENDING_DAV_PASS_KEY]);
+  const session = await getSession();
+  if (session) {
     if (r[DAV_PASS_KEY]) out.davPass = r[DAV_PASS_KEY];
     else if (raw.davPass) {
       out.davPass = raw.davPass;
-      if (!raw.davPassEnc) {
+      if (!raw.davPassEnc && session.password) {
         // 升级场景：已解锁时顺手把旧版明文迁移为密文，之后 local 里不再留明文
-        const s = await chrome.storage.session.get(SESSION_KEY);
-        const session = s[SESSION_KEY] || null;
-        if (session && session.password) {
-          try {
-            const enc = await encryptDavPass(session.password, raw.davPass);
-            await storeConfig(raw, enc);
-            await chrome.storage.session.set({ [DAV_PASS_KEY]: raw.davPass });
-          } catch (_) {}
-        }
+        try {
+          const enc = await encryptDavPass(session.password, raw.davPass);
+          await storeConfig(raw, enc);
+          await chrome.storage.session.set({ [DAV_PASS_KEY]: raw.davPass });
+        } catch (_) {}
       }
-    } else if (raw.davPassEnc) {
-      const s = await chrome.storage.session.get(SESSION_KEY);
-      const session = s[SESSION_KEY] || null;
-      if (session && session.password) out.davPass = await decryptDavPass(session.password, raw.davPassEnc);
+    } else if (raw.davPassEnc && session.password) {
+      out.davPass = await decryptDavPass(session.password, raw.davPassEnc);
+      if (out.davPass) {
+        // 浏览器重启后 session 里的 davPass 缓存丢失，解密成功后写回内存缓存
+        try {
+          await chrome.storage.session.set({ [DAV_PASS_KEY]: out.davPass });
+        } catch (_) {}
+      }
     }
   } else if (r[PENDING_DAV_PASS_KEY]) {
     out.davPass = r[PENDING_DAV_PASS_KEY];
@@ -178,14 +181,26 @@ async function setPrefs(patch) {
     }
     if (patch.autoSync != null) next.autoSync = !!patch.autoSync;
     if (patch.onlineIcons != null) next.onlineIcons = !!patch.onlineIcons;
+    if (patch.keepUnlocked != null) next.keepUnlocked = !!patch.keepUnlocked;
   }
   await chrome.storage.local.set({ [PREFS_KEY]: next });
+  if (next.keepUnlocked === false) await clearPersistedSession();
   return next;
 }
 
 async function getSession() {
   const r = await chrome.storage.session.get(SESSION_KEY);
-  return r[SESSION_KEY] || null;
+  if (r[SESSION_KEY]) return r[SESSION_KEY];
+  const persisted = await loadPersistedSession();
+  if (!persisted) return null;
+  // 浏览器重启/扩展重载后 storage.session 已清空，从本地加密副本恢复解锁会话；
+  // unlockedAt 按恢复时刻重算，相当于重新开始自动锁定计时（不写 LAST_ACTIVE_KEY）
+  const restored = { ...persisted, unlockedAt: Date.now() };
+  await chrome.storage.session.set({
+    [SESSION_KEY]: restored,
+    [SESSION_META_KEY]: { unlockedAt: restored.unlockedAt, count: activeCount(restored.vault) },
+  });
+  return restored;
 }
 
 async function setSession(session) {
@@ -194,6 +209,7 @@ async function setSession(session) {
       [SESSION_KEY]: session,
       [SESSION_META_KEY]: { unlockedAt: session.unlockedAt || Date.now(), count: activeCount(session.vault) },
     });
+    await savePersistedSession(session);
   } else {
     await chrome.storage.session.remove([
       SESSION_KEY,
@@ -203,8 +219,56 @@ async function setSession(session) {
       PENDING_DAV_PASS_KEY,
       CLIPBOARD_PENDING_KEY,
     ]);
+    await clearPersistedSession();
     invalidateBinariesCache();
   }
+}
+
+// ---------- 解锁会话持久化（浏览器重启后保持解锁） ----------
+// 会话里含主密码，落盘前用扩展 id 派生密钥做 AES-GCM 加密（本机混淆，不是端到端保护）。
+// 手动锁定 / 自动锁定超时 / 清空本机数据 / 关闭开关都会清除本地副本。
+async function persistSessionKey() {
+  const id = (chrome.runtime && chrome.runtime.id) || 'passvault';
+  const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(id), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: new TextEncoder().encode('passvault-session-persist-v1'), iterations: 1000, hash: 'SHA-256' },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
+async function savePersistedSession(session) {
+  try {
+    const prefs = await getPrefs();
+    if (prefs.keepUnlocked === false) return;
+    const key = await persistSessionKey();
+    const nonce = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, new TextEncoder().encode(JSON.stringify(session))));
+    await chrome.storage.local.set({ [PERSIST_KEY]: { v: 1, n: toBase64(nonce), c: toBase64(ct) } });
+  } catch (_) {}
+}
+
+async function loadPersistedSession() {
+  try {
+    const r = await chrome.storage.local.get(PERSIST_KEY);
+    const p = r[PERSIST_KEY];
+    if (!p || p.v !== 1 || typeof p.n !== 'string' || typeof p.c !== 'string') return null;
+    const key = await persistSessionKey();
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(p.n) }, key, fromBase64(p.c));
+    const s = JSON.parse(new TextDecoder().decode(plain));
+    if (!s || typeof s.password !== 'string' || !s.password || !s.vault || !Array.isArray(s.vault.items)) return null;
+    return s;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function clearPersistedSession() {
+  try {
+    await chrome.storage.local.remove(PERSIST_KEY);
+  } catch (_) {}
 }
 
 // ---------- 笔记图片/附件二进制缓存（SW 内存，按需从 cache.kdbx 解码） ----------
@@ -688,14 +752,12 @@ async function getStatus() {
 async function saveConfig(msg) {
   const incoming = msg.config || {};
   const raw = await getRawConfig();
-  const meta = await chrome.storage.session.get(SESSION_META_KEY);
-  const unlocked = !!meta[SESSION_META_KEY];
+  const session = await getSession();
+  const unlocked = !!session;
   const newPass = String(incoming.davPass || '');
   let enc = raw.davPassEnc || '';
   if (newPass) {
     if (unlocked) {
-      const s = await chrome.storage.session.get(SESSION_KEY);
-      const session = s[SESSION_KEY] || null;
       if (!session || !session.password) return { ok: false, error: '保险库已锁定，无法加密保存密码' };
       enc = await encryptDavPass(session.password, newPass);
       await chrome.storage.session.set({ [DAV_PASS_KEY]: newPass });
