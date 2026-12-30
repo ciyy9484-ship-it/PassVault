@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2026-12-30 22:50 (+08:00)
+更新时间：2026-12-30 22:46 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2026-12-30 22:30–22:46 | 第 7 轮（用户请求专项） | 优化「没一会就要输入主密码」：解锁会话原仅存 storage.session，浏览器/雨见重启或扩展重载即清空。改为默认开启「浏览器重启后保持解锁」（AES-GCM 加密副本存 local，可关闭；锁定/超时/清空/关开关均清除） | 修 1 个问题（ext-v0.4.27）；扩展 768→787、Android 无改动 382；雨见目录已更新 0.4.27 |
 | 2026-12-30 22:18–22:50 | 第 6 轮 | 未找到新 bug（不发版）。C（必选）：解锁中重复提交/锁定并发（扩展 [8.7] 12 项全绿）、Android 进程被杀冷启动（16384 实测 force-stop 后解锁页→缓存解锁→数据在）。F（主攻）：切后台 70 秒回前台自动锁定（lock_min=1 实测）、自动填充锁定检查核对。G/A：安全体检两端 23 条共享样本逐条一致 | 0 修复；两端全绿（扩展 768、Android 382）；测试改动 commit 875b6bf |
 | 2026-12-30 21:45–22:45 | 第 5 轮 | D 异常（必选，按上轮建议）：Android 解锁冷却墙钟改单调时钟（16384 改系统时间 ±1h 实测不绕过/不延长）+ KDBX/.pvault 导出兜底补测（2861B/3050B，扩展可解）。F 安全（主攻）：自动锁定单调时钟、日志脱敏扫描、FLAG_SECURE、剪贴板清除核对。G（必选）：扩展 .pvault ↔ Android VaultCrypto 解密往返一致 | 修 1 个问题（v1.17.28）；两端全绿（扩展 756、Android 381）；模拟器 16384 实测通过 |
 | 2026-12-30 21:10–22:20 | 第 4 轮 | E 升级与迁移（主攻）：KDBX 3.1/4.0 旧库两端读取（无 PV_*）、.pvault 迭代数、配置默认值核对。G（必选）：外部 KDBX 3.1 两端导入 id 一致（扩展 base64 vs Android hex → 已修）。C（必选）：配置/偏好保存与清空并发，清空后残留 pvConfig/pvPrefs → 已修 | 修 2 个问题（ext-v0.4.26）；两端全绿（扩展 756、Android 376）；Android 无产品改动（v1.17.27）；模拟器导入 KDBX 3.1 实测成功 |
@@ -21,6 +22,7 @@
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
 | 历史修复（台账建立前） | 见 RELEASE_NOTES.md（v1.17.22–v1.17.24、ext-v0.4.22 及之前） | — | — |
+| 扩展「没一会就要输入主密码」：浏览器/雨见重启、扩展重载后即回解锁页需重输主密码（默认 autoLockMin=0，非超时锁定） | 解锁会话仅存 chrome.storage.session（仅浏览器会话内存），重启即清空 | ee45759 | ext-v0.4.27 |
 | Android 解锁失败冷却按墙钟 `Prefs.unlockUntil` 计时，改系统时间往后拨可绕过 30 秒冷却、往前拨会延长冷却 | `unlockUntil` 存 `System.currentTimeMillis()`，`unlockWithPassword` 用墙钟比较 | 1db20e0 | v1.17.28 |
 | 外部 KeePass 旧库（KDBX 3.1/4.0，无 PV_Id）导入后条目 id 两端不一致（扩展 base64、Android 小写 hex UUID），再导出往返 id 漂移 | 扩展 kdbx.js 用 String(entry.uuid)（base64），base64 id 再导出被 uuidForItemId 走 MD5 派生新 UUID | 6ec6cda | ext-v0.4.26 |
 | 配置/偏好保存与清空本机数据并发时，清空后仍残留 pvConfig / pvPrefs | pv:config-save / pv:prefs-save / pv:pending-save / pv:clear-pending-save / pv:clipboard-* 不在 withVaultWriteLock 写锁里 | 6ec6cda | ext-v0.4.26 |
@@ -36,6 +38,7 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2026-12-30 | F 安全与隐私 | 解锁会话本地加密副本：AES-GCM（密钥由扩展 id PBKDF2 派生），副本不含明文主密码/条目；手动锁定/自动锁定超时/清空本机数据/关闭开关均清除副本；副本损坏回到锁定不崩溃 | service-worker [8.8] 19 项；round-20261230-2240/acceptance.txt |
 | 2026-12-30 | F 安全与隐私 | 自动锁定用单调时钟；AppLog 调用点扫描无密码/密钥/refresh token 明文；3 个 Activity 按 blockCapture 设 FLAG_SECURE；copySensitive 标 IS_SENSITIVE 定时清除、锁库/清空调 clearSensitiveClipboard | 源码核对 Ui.kt/App.kt/AppLog.kt；进程被杀 Handler 清除丢失记候选 |
 | 2026-12-30 | G 跨端互操作 | 扩展 .pvault（ext-export.pvault，登录+笔记）→ Android `VaultCrypto.decrypt` 字段/entries/标签/时间戳一致 → Android 再导出 .pvault → 扩展 `pvlt.js` 解回一致（878B/2 条） | `interop/gen-pvault.mjs`、`interop/verify-android-pvault.mjs`、`interop/pvault-interop.txt`；CrossEndInteropTest 381 项全过 |
 | 2026-12-30 | G/A 安全体检 | 23 条共享样本（弱密码/常见口令/中文/Unicode 数字/emoji/重复组 3+2/180 天边界/空白 TOTP/已删除/note）两端 total/weak/reused/stale/no2fa/todoCount 逐条一致 | interop/audit-cases.json、gen-audit-cases.mjs；SecurityAuditTest 382 全过 |
@@ -61,7 +64,7 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 6 轮 → 第 7 轮 | C 并发（双端同时改同一条目/分组跨端实测）+ F 补测 + D 弱网 | 候选：G 子项 ⬜ 两端同时改不同/同一条目后合并结果跨端对比（扩展 mergeVaults vs Android App.mergeVaults 同一样本）；F 剪贴板清除进程被杀丢失（AlarmManager 方案）；D 断网/弱网/超时/5xx；锁定后自动填充失效真机实测；必选仍要 G×1 + C/D×1 |
+| 第 7 轮 → 第 8 轮 | C 并发（双端同时改同一条目/分组跨端实测）+ F 补测 + D 弱网 | 候选：G 子项 ⬜ 两端同时改不同/同一条目后合并结果跨端对比（扩展 mergeVaults vs Android App.mergeVaults 同一样本）；F 剪贴板清除进程被杀丢失（AlarmManager 方案）；D 断网/弱网/超时/5xx；锁定后自动填充失效真机实测；扩展重启持久解锁回归；必选仍要 G×1 + C/D×1 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -78,7 +81,7 @@
 | A | 导入导出（KDBX/JSON/CSV） | ◐ | 第 1–4 轮 | 往返一致；CSV 边界子项未细测 |
 | A | Bitwarden 登录/两步验证/拉取/推送/退出 | ⬜ | — | 未覆盖 |
 | A | 安全体检各项判定 | ✅ | 第 6 轮 | 23 条跨端样本两端逐条一致 |
-| A | 设置项生效与持久化 | ◐ | 第 4 轮 | 配置默认值已核对；UI 生效未测 |
+| A | 设置项生效与持久化 | ◐ | 第 7 轮 | keepUnlocked 开关 SW 层生效/持久化已测；popup UI 生效未真机点测 |
 | B 畸形与恶意输入 | 畸形 JSON / Bitwarden 导入 | ✅ | 第 2 轮 | bw-malformed.json |
 | B | Markdown/图片引用 O(n²) fuzz | ✅ | 第 3 轮 | 修前 7.3s/72s → 1~4ms |
 | B | 损坏/截断 KDBX、KDF 极端值 | ◐ | 第 3 轮 | 源码核对 decode 健壮性；未做实际损坏样本 |
@@ -88,7 +91,7 @@
 | C 状态与并发 | 慢 WebDAV 同步 × 清空本机数据 | ✅ | 第 4 轮 | service-worker 216 项 |
 | C | 配置/偏好保存 × 清空并发 | ✅ | 第 4 轮 | 6ec6cda |
 | C | 解锁中重复提交、锁定/切换库 | ✅ | 第 6 轮 | 扩展 [8.7] 并发解锁/锁定/保存全绿 |
-| C | 扩展重载/浏览器重启状态恢复 | ⬜ | — | 未覆盖 |
+| C | 扩展重载/浏览器重启状态恢复 | ✅ | 第 7 轮 | service-worker [8.8] 19 项：session 清空恢复解锁；雨见 0.4.27 |
 | C | Android 切后台被系统杀掉再回来 | ✅ | 第 6 轮 | 16384 force-stop 冷启动→解锁页→缓存解锁数据在 |
 | C | 双端同时改同一条目/分组 | ⬜ | — | 未覆盖 |
 | D 环境与异常 | WebDAV MOVE 不可用回退 | ✅ | 第 1 轮 | ext-v0.4.23 临时文件清理回归 |
@@ -114,6 +117,7 @@
 | F | 导出文件权限与落盘位置 | ◐ | 第 3 轮 | SAF 兜底已测 |
 | F | FLAG_SECURE 生效 | ✅ | 第 5 轮 | MainActivity/两个 Activity 按 blockCapture 设置 |
 | F | 内存残留密钥、TOTP 窗口容错 | ⬜ | — | 未覆盖 |
+| F | 解锁会话持久化副本安全（加密/清除） | ✅ | 第 7 轮 | [8.8]：副本加密不含明文、锁定/超时/清空/关闭均清除、损坏不崩溃 |
 | G 跨端互操作 | 导出→导入→再导出字段一致 | ✅ | 第 1 轮 | CrossEndInteropTest |
 | G | 畸形数据两端解析一致 | ✅ | 第 2 轮 | bw-malformed |
 | G | 两端同时改不同条目后合并 | ⬜ | — | 未覆盖（只做了源码对比） |
@@ -131,10 +135,10 @@
 | I | 横竖屏/分屏/小窗、不同 DPI | ⬜ | — | 未覆盖 |
 | I | 真实 Chrome/短信/微信触发自动填充 | ⬜ | — | 未覆盖 |
 | I | 低 API 级别模拟器抽查 | ⬜ | — | 未覆盖 |
-| J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 1–4 轮 | 每轮发版必做 |
-| J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 1–4 轮 | 每轮发版必做 |
+| J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 1–7 轮 | 每轮发版必做 |
+| J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 1–7 轮 | 每轮发版必做 |
 
-**覆盖率速查（每轮更新）**：✅ 已验证 29 项 / ◐ 部分 6 项 / ⬜ 未覆盖 26 项（共 61 子项）；未覆盖率 43%，优先补 ⬜。
+**覆盖率速查（每轮更新）**：✅ 已验证 31 项 / ◐ 部分 6 项 / ⬜ 未覆盖 25 项（共 62 子项）；未覆盖率 40%，优先补 ⬜。
 
 ## flaky 用例
 | 用例 | 现象 | 处理 |
@@ -150,11 +154,12 @@
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
 | Android 单测 | 382 | 2026-12-30 | v1.17.28 / versionCode 106 |
-| 浏览器扩展 | 768（9 套件：fields 80 / vault-ops 119 / favicon 35 / update 32 / kdbx-roundtrip 67 / webdav 51 / edge-cases 82 / service-worker 228 / browser-e2e 74） | 2026-12-30 | 0.4.26 |
+| 浏览器扩展 | 787（9 套件：fields 80 / vault-ops 119 / favicon 35 / update 32 / kdbx-roundtrip 67 / webdav 51 / edge-cases 82 / service-worker 247 / browser-e2e 74） | 2026-12-30 | 0.4.27 |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2026-12-30 | ee45759(E) | ext-v0.4.27 | ext run 52772519828 ✓ | ext zip digest 0bb0e684… 一致、manifest 0.4.27、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.26）；Android 无改动（v1.17.28）；扩展 787 / Android 382 全绿；证据 round-20261230-2240/ |
 | 2026-12-30 | 875b6bf（仅测试） | 无发版 | 无 | 无产品改动不发版；扩展 768 / Android 382 全绿；16384 实测：force-stop 冷启动解锁、lock_min=1 后台 70s 自动锁定、无 FATAL/ANR；证据 round-20261230-2218/ |
 | 2026-12-30 | 1db20e0(A) | v1.17.28 | run 52763988137 ✓ | APK digest 90009692… 一致、签名 a071dacd…、16384 versionName 1.17.28/106 覆盖安装保留数据；Release 同含扩展 zip v0.4.26 digest 01bc2b43… 与 dist 17/17 一致；16384 实测：冷却 ±1h 不绕过/不延长、KDBX/.pvault 兜底 2861B/3050B 可解、无 FATAL/ANR；证据 round-20261230-2145/ |
 | 2026-12-30 | 6ec6cda(E) | ext-v0.4.26 | ext run 52759489492 ✓ | ext zip digest 7b755723… 一致、manifest 0.4.26、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.25）；Android 无新包（v1.17.27）；16384 导入 kdbx31-external.kdbx 后缓存 13 条，外部登录/笔记 id 与扩展一致、无 FATAL/ANR；证据 round-20261230-2110/ |
