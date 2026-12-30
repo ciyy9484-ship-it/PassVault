@@ -522,6 +522,27 @@ function conflictTimeLabel(ms) {
   return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
 
+/** 对齐 Android 端 History.stripNonPassword：冲突副本只保留「修改密码」历史，去掉旧版遗留动作/未知字段，old 为空时省略 */
+function stripNonPasswordHistory(fields) {
+  if (!fields || typeof fields !== 'object' || !Object.prototype.hasOwnProperty.call(fields, 'history')) return;
+  let list = [];
+  try {
+    const parsed = JSON.parse(fields.history || '[]');
+    if (Array.isArray(parsed)) list = parsed;
+  } catch (_) {
+    list = [];
+  }
+  const keep = [];
+  for (const h of list) {
+    if (!h || h.a !== '修改密码') continue;
+    const entry = { t: Number(h.t) || 0, a: '修改密码' };
+    if (h.old != null) entry.old = String(h.old);
+    keep.push(entry);
+  }
+  if (keep.length) fields.history = JSON.stringify(keep);
+  else delete fields.history;
+}
+
 /**
  * 三方合并：base 是上次成功同步时的条目指纹（与 Android 端 App.mergeVaults 同一套规则）。
  * - 只有一方改过的条目取改过的那一方
@@ -566,6 +587,7 @@ async function mergeVaults(localVault, remoteVault, base) {
       entries: (loser.entries || []).map((e) => ({ ...e })),
     };
     copy.fields.conflictOf = winnerId;
+    stripNonPasswordHistory(copy.fields);
     out.push(copy);
   };
 

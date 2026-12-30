@@ -1,0 +1,597 @@
+{
+ "version": 1,
+ "cases": [
+  {
+   "name": "diff-items",
+   "items": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "conflictOf": null,
+     "title": "GitHub",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "tags": [],
+     "fields": {
+      "password": "local-pw",
+      "username": "u0"
+     },
+     "entries": []
+    },
+    {
+     "id": "aaaa0002-0000-4000-8000-000000000002",
+     "conflictOf": null,
+     "title": "GitLab",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "tags": [],
+     "fields": {
+      "password": "gp0",
+      "username": "remote-user"
+     },
+     "entries": []
+    },
+    {
+     "id": "aaaa0003-0000-4000-8000-000000000003",
+     "conflictOf": null,
+     "title": "未变",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "tags": [],
+     "fields": {
+      "password": "cp0",
+      "username": "c0"
+     },
+     "entries": []
+    },
+    {
+     "id": "aaaa0007-0000-4000-8000-000000000007",
+     "conflictOf": null,
+     "title": "本地新增",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "tags": [],
+     "fields": {
+      "password": "lp",
+      "username": "lu"
+     },
+     "entries": []
+    },
+    {
+     "id": "aaaa0008-0000-4000-8000-000000000008",
+     "conflictOf": null,
+     "title": "远端新增",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "tags": [],
+     "fields": {
+      "password": "rp",
+      "username": "ru"
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "same-item-remote-newer",
+   "items": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "conflictOf": null,
+     "title": "GitHub",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "tags": [],
+     "fields": {
+      "password": "remote-pw",
+      "username": "u0"
+     },
+     "entries": []
+    },
+    {
+     "id": "<copy>",
+     "conflictOf": "aaaa0001-0000-4000-8000-000000000001",
+     "title": "GitHub (冲突副本 <ts>)",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": "<now>",
+     "updatedAt": "<now>",
+     "tags": [],
+     "fields": {
+      "password": "local-pw",
+      "username": "u0"
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "same-item-local-newer",
+   "items": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "conflictOf": null,
+     "title": "GitHub",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "tags": [],
+     "fields": {
+      "password": "local-pw",
+      "username": "u0"
+     },
+     "entries": []
+    },
+    {
+     "id": "<copy>",
+     "conflictOf": "aaaa0001-0000-4000-8000-000000000001",
+     "title": "GitHub (冲突副本 <ts>)",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": "<now>",
+     "updatedAt": "<now>",
+     "tags": [],
+     "fields": {
+      "password": "remote-pw",
+      "username": "u0"
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "same-item-history-legacy",
+   "items": [
+    {
+     "id": "aaaa0005-0000-4000-8000-000000000005",
+     "conflictOf": null,
+     "title": "带遗留历史",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "tags": [],
+     "fields": {
+      "history": "[{\"t\":100,\"a\":\"同步覆盖\",\"old\":\"x\"},{\"t\":200,\"a\":\"修改密码\",\"old\":\"old-pw\"}]",
+      "password": "remote-pw",
+      "username": "h"
+     },
+     "entries": []
+    },
+    {
+     "id": "<copy>",
+     "conflictOf": "aaaa0005-0000-4000-8000-000000000005",
+     "title": "带遗留历史 (冲突副本 <ts>)",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": "<now>",
+     "updatedAt": "<now>",
+     "tags": [],
+     "fields": {
+      "history": "[{\"t\":200,\"a\":\"修改密码\",\"old\":\"old-pw\"}]",
+      "password": "local-pw",
+      "username": "h"
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "delete-vs-edit",
+   "items": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "conflictOf": null,
+     "title": "站点D",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "tags": [],
+     "fields": {
+      "password": "remote-pw",
+      "username": "d"
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "edit-vs-delete",
+   "items": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "conflictOf": null,
+     "title": "站点D",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "tags": [],
+     "fields": {
+      "password": "local-pw",
+      "username": "d"
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "both-delete",
+   "items": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "conflictOf": null,
+     "title": "站点D",
+     "type": "password",
+     "favorite": false,
+     "deleted": true,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "tags": [],
+     "fields": {
+      "password": "p0",
+      "username": "d"
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "delete-propagate-local",
+   "items": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "conflictOf": null,
+     "title": "站点D",
+     "type": "password",
+     "favorite": false,
+     "deleted": true,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "tags": [],
+     "fields": {
+      "password": "p0",
+      "username": "d"
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "delete-propagate-remote",
+   "items": []
+  },
+  {
+   "name": "no-base-local-newer",
+   "items": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "conflictOf": null,
+     "title": "GitHub",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "tags": [],
+     "fields": {
+      "password": "local-pw",
+      "username": "u0"
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "no-base-tie-fingerprint",
+   "items": [
+    {
+     "id": "aaaa0009-0000-4000-8000-000000000009",
+     "conflictOf": null,
+     "title": "并列",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "tags": [],
+     "fields": {
+      "password": "y",
+      "username": "u2"
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "note-entries-conflict",
+   "items": [
+    {
+     "id": "aaaa0004-0000-4000-8000-000000000004",
+     "conflictOf": null,
+     "title": "笔记",
+     "type": "note",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "tags": [],
+     "fields": {
+      "content": "remote",
+      "isMarkdown": "1"
+     },
+     "entries": [
+      {
+       "key": "来源",
+       "value": "手动",
+       "secret": false
+      },
+      {
+       "key": "PIN",
+       "value": "2222",
+       "secret": true
+      }
+     ]
+    },
+    {
+     "id": "<copy>",
+     "conflictOf": "aaaa0004-0000-4000-8000-000000000004",
+     "title": "笔记 (冲突副本 <ts>)",
+     "type": "note",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": "<now>",
+     "updatedAt": "<now>",
+     "tags": [],
+     "fields": {
+      "content": "local",
+      "isMarkdown": "1"
+     },
+     "entries": [
+      {
+       "key": "来源",
+       "value": "手动",
+       "secret": false
+      },
+      {
+       "key": "PIN",
+       "value": "1111",
+       "secret": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "existing-conflict-copy-retry",
+   "items": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "conflictOf": null,
+     "title": "GitHub",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "tags": [],
+     "fields": {
+      "password": "remote-pw",
+      "username": "u0"
+     },
+     "entries": []
+    },
+    {
+     "id": "<copy>",
+     "conflictOf": "aaaa0001-0000-4000-8000-000000000001",
+     "title": "GitHub (冲突副本 <ts>)",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": "<now>",
+     "updatedAt": "<now>",
+     "tags": [],
+     "fields": {
+      "password": "local-pw",
+      "username": "u0"
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "tags-favorite-conflict",
+   "items": [
+    {
+     "id": "aaaa0010-0000-4000-8000-000000000010",
+     "conflictOf": null,
+     "title": "标签站",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "tags": [
+      "a",
+      "c"
+     ],
+     "fields": {
+      "password": "p0",
+      "username": "u"
+     },
+     "entries": []
+    },
+    {
+     "id": "<copy>",
+     "conflictOf": "aaaa0010-0000-4000-8000-000000000010",
+     "title": "标签站 (冲突副本 <ts>)",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": "<now>",
+     "updatedAt": "<now>",
+     "tags": [
+      "a",
+      "b"
+     ],
+     "fields": {
+      "password": "p0",
+      "username": "u"
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "both-edited-deleted-tombstone",
+   "items": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "conflictOf": null,
+     "title": "站点D",
+     "type": "password",
+     "favorite": false,
+     "deleted": true,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "tags": [],
+     "fields": {
+      "password": "remote-pw",
+      "username": "d"
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "empty-string-field",
+   "items": [
+    {
+     "id": "aaaa0011-0000-4000-8000-000000000011",
+     "conflictOf": null,
+     "title": "空字段",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "tags": [],
+     "fields": {
+      "password": "p0",
+      "username": "u"
+     },
+     "entries": []
+    },
+    {
+     "id": "<copy>",
+     "conflictOf": "aaaa0011-0000-4000-8000-000000000011",
+     "title": "空字段 (冲突副本 <ts>)",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": "<now>",
+     "updatedAt": "<now>",
+     "tags": [],
+     "fields": {
+      "password": "local-pw",
+      "username": ""
+     },
+     "entries": []
+    }
+   ]
+  },
+  {
+   "name": "history-null-old-and-unknown-field",
+   "items": [
+    {
+     "id": "aaaa0005-0000-4000-8000-000000000005",
+     "conflictOf": null,
+     "title": "历史混合",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "tags": [],
+     "fields": {
+      "history": "[{\"t\":1,\"a\":\"修改密码\",\"old\":null,\"x\":1},{\"t\":2,\"a\":\"修改密码\"},{\"t\":3,\"a\":\"同步覆盖\",\"old\":\"y\"}]",
+      "password": "remote-pw",
+      "username": "h"
+     },
+     "entries": []
+    },
+    {
+     "id": "<copy>",
+     "conflictOf": "aaaa0005-0000-4000-8000-000000000005",
+     "title": "历史混合 (冲突副本 <ts>)",
+     "type": "password",
+     "favorite": false,
+     "deleted": false,
+     "noteOrder": null,
+     "createdAt": "<now>",
+     "updatedAt": "<now>",
+     "tags": [],
+     "fields": {
+      "history": "[{\"t\":1,\"a\":\"修改密码\"},{\"t\":2,\"a\":\"修改密码\"}]",
+      "password": "local-pw",
+      "username": "h"
+     },
+     "entries": []
+    }
+   ]
+  }
+ ]
+}

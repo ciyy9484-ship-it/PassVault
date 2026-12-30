@@ -324,4 +324,21 @@ class SyncConflictTest {
         assertEquals("keep-me", retried.items.single().fields["password"])
         assertFalse(retried.items.single().deleted)
     }
+
+    @Test
+    fun `conflict copy keeps only password history like the extension`() {
+        val legacy = """[{"t":1,"a":"修改密码","old":null,"x":1},{"t":2,"a":"修改密码"},{"t":3,"a":"同步覆盖","old":"y"}]"""
+        val base = item().copy(fields = mutableMapOf("username" to "old-user", "password" to "old-pass", "history" to legacy))
+        val local = item(updatedAt = 2000, password = "local-pass")
+            .copy(fields = mutableMapOf("username" to "old-user", "password" to "local-pass", "history" to legacy))
+        val remote = item(updatedAt = 3000, username = "remote-user")
+            .copy(fields = mutableMapOf("username" to "remote-user", "password" to "old-pass", "history" to legacy))
+        val merged = App.mergeVaults(
+            Vault(items = mutableListOf(local)),
+            Vault(items = mutableListOf(remote)),
+            baseOf(base),
+        ).first
+        val copy = merged.items.single { it.fields[App.CONFLICT_OF] != null }
+        assertEquals("""[{"t":1,"a":"修改密码"},{"t":2,"a":"修改密码"}]""", copy.fields["history"])
+    }
 }

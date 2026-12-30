@@ -128,6 +128,7 @@ const realFetch = globalThis.fetch.bind(globalThis);
 let ghMode = 'same'; // same | newer | fail
 let ghFetchCount = 0;
 let davDelayMs = 0; // 模拟慢 WebDAV：并发测试里让同步请求悬在半空
+let davFailMode = 'none'; // none | 503 | network | put503：模拟远端 5xx / 断网 / 上传失败
 const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4, 5, 6]);
 let iconFetchCount = 0;
 let iconMode = 'ok'; // ok | fail
@@ -161,6 +162,13 @@ globalThis.fetch = async (url, init) => {
       },
     ];
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  if (u.startsWith('http://127.0.0.1:' + PORT)) {
+    if (davFailMode === '503') return new Response('Service Unavailable', { status: 503 });
+    if (davFailMode === 'network') throw new TypeError('Failed to fetch');
+    if (davFailMode === 'put503' && init && String(init.method || 'GET').toUpperCase() === 'PUT') {
+      return new Response('Service Unavailable', { status: 503 });
+    }
   }
   if (davDelayMs > 0 && (u.startsWith('http://127.0.0.1:') || u.startsWith('http://localhost:'))) {
     await new Promise((r) => setTimeout(r, davDelayMs));
@@ -450,6 +458,39 @@ async function main() {
       assert(
         decoded2.items.filter((i) => (i.fields || {}).conflictOf === '11111111-2222-4333-8444-555555555555').length === 1,
         '远端仍只有 1 条冲突副本',
+      );
+    }
+
+    console.log('[4c2] 冲突副本清理 history 遗留记录（对齐 Android History.stripNonPassword）');
+    {
+      const legacy = JSON.stringify([
+        { t: 1, a: '修改密码', old: null, x: 1 },
+        { t: 2, a: '修改密码' },
+        { t: 3, a: '同步覆盖', old: 'y' },
+      ]);
+      const sess = store.session.get('pvSession');
+      const glLocal = sess.vault.items.find((i) => i.id === '22222222-3333-4444-8555-666666666666');
+      glLocal.fields.password = 'gl-local-conflict';
+      glLocal.fields.history = legacy;
+      glLocal.updatedAt = Date.now() + 20000;
+      const cur = await dav.getKdbx();
+      const rv = await kdbx.decode(toArrayBuffer(cur.bytes), PASSWORD);
+      const glR = rv.items.find((i) => i.id === '22222222-3333-4444-8555-666666666666');
+      glR.fields.username = 'gl-remote-conflict';
+      glR.fields.history = legacy;
+      glR.updatedAt = Date.now() + 19000;
+      await dav.putKdbx(new Uint8Array(await kdbx.encode(rv, PASSWORD)), { ifMatch: cur.etag });
+
+      const s = await sendToSw({ type: 'pv:sync' });
+      assert(s.ok && s.action === 'synced', '冲突同步成功并上传合并结果：' + JSON.stringify(s));
+      const after = await dav.getKdbx();
+      const decoded = await kdbx.decode(toArrayBuffer(after.bytes), PASSWORD);
+      const copies = decoded.items.filter((i) => (i.fields || {}).conflictOf === '22222222-3333-4444-8555-666666666666');
+      assert(copies.length === 1, '生成 1 条冲突副本');
+      const copy = copies[0] || {};
+      assert(
+        copy.fields && copy.fields.history === '[{"t":1,"a":"修改密码"},{"t":2,"a":"修改密码"}]',
+        '冲突副本 history 只保留「修改密码」并省略 old=null/未知字段：' + JSON.stringify(copy.fields && copy.fields.history),
       );
     }
 
@@ -1026,6 +1067,49 @@ async function main() {
       assert(un4.ok === true && store.local.has('pvSessionPersist'), '损坏后重新解锁成功并写回副本');
       await sendToSw({ type: 'pv:clear-local' });
       assert(!store.local.has('pvSessionPersist') && !store.local.has('pvConfig'), '清空本机数据后本地会话副本不残留');
+    }
+
+    console.log('[8.9] 远端 5xx / 断网时同步失败不损坏本地数据，恢复后同步成功');
+    {
+      const cfg = await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' } });
+      assert(cfg.ok && cfg.configured === true, '弱网测试前重新配置 WebDAV');
+      const un = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(un.ok === true, '弱网测试前重新解锁成功：' + JSON.stringify({ ok: un.ok, locked: un.locked }));
+      const sess = store.session.get('pvSession');
+      const target = sess.vault.items.find((i) => i.type === 'password' && !i.deleted && i.id !== '22222222-3333-4444-8555-666666666666');
+      assert(!!target, '找到用于弱网测试的条目');
+      target.fields.password = 'weak-net-pass';
+      target.updatedAt = Date.now() + 60000;
+      const tid = target.id;
+
+      davFailMode = '503';
+      const s503 = await sendToSw({ type: 'pv:sync' });
+      assert(s503.ok === false && /读取远端失败/.test(String(s503.error || '')), '远端 503 时同步失败并给出明确错误：' + JSON.stringify(s503));
+      const st503 = await sendToSw({ type: 'pv:status' });
+      assert(st503.ok && st503.locked === false, '同步失败后仍保持解锁（会话未损坏）');
+      assert((store.session.get('pvSession').vault.items.find((i) => i.id === tid) || {}).fields.password === 'weak-net-pass', '同步失败后本地修改仍保留');
+
+      davFailMode = 'network';
+      const sNet = await sendToSw({ type: 'pv:sync' });
+      assert(sNet.ok === false && /读取远端失败/.test(String(sNet.error || '')), '断网时同步失败并给出明确错误：' + JSON.stringify(sNet));
+      assert((store.session.get('pvSession').vault.items.find((i) => i.id === tid) || {}).fields.password === 'weak-net-pass', '断网后本地修改仍保留');
+
+      davFailMode = 'put503';
+      const sPut = await sendToSw({ type: 'pv:sync' });
+      assert(sPut.ok === false && !!sPut.error, '上传 503 时同步失败并给出明确错误：' + JSON.stringify(sPut));
+      const stPut = await sendToSw({ type: 'pv:status' });
+      assert(stPut.ok && stPut.locked === false, '上传失败后仍保持解锁');
+      assert((store.session.get('pvSession').vault.items.find((i) => i.id === tid) || {}).fields.password === 'weak-net-pass', '上传失败后本地修改仍保留');
+
+      davFailMode = 'none';
+      const sOk = await sendToSw({ type: 'pv:sync' });
+      assert(sOk.ok === true && sOk.action === 'synced', '网络恢复后同步成功：' + JSON.stringify(sOk));
+      const after = await dav.getKdbx();
+      const decoded = await kdbx.decode(toArrayBuffer(after.bytes), PASSWORD);
+      const remoteItem = decoded.items.find((i) => i.id === tid);
+      assert(!!remoteItem && remoteItem.fields.password === 'weak-net-pass', '远端已包含断网期间的本地修改');
+      const s2 = await sendToSw({ type: 'pv:sync' });
+      assert(s2.ok === true && s2.action === 'up-to-date', '恢复同步后再次同步 up-to-date');
     }
 
     console.log('[9] 清空本机数据');

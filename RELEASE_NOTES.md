@@ -1,3 +1,17 @@
+# PassVault ext-v0.4.28
+
+浏览器扩展 v0.4.28：修复两端同时修改同一条目产生冲突副本时，扩展与 Android 对副本 `history` 字段处理不一致（扩展保留旧版遗留的非密码历史记录与未知字段，Android 只保留「修改密码」记录），并补充远端 5xx/断网弱网同步回归与 17 组跨端合并共享样本。
+
+## 修复
+
+- **冲突副本 `fields.history` 两端不一致**：Android 端 `History.stripNonPassword` 在生成冲突副本时只保留 `a="修改密码"` 的历史记录、忽略未知字段并在 `old` 为空时省略；扩展 `addConflictCopy` 原样复制败者的 `history`（含旧版遗留的「同步覆盖」等动作、`old:null`、未知字段）。同一冲突两端生成的副本指纹不同，跨端同步可能反复冲突/漂移。现在扩展新增 `stripNonPasswordHistory`，在 `addConflictCopy` 中与 Android 逐字节对齐（17 组跨端合并样本修复前 1 组不一致，修复后 17/17 一致）。
+
+## 测试
+
+- 扩展 9 套件 787 → 804 项全过：`service-worker` 247 → 267（新增 [4c2] 3 项：冲突副本 history 只保留「修改密码」并省略 old=null/未知字段，修前 1 项失败；新增 [8.9] 14 项：远端 503 / 断网 / 上传 503 时 `pv:sync` 明确失败且会话未损坏、本地修改保留，网络恢复后同步成功并 up-to-date）。
+- Android 单测 382 → 384 项全过：新增 `MergeCrossEndTest`（读取 `interop/merge-cases.json` 17 组 base/local/remote 样本跑 `App.mergeVaults`，归一化结果与 `merge-expected.json`（两端一致结果）逐字段相等）；`SyncConflictTest` 新增冲突副本 history 清理断言。Android 产品代码无改动（v1.17.28 不变）。
+- 跨端样本与对比结果见证据目录 `round-20261230-2255/interop/`。
+
 # PassVault ext-v0.4.27
 
 浏览器扩展 v0.4.27：优化「没一会就要输入主密码」——新增「浏览器重启后保持解锁」（默认开启，可在设置里关闭）：解锁会话在本地加密保存，浏览器/雨见重启或扩展重载后自动恢复解锁，无需重新输入主密码。

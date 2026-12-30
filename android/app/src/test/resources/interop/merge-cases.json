@@ -1,0 +1,1110 @@
+{
+ "version": 1,
+ "cases": [
+  {
+   "name": "diff-items",
+   "base": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "u0",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    },
+    {
+     "id": "aaaa0002-0000-4000-8000-000000000002",
+     "type": "password",
+     "title": "GitLab",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "g0",
+      "password": "gp0"
+     },
+     "entries": [],
+     "noteOrder": null
+    },
+    {
+     "id": "aaaa0003-0000-4000-8000-000000000003",
+     "type": "password",
+     "title": "未变",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "c0",
+      "password": "cp0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "u0",
+      "password": "local-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    },
+    {
+     "id": "aaaa0002-0000-4000-8000-000000000002",
+     "type": "password",
+     "title": "GitLab",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "g0",
+      "password": "gp0"
+     },
+     "entries": [],
+     "noteOrder": null
+    },
+    {
+     "id": "aaaa0003-0000-4000-8000-000000000003",
+     "type": "password",
+     "title": "未变",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "c0",
+      "password": "cp0"
+     },
+     "entries": [],
+     "noteOrder": null
+    },
+    {
+     "id": "aaaa0007-0000-4000-8000-000000000007",
+     "type": "password",
+     "title": "本地新增",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "lu",
+      "password": "lp"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "u0",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    },
+    {
+     "id": "aaaa0002-0000-4000-8000-000000000002",
+     "type": "password",
+     "title": "GitLab",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "username": "remote-user",
+      "password": "gp0"
+     },
+     "entries": [],
+     "noteOrder": null
+    },
+    {
+     "id": "aaaa0003-0000-4000-8000-000000000003",
+     "type": "password",
+     "title": "未变",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "c0",
+      "password": "cp0"
+     },
+     "entries": [],
+     "noteOrder": null
+    },
+    {
+     "id": "aaaa0008-0000-4000-8000-000000000008",
+     "type": "password",
+     "title": "远端新增",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "username": "ru",
+      "password": "rp"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "same-item-remote-newer",
+   "base": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "u0",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "u0",
+      "password": "local-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "username": "u0",
+      "password": "remote-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "same-item-local-newer",
+   "base": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "u0",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "username": "u0",
+      "password": "local-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "u0",
+      "password": "remote-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "same-item-history-legacy",
+   "base": [
+    {
+     "id": "aaaa0005-0000-4000-8000-000000000005",
+     "type": "password",
+     "title": "带遗留历史",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "h",
+      "password": "p0",
+      "history": "[{\"t\":100,\"a\":\"同步覆盖\",\"old\":\"x\"},{\"t\":200,\"a\":\"修改密码\",\"old\":\"old-pw\"}]"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0005-0000-4000-8000-000000000005",
+     "type": "password",
+     "title": "带遗留历史",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "h",
+      "password": "local-pw",
+      "history": "[{\"t\":100,\"a\":\"同步覆盖\",\"old\":\"x\"},{\"t\":200,\"a\":\"修改密码\",\"old\":\"old-pw\"}]"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0005-0000-4000-8000-000000000005",
+     "type": "password",
+     "title": "带遗留历史",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "username": "h",
+      "password": "remote-pw",
+      "history": "[{\"t\":100,\"a\":\"同步覆盖\",\"old\":\"x\"},{\"t\":200,\"a\":\"修改密码\",\"old\":\"old-pw\"}]"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "delete-vs-edit",
+   "base": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "d",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": true,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "d",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "username": "d",
+      "password": "remote-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "edit-vs-delete",
+   "base": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "d",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "d",
+      "password": "local-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": true,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "username": "d",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "both-delete",
+   "base": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "d",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": true,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "d",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": true,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "username": "d",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "delete-propagate-local",
+   "base": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "d",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": true,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "d",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "d",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "delete-propagate-remote",
+   "base": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "d",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "d",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": []
+  },
+  {
+   "name": "no-base-local-newer",
+   "base": [],
+   "local": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "u0",
+      "password": "local-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "u0",
+      "password": "remote-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "no-base-tie-fingerprint",
+   "base": [],
+   "local": [
+    {
+     "id": "aaaa0009-0000-4000-8000-000000000009",
+     "type": "password",
+     "title": "并列",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "u1",
+      "password": "x"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0009-0000-4000-8000-000000000009",
+     "type": "password",
+     "title": "并列",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "u2",
+      "password": "y"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "note-entries-conflict",
+   "base": [
+    {
+     "id": "aaaa0004-0000-4000-8000-000000000004",
+     "type": "note",
+     "title": "笔记",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "content": "base",
+      "isMarkdown": "1"
+     },
+     "entries": [
+      {
+       "key": "来源",
+       "value": "手动",
+       "secret": false
+      }
+     ],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0004-0000-4000-8000-000000000004",
+     "type": "note",
+     "title": "笔记",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "content": "local",
+      "isMarkdown": "1"
+     },
+     "entries": [
+      {
+       "key": "来源",
+       "value": "手动",
+       "secret": false
+      },
+      {
+       "key": "PIN",
+       "value": "1111",
+       "secret": true
+      }
+     ],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0004-0000-4000-8000-000000000004",
+     "type": "note",
+     "title": "笔记",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "content": "remote",
+      "isMarkdown": "1"
+     },
+     "entries": [
+      {
+       "key": "来源",
+       "value": "手动",
+       "secret": false
+      },
+      {
+       "key": "PIN",
+       "value": "2222",
+       "secret": true
+      }
+     ],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "existing-conflict-copy-retry",
+   "base": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "u0",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "u0",
+      "password": "local-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    },
+    {
+     "id": "aaaa0012-0000-4000-8000-000000000012",
+     "type": "password",
+     "title": "GitHub (冲突副本 01-01 00:00)",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 2500,
+     "updatedAt": 2500,
+     "fields": {
+      "username": "u0",
+      "password": "local-pw",
+      "conflictOf": "aaaa0001-0000-4000-8000-000000000001"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0001-0000-4000-8000-000000000001",
+     "type": "password",
+     "title": "GitHub",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "username": "u0",
+      "password": "remote-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "tags-favorite-conflict",
+   "base": [
+    {
+     "id": "aaaa0010-0000-4000-8000-000000000010",
+     "type": "password",
+     "title": "标签站",
+     "favorite": false,
+     "tags": [
+      "a"
+     ],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "u",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0010-0000-4000-8000-000000000010",
+     "type": "password",
+     "title": "标签站",
+     "favorite": true,
+     "tags": [
+      "a",
+      "b"
+     ],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "u",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0010-0000-4000-8000-000000000010",
+     "type": "password",
+     "title": "标签站",
+     "favorite": false,
+     "tags": [
+      "a",
+      "c"
+     ],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "username": "u",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "both-edited-deleted-tombstone",
+   "base": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "d",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": true,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "d",
+      "password": "local-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0006-0000-4000-8000-000000000006",
+     "type": "password",
+     "title": "站点D",
+     "favorite": false,
+     "tags": [],
+     "deleted": true,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "username": "d",
+      "password": "remote-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "empty-string-field",
+   "base": [
+    {
+     "id": "aaaa0011-0000-4000-8000-000000000011",
+     "type": "password",
+     "title": "空字段",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0011-0000-4000-8000-000000000011",
+     "type": "password",
+     "title": "空字段",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "",
+      "password": "local-pw"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0011-0000-4000-8000-000000000011",
+     "type": "password",
+     "title": "空字段",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "username": "u",
+      "password": "p0"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  },
+  {
+   "name": "history-null-old-and-unknown-field",
+   "base": [
+    {
+     "id": "aaaa0005-0000-4000-8000-000000000005",
+     "type": "password",
+     "title": "历史混合",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 1000,
+     "fields": {
+      "username": "h",
+      "password": "p0",
+      "history": "[{\"t\":1,\"a\":\"修改密码\",\"old\":null,\"x\":1},{\"t\":2,\"a\":\"修改密码\"},{\"t\":3,\"a\":\"同步覆盖\",\"old\":\"y\"}]"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "local": [
+    {
+     "id": "aaaa0005-0000-4000-8000-000000000005",
+     "type": "password",
+     "title": "历史混合",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 2000,
+     "fields": {
+      "username": "h",
+      "password": "local-pw",
+      "history": "[{\"t\":1,\"a\":\"修改密码\",\"old\":null,\"x\":1},{\"t\":2,\"a\":\"修改密码\"},{\"t\":3,\"a\":\"同步覆盖\",\"old\":\"y\"}]"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ],
+   "remote": [
+    {
+     "id": "aaaa0005-0000-4000-8000-000000000005",
+     "type": "password",
+     "title": "历史混合",
+     "favorite": false,
+     "tags": [],
+     "deleted": false,
+     "createdAt": 1000,
+     "updatedAt": 3000,
+     "fields": {
+      "username": "h",
+      "password": "remote-pw",
+      "history": "[{\"t\":1,\"a\":\"修改密码\",\"old\":null,\"x\":1},{\"t\":2,\"a\":\"修改密码\"},{\"t\":3,\"a\":\"同步覆盖\",\"old\":\"y\"}]"
+     },
+     "entries": [],
+     "noteOrder": null
+    }
+   ]
+  }
+ ]
+}
