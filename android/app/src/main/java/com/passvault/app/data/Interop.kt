@@ -238,6 +238,9 @@ object Interop {
                 )
             }
         }
+        // 与扩展端 parseBwJsonItem 一致：显式 null / 空字符串字段不留在模型里，
+        // 否则同一份导出在两端/再读回 KDBX 后指纹不同，合并时会被误判成双方都改了
+        item.fields.keys.removeAll { item.fields[it].isNullOrBlank() }
         // 时间戳沿用文件里的（官方导出带 creationDate/revisionDate）；没有就置 0，
         // 让合并按「只补回本地缺少的条目」处理——绝不把导入时刻当成最新修改覆盖本地。
         item.createdAt = parseIsoMillis(obj.opt("creationDate")) ?: 0L
@@ -382,6 +385,8 @@ object Interop {
             parseCsvFields(col(row, "fields")).forEach { (k, v) ->
                 item.entries.add(FieldEntry(k, v, false))
             }
+            // 与扩展端 importCsv 一致：空列不留在 fields 里（url/username/password 等）
+            item.fields.keys.removeAll { item.fields[it].isNullOrBlank() }
             // CSV 没有时间来源：置 0，重复导入只补缺不覆盖本地较新的内容
             item.createdAt = 0L
             item.updatedAt = 0L

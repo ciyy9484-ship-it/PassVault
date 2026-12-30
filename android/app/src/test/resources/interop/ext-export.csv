@@ -1,0 +1,23 @@
+folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp
+工作,1,login,GitHub 🎉,"备注 第一行
+第二行, ""引号""","PIN: 1234
+recovery: abc-123
+~PVCSV1~MTE65bim5YaS5Y-355qE5a2X5q61OiBrZXl2OjEKbGluZTI",0,https://github.com/login?x=1&y=2,alice@example.com,"p@ss""w:o rd
+line2",otpauth://totp/GitHub%20%F0%9F%8E%89?secret=JBSWY3DPEHPK3PXP
+work,0,note,我的笔记 📝,"# 标题
+正文
+- [ ] todo",来源: 手动,0,,,,
+,0,login,招行卡,卡备注,"bank: CMB
+cardNumber: 6225888800001234
+cvv: 123
+pin: 654321
+holder: 张三
+expiry: 12/29",0,,,,
+,0,login,银行账户,开户行,"accountNumber: 1234567890
+bankName: ICBC",0,,,,
+,0,login,身份证,,"documentNumber: 110101199001011234
+fullName: 张三",0,,,,
+ops,0,login,宝塔面板,,"host: 1.2.3.4
+port: 8888",0,https://1.2.3.4:8888,admin,pw,
+,1,login,自定义条目,自定义备注,"k1: v1
+k2: v2",0,,,,

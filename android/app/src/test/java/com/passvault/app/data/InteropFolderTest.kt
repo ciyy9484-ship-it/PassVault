@@ -4,6 +4,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -258,6 +259,29 @@ class InteropFolderTest {
             ]}
         """.trimIndent()
         assertTrue(Interop.importBitwardenJson(legacy).single().entries.any { it.key == "PIN" && it.value == "1234" && it.secret })
+    }
+
+    @Test
+    fun `json and csv import drop empty fields like the extension does`() {
+        // 扩展端导入 JSON/CSV 会删掉空字段；Android 端保留空字段会让同一份导出的条目指纹与
+        // 扩展/再读回的 KDBX 不一致，合并时可能被误判成「双方都改了」而复制出冲突副本
+        val json = """
+            {"encrypted":false,"items":[
+              {"id":"e1","type":1,"name":"空字段登录","login":{"username":null,"password":"p","uris":null}}
+            ]}
+        """.trimIndent()
+        val fromJson = Interop.importBitwardenJson(json).single()
+        assertFalse(fromJson.fields.containsKey("username"))
+        assertFalse(fromJson.fields.containsKey("url"))
+        assertEquals("p", fromJson.fields["password"])
+
+        val csv = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n" +
+            ",0,login,空字段CSV,,,0,,only-user,,\n"
+        val fromCsv = Interop.importCsv(csv).single()
+        assertFalse(fromCsv.fields.containsKey("url"))
+        assertFalse(fromCsv.fields.containsKey("password"))
+        assertFalse(fromCsv.fields.containsKey("totpSecret"))
+        assertEquals("only-user", fromCsv.fields["username"])
     }
 
     @Test

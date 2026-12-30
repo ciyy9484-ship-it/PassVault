@@ -1,0 +1,244 @@
+{
+  "encrypted": false,
+  "folders": [
+    {
+      "id": "工作",
+      "name": "工作"
+    },
+    {
+      "id": "work",
+      "name": "work"
+    },
+    {
+      "id": "ops",
+      "name": "ops"
+    },
+    {
+      "id": "old",
+      "name": "old"
+    }
+  ],
+  "items": [
+    {
+      "id": "11111111-2222-4333-8444-555555555555",
+      "folderId": "工作",
+      "type": 1,
+      "name": "GitHub 🎉",
+      "notes": "备注 第一行\n第二行, \"引号\"",
+      "favorite": true,
+      "login": {
+        "username": "alice@example.com",
+        "password": "p@ss\"w:o rd\nline2",
+        "totp": "otpauth://totp/GitHub%20%F0%9F%8E%89?secret=JBSWY3DPEHPK3PXP",
+        "uris": [
+          {
+            "uri": "https://github.com/login?x=1&y=2"
+          }
+        ]
+      },
+      "fields": [
+        {
+          "name": "PIN",
+          "value": "1234",
+          "type": 1
+        },
+        {
+          "name": "recovery",
+          "value": "abc-123",
+          "type": 0
+        },
+        {
+          "name": "带冒号的字段: key",
+          "value": "v:1\nline2",
+          "type": 0
+        }
+      ],
+      "creationDate": "2024-12-30T12:00:00.000Z",
+      "revisionDate": "2024-12-30T12:00:01.000Z"
+    },
+    {
+      "id": "note-1",
+      "folderId": "work",
+      "type": 2,
+      "name": "我的笔记 📝",
+      "notes": "# 标题\n正文\n- [ ] todo",
+      "favorite": false,
+      "secureNote": {
+        "type": 0
+      },
+      "fields": [
+        {
+          "name": "来源",
+          "value": "手动",
+          "type": 0
+        }
+      ],
+      "creationDate": "2024-12-30T12:00:02.000Z",
+      "revisionDate": "2024-12-30T12:00:03.000Z"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "folderId": null,
+      "type": 1,
+      "name": "招行卡",
+      "notes": "卡备注",
+      "favorite": false,
+      "login": {
+        "username": null,
+        "password": null,
+        "totp": null,
+        "uris": null
+      },
+      "fields": [
+        {
+          "name": "bank",
+          "value": "CMB",
+          "type": 0
+        },
+        {
+          "name": "cardNumber",
+          "value": "6225888800001234",
+          "type": 1
+        },
+        {
+          "name": "cvv",
+          "value": "123",
+          "type": 1
+        },
+        {
+          "name": "pin",
+          "value": "654321",
+          "type": 1
+        },
+        {
+          "name": "holder",
+          "value": "张三",
+          "type": 0
+        },
+        {
+          "name": "expiry",
+          "value": "12/29",
+          "type": 0
+        }
+      ],
+      "creationDate": "2024-12-30T12:00:04.000Z",
+      "revisionDate": "2024-12-30T12:00:05.000Z"
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "folderId": null,
+      "type": 1,
+      "name": "银行账户",
+      "notes": "开户行",
+      "favorite": false,
+      "login": {
+        "username": null,
+        "password": null,
+        "totp": null,
+        "uris": null
+      },
+      "fields": [
+        {
+          "name": "accountNumber",
+          "value": "1234567890",
+          "type": 1
+        },
+        {
+          "name": "bankName",
+          "value": "ICBC",
+          "type": 0
+        }
+      ],
+      "creationDate": "2024-12-30T12:00:06.000Z",
+      "revisionDate": "2024-12-30T12:00:07.000Z"
+    },
+    {
+      "id": "44444444-4444-4444-8444-444444444444",
+      "folderId": null,
+      "type": 1,
+      "name": "身份证",
+      "notes": null,
+      "favorite": false,
+      "login": {
+        "username": null,
+        "password": null,
+        "totp": null,
+        "uris": null
+      },
+      "fields": [
+        {
+          "name": "documentNumber",
+          "value": "110101199001011234",
+          "type": 1
+        },
+        {
+          "name": "fullName",
+          "value": "张三",
+          "type": 0
+        }
+      ],
+      "creationDate": "2024-12-30T12:00:08.000Z",
+      "revisionDate": "2024-12-30T12:00:09.000Z"
+    },
+    {
+      "id": "55555555-5555-4555-8555-555555555555",
+      "folderId": "ops",
+      "type": 1,
+      "name": "宝塔面板",
+      "notes": null,
+      "favorite": false,
+      "login": {
+        "username": "admin",
+        "password": "pw",
+        "totp": null,
+        "uris": [
+          {
+            "uri": "https://1.2.3.4:8888"
+          }
+        ]
+      },
+      "fields": [
+        {
+          "name": "host",
+          "value": "1.2.3.4",
+          "type": 0
+        },
+        {
+          "name": "port",
+          "value": "8888",
+          "type": 0
+        }
+      ],
+      "creationDate": "2024-12-30T12:00:10.000Z",
+      "revisionDate": "2024-12-30T12:00:11.000Z"
+    },
+    {
+      "id": "66666666-6666-4666-8666-666666666666",
+      "folderId": null,
+      "type": 1,
+      "name": "自定义条目",
+      "notes": "自定义备注",
+      "favorite": true,
+      "login": {
+        "username": null,
+        "password": null,
+        "totp": null,
+        "uris": null
+      },
+      "fields": [
+        {
+          "name": "k1",
+          "value": "v1",
+          "type": 0
+        },
+        {
+          "name": "k2",
+          "value": "v2",
+          "type": 1
+        }
+      ],
+      "creationDate": "2024-12-30T12:00:12.000Z",
+      "revisionDate": "2024-12-30T12:00:13.000Z"
+    }
+  ]
+}

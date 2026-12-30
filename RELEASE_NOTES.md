@@ -1,3 +1,17 @@
+# PassVault v1.17.25
+
+Android 端修复 Bitwarden JSON / CSV 导入残留空字段（与扩展端、KDBX 读回形态不一致）的问题，并补充跨端互操作回归测试。
+
+## 修复
+
+- **Bitwarden JSON / CSV 导入留下空字段**：`Interop.parseBwJsonItem` 与 `Interop.importCsv` 会把空字符串写进 `fields`（例如 `login.username` 为 null 的登录条目留下 `username: ""`，CSV 的空列留下 `url: ""` / `password: ""`），而扩展端导入会删掉空字段、KDBX 读回也会过滤空值。结果同一份导出在 Android 导入后条目指纹与扩展/再读回的 KDBX 不一致：CSV 导入后在收敛前编辑该条目再同步，会被三方合并误判成「双方都改了」而复制出多余的冲突副本。现在两端导入都清理空字段（与扩展 `importBitwardenJson` / `importCsv` 行为一致）。
+
+## 测试
+
+- Android 单测 357 → 362 项全过：`InteropFolderTest` 新增 JSON/CSV 导入空字段清理回归；新增 `CrossEndInteropTest`（4 项）用扩展 0.4.22 实际导出的 Bitwarden JSON / CSV / KDBX 样本验证跨端互操作与「保存-重开-再保存」幂等。
+- 扩展端改动见 ext-v0.4.23 条目（9 套件 715 项全过）。
+- 发版产物验收与真机（MuMu 模拟器）实测见 TEST_LEDGER.md。
+
 # PassVault ext-v0.4.23
 
 浏览器扩展 v0.4.23：修复 popup「备份与导入导出」自动识别 KDBX 文件失败（文件头魔数写错）与不支持 MOVE 的 WebDAV 服务器每次上传残留临时文件两处问题。
