@@ -1,3 +1,16 @@
+# PassVault v1.17.17
+
+Android 端补齐「确认密码」字段识别（重复密码 / retype / reenter / again / password2 等写法），避免自动填充把已存登录密码填进注册或改密页的确认密码框。浏览器扩展同步发布 v0.4.13。
+
+## 修复
+
+- **确认密码框被当成普通密码框**：`AutofillParser.passwordRole` 只识别 `confirm`/`repeat`/`确认`/`再次输入`，遇到中文「重复密码」「请再次输入密码」或英文 `retype_password`、`password_again`、`password2` 等常见写法会返回普通 `PASSWORD` 角色，被收进 `passwordIds`，自动填充时把已存登录密码填进注册/改密页的确认密码框。现在补充这些确认密码关键词，统一归为 `CONFIRM`（不再参与已存密码填充，与扩展端同步修复）。
+
+## 测试
+
+- Android 单元测试 350 项全过（`BrowserLoginTest` 新增 `重复密码`、`请再次输入密码`、`retype_password`、`password_again`、`password2` 均识别为 `CONFIRM` 断言）。
+- 扩展端 `fields` 75 → 80 项（9 套件共 630 项全过），与 Android 端同步修复。
+
 # PassVault ext-v0.4.13
 
 浏览器扩展 v0.4.13：补齐「确认密码」字段识别（重复密码 / retype / reenter / again / password2 等写法），避免把已存登录密码填进注册或改密页的确认密码框。Android 端同步发布 v1.17.17。

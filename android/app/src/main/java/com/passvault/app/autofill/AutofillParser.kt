@@ -249,7 +249,9 @@ internal object AutofillParser {
     internal fun passwordRole(signals: List<String>): PasswordRole {
         val text = signals.joinToString(" ").lowercase().replace("-", "").replace("_", "").replace(" ", "")
         return when {
-            "confirm" in text || "repeat" in text || "确认" in text || "再次输入" in text -> PasswordRole.CONFIRM
+            "confirm" in text || "repeat" in text || "retype" in text || "reenter" in text || "again" in text ||
+                "password2" in text || "确认" in text || "再次输入" in text || "重复" in text || "再输入" in text ->
+                PasswordRole.CONFIRM
             "newpassword" in text || "newpwd" in text || "新密码" in text -> PasswordRole.NEW
             "currentpassword" in text || "oldpassword" in text || "旧密码" in text || "原密码" in text -> PasswordRole.CURRENT
             else -> PasswordRole.PASSWORD
