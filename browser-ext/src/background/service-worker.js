@@ -1130,6 +1130,7 @@ async function uploadVaultWithRetry(dav, buildVault, password, binaryOps) {
       } catch (_) {
         builtOffline = null;
       }
+      if (builtOffline && builtOffline.error) return { ok: false, error: builtOffline.error };
       return {
         ok: false,
         error: '读取远端失败：' + e.message,
@@ -1156,7 +1157,7 @@ async function uploadVaultWithRetry(dav, buildVault, password, binaryOps) {
         changed: false,
         itemId: built.itemId,
         extra: built.extra,
-        vault: baseVault,
+        vault: built.vault || baseVault,
         // 把这次已经下载的字节带回给 syncNow 刷缓存，避免未变化时再 GET 一次（省一半下载流量）
         kdbx: remote ? toBase64(remote.bytes) : null,
         etag: remote && remote.etag,
@@ -1201,15 +1202,19 @@ async function saveLoginInner(payload) {
   const cfg = await getConfig();
   const prefs = await getPrefs();
   const pending = await getPendingBinaries();
+  const base = await getBaseHashes();
   const dav = cfg.davUrl && prefs.autoSync !== false ? makeDav(cfg) : null;
 
   if (dav) {
     const out = await uploadVaultWithRetry(
       dav,
       async (baseVault) => {
-        const vault = normalizeVault(baseVault || JSON.parse(JSON.stringify(session.vault)));
+        const local = normalizeVault(JSON.parse(JSON.stringify(session.vault)));
+        const vault = baseVault ? normalizeVault(await mergeVaults(local, baseVault, base)) : local;
         const applied = applyLogin(vault, payload);
-        return { ...applied, vault };
+        if (applied.error) return { error: applied.error };
+        const mergedChanged = baseVault ? await vaultsDiffer(vault, baseVault) : false;
+        return { ...applied, changed: !!applied.changed || mergedChanged, vault };
       },
       session.password,
       pending,
@@ -1428,9 +1433,10 @@ async function mutateVaultInner(buildFn, options) {
         }
         const built = (await buildFn(vault)) || {};
         if (built.error) return { error: built.error };
+        const mergedChanged = baseVault ? await vaultsDiffer(vault, baseVault) : false;
         vault.rev = (vault.rev || 1) + 1;
         vault.updatedAt = Date.now();
-        return { changed: built.changed !== false, vault, extra: built };
+        return { changed: built.changed !== false || mergedChanged, vault, extra: built };
       },
       session.password,
       binaryOps,

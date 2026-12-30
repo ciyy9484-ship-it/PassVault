@@ -540,6 +540,96 @@ async function main() {
       assert(s2.ok && s2.action === 'up-to-date', '冲突解决后再次同步 up-to-date');
     }
 
+    console.log('[4f] 离线保存后恢复在线：save-login / 无变化操作不丢本地未同步修改');
+    {
+      await sendToSw({
+        type: 'pv:config-save',
+        config: { davUrl: 'http://127.0.0.1:1', davUser: '', davPass: '', davDir: 'passvault' },
+      });
+      const offA = await sendToSw({
+        type: 'pv:save-login',
+        payload: { origin: 'https://offline-keep.example.com', username: 'keep', password: 'keep-pw' },
+      });
+      assert(offA.ok && offA.changed && offA.created && /本地缓存/.test(offA.warning || ''), '离线保存新登录写入本地缓存');
+      await sendToSw({
+        type: 'pv:config-save',
+        config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' },
+      });
+      const onB = await sendToSw({
+        type: 'pv:save-login',
+        payload: { origin: 'https://online-second.example.com', username: 'on2', password: 'on2-pw' },
+      });
+      assert(onB.ok && onB.changed && onB.created, '恢复在线后 save-login 保存第二条登录成功');
+      const curF = await dav.getKdbx();
+      const rvF = await kdbx.decode(toArrayBuffer(curF.bytes), PASSWORD);
+      const keepA = rvF.items.find((i) => (i.fields || {}).url === 'https://offline-keep.example.com');
+      const secondB = rvF.items.find((i) => (i.fields || {}).url === 'https://online-second.example.com');
+      assert(!!keepA && keepA.fields.password === 'keep-pw', 'save-login 合并后离线保存的条目仍保留并上传');
+      assert(!!secondB, 'save-login 新条目已上传');
+
+      await sendToSw({
+        type: 'pv:config-save',
+        config: { davUrl: 'http://127.0.0.1:1', davUser: '', davPass: '', davDir: 'passvault' },
+      });
+      const offC = await sendToSw({
+        type: 'pv:save-login',
+        payload: { origin: 'https://offline-noop.example.com', username: 'noop', password: 'noop-pw' },
+      });
+      assert(offC.ok && offC.changed && offC.created, '离线保存第三条登录');
+      await sendToSw({
+        type: 'pv:config-save',
+        config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' },
+      });
+      const noop = await sendToSw({ type: 'pv:item-favorite', id: '00000000-0000-0000-0000-000000000000' });
+      assert(noop.ok === true, '对不存在条目切换收藏返回 ok');
+      const curG = await dav.getKdbx();
+      const rvG = await kdbx.decode(toArrayBuffer(curG.bytes), PASSWORD);
+      assert(
+        rvG.items.some((i) => (i.fields || {}).url === 'https://offline-noop.example.com'),
+        '无变化操作后离线保存的条目仍保留并上传',
+      );
+      const syncF = await sendToSw({ type: 'pv:sync' });
+      assert(syncF.ok && syncF.action === 'up-to-date', '合并上传后同步 up-to-date');
+    }
+
+    console.log('[4g] 离线 + 同账号多条（ambiguous）保存登录返回失败，不谎报已保存');
+    {
+      const dup1 = await sendToSw({
+        type: 'pv:save-login',
+        payload: { origin: 'https://dup-origin.example.com', username: 'dup', password: 'dup-p1' },
+      });
+      assert(dup1.ok && dup1.created, '创建 dup 第一条');
+      const dup2 = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: {
+          id: crypto.randomUUID(),
+          type: 'password',
+          title: 'Dup2',
+          favorite: false,
+          tags: [],
+          fields: { username: 'dup', password: 'dup-p2', url: 'https://dup-origin.example.com' },
+          entries: [],
+        },
+      });
+      assert(dup2.ok, '创建同 origin 同账号第二条');
+      await sendToSw({
+        type: 'pv:config-save',
+        config: { davUrl: 'http://127.0.0.1:1', davUser: '', davPass: '', davDir: 'passvault' },
+      });
+      const ambOff = await sendToSw({
+        type: 'pv:save-login',
+        payload: { origin: 'https://dup-origin.example.com', username: 'dup', password: 'dup-p3' },
+      });
+      assert(ambOff.ok === false && /多个同账号/.test(ambOff.error || ''), '离线 ambiguous 返回失败：' + JSON.stringify(ambOff));
+      await sendToSw({
+        type: 'pv:config-save',
+        config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' },
+      });
+      const syncAmb = await sendToSw({ type: 'pv:sync' });
+      assert(syncAmb.ok && syncAmb.action === 'up-to-date', 'ambiguous 后同步仍 up-to-date');
+    }
+
     console.log('[5] 锁定与本地导入');
     const locked = await sendToSw({ type: 'pv:lock' });
     assert(locked.ok === true, '锁定成功');

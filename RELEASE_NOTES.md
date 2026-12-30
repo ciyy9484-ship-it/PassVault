@@ -1,3 +1,17 @@
+# PassVault ext-v0.4.14
+
+浏览器扩展 v0.4.14：修复本地未同步修改（离线保存的条目）在恢复在线后被 `save-login` 或无变化操作覆盖丢失的问题，以及离线时保存登录失败却谎报「已保存到本地缓存」。
+
+## 修复
+
+- **离线保存的条目在恢复在线后保存登录时丢失**：`saveLoginInner` 的 WebDAV 分支直接基于远端 KDBX 应用登录修改（`baseVault || session.vault`），没有像 `mutateVault` / `syncNow` 那样先做三方合并；离线保存到本地缓存的条目在恢复在线后触发一次「保存登录」就会被远端内容覆盖并丢失。现在先 `mergeVaults(session.vault, baseVault, base)` 再应用登录，合并结果与远端不同时也会上传（避免「登录未变化」时丢弃本地未同步修改）。
+- **无变化操作（changed=false）丢失本地未同步修改**：`mutateVaultInner` 的 `changed` 只看本次操作是否修改，合并后的本地未同步修改不会触发上传，随后 `uploadVaultWithRetry` 用远端字节刷新缓存并把远端版本写回会话，离线保存的条目在下次同步时被当作「未改动的本地内容」跟随删除。现在合并结果与远端有差异即上传；`uploadVaultWithRetry` 未变化分支返回合并后的 vault。
+- **离线时保存登录失败却返回成功**：`uploadVaultWithRetry` 的离线分支忽略 `buildVault(null)` 的 `error`，`saveLoginInner` 看到带 `vault` 的失败结果仍走「已保存到本地缓存」返回 `ok:true`（例如同 origin 同账号多条条目 ambiguous 时离线保存登录谎报成功、实际未保存）。现在离线构建出错直接返回错误。
+
+## 测试
+
+- 扩展端 `service-worker` 套件 175 → 187 项（新增 `[4f]` 离线保存 → 恢复在线后 `save-login` / 无变化操作均保留本地未同步修改并上传；`[4g]` 离线 ambiguous 返回失败），9 套件共 642 项全部通过（fields 80、vault-ops 97、favicon 35、update 32、kdbx-roundtrip 45、webdav 22、edge-cases 78、service-worker 187、browser-e2e 66）。
+
 # PassVault v1.17.17
 
 Android 端补齐「确认密码」字段识别（重复密码 / retype / reenter / again / password2 等写法），避免自动填充把已存登录密码填进注册或改密页的确认密码框。浏览器扩展同步发布 v0.4.13。
