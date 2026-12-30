@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2026-12-30 21:45 (+08:00)
+更新时间：2026-12-30 22:45 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2026-12-30 21:45–22:45 | 第 5 轮 | D 异常（必选，按上轮建议）：Android 解锁冷却墙钟改单调时钟（16384 改系统时间 ±1h 实测不绕过/不延长）+ KDBX/.pvault 导出兜底补测（2861B/3050B，扩展可解）。F 安全（主攻）：自动锁定单调时钟、日志脱敏扫描、FLAG_SECURE、剪贴板清除核对。G（必选）：扩展 .pvault ↔ Android VaultCrypto 解密往返一致 | 修 1 个问题（v1.17.28）；两端全绿（扩展 756、Android 381）；模拟器 16384 实测通过 |
 | 2026-12-30 21:10–22:20 | 第 4 轮 | E 升级与迁移（主攻）：KDBX 3.1/4.0 旧库两端读取（无 PV_*）、.pvault 迭代数、配置默认值核对。G（必选）：外部 KDBX 3.1 两端导入 id 一致（扩展 base64 vs Android hex → 已修）。C（必选）：配置/偏好保存与清空并发，清空后残留 pvConfig/pvPrefs → 已修 | 修 2 个问题（ext-v0.4.26）；两端全绿（扩展 756、Android 376）；Android 无产品改动（v1.17.27）；模拟器导入 KDBX 3.1 实测成功 |
 | 2026-12-30 20:39–21:12 | 第 3 轮 | H 规模性能（主攻）：2000 条库两端基准（见性能基线）；B：畸形 Markdown 发现 O(n²) 并修复。G（必选）：两端 Md.plain/extractImageIds 10 样本一致、mergeVaults 分支一致。D（必选）：SAF 导出改 MediaStore.Downloads 兜底实测成功 | 修 2 个问题（ext-v0.4.25、v1.17.27）；两端全绿（扩展 739、Android 373）；SAF 系统层已兜底 |
 | 2026-12-30 20:09–20:40 | 第 2 轮 | G 跨端互操作（必选）：畸形 Bitwarden JSON 两端逐条一致；otpauth fragment 动态码一致。C 并发（必选）：慢 WebDAV 下同步与清空并发。B fuzz（主攻）：畸形 JSON 字段类型、otpauth 编码。F：清空数据后会话不复活 | 修 3 个问题（ext-v0.4.24 ×2、v1.17.26 ×2）；两端全绿（扩展 733、Android 365）；SAF 导出 0 字节仍复现（MuMu 系统层） |
@@ -19,6 +20,7 @@
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
 | 历史修复（台账建立前） | 见 RELEASE_NOTES.md（v1.17.22–v1.17.24、ext-v0.4.22 及之前） | — | — |
+| Android 解锁失败冷却按墙钟 `Prefs.unlockUntil` 计时，改系统时间往后拨可绕过 30 秒冷却、往前拨会延长冷却 | `unlockUntil` 存 `System.currentTimeMillis()`，`unlockWithPassword` 用墙钟比较 | 1db20e0 | v1.17.28 |
 | 外部 KeePass 旧库（KDBX 3.1/4.0，无 PV_Id）导入后条目 id 两端不一致（扩展 base64、Android 小写 hex UUID），再导出往返 id 漂移 | 扩展 kdbx.js 用 String(entry.uuid)（base64），base64 id 再导出被 uuidForItemId 走 MD5 派生新 UUID | 6ec6cda | ext-v0.4.26 |
 | 配置/偏好保存与清空本机数据并发时，清空后仍残留 pvConfig / pvPrefs | pv:config-save / pv:prefs-save / pv:pending-save / pv:clear-pending-save / pv:clipboard-* 不在 withVaultWriteLock 写锁里 | 6ec6cda | ext-v0.4.26 |
 | 笔记 Markdown/图片引用在未闭合引用上 O(n²) 回溯卡死（420KB `![a](x` 重复：扩展 render 7.3s、Android extractImageIds 72s） | 正则 `[^)\s]+`/`[^)]*` 能越过下一个 `![`/`[` 扫到串尾 | 01f9cf6(E)、24c9109(A) | ext-v0.4.25 / v1.17.27 |
@@ -33,6 +35,8 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2026-12-30 | F 安全与隐私 | 自动锁定用单调时钟；AppLog 调用点扫描无密码/密钥/refresh token 明文；3 个 Activity 按 blockCapture 设 FLAG_SECURE；copySensitive 标 IS_SENSITIVE 定时清除、锁库/清空调 clearSensitiveClipboard | 源码核对 Ui.kt/App.kt/AppLog.kt；进程被杀 Handler 清除丢失记候选 |
+| 2026-12-30 | G 跨端互操作 | 扩展 .pvault（ext-export.pvault，登录+笔记）→ Android `VaultCrypto.decrypt` 字段/entries/标签/时间戳一致 → Android 再导出 .pvault → 扩展 `pvlt.js` 解回一致（878B/2 条） | `interop/gen-pvault.mjs`、`interop/verify-android-pvault.mjs`、`interop/pvault-interop.txt`；CrossEndInteropTest 381 项全过 |
 | 2026-12-30 | E 兼容与迁移 | KDBX 3.1/4.0 旧库两端可读：扩展 decode 与 Android KdbxVault.decodeResult 还原字段/时间/标签/受保护 PIN/otpauth；.pvault 迭代数范围两端同为 10000..2000000；扩展 getConfig/getPrefs 与 Android Prefs 缺字段默认值核对 | kdbx-compat/；CrossEndInteropTest 376 项全过 |
 | 2026-12-30 | C 并发 Android | `syncNow` 的 session/authGeneration、`SyncMergeSession` 412 重试基线、`bwRequestMutex`/`bwSessionEpoch`、`writeCache` 的 generation+mutex | 源码核对 App.kt / VaultStore.kt；全量 365 通过 |
 | 2026-12-30 | B 畸形 KDBX/缓存 | `decodeResult` 单条损坏只跳过；`PV_Data` 非法 JSON 回退空；`VaultCrypto.decrypt` 校验长度/魔数/版本/迭代数 | 源码核对 VaultCrypto.kt / KdbxVault.kt；全量 365 通过 |
@@ -45,15 +49,16 @@
 ## 未修候选
 | 日期 | 现象 | 复现脚本 | 状态 |
 |---|---|---|---|
+| 2026-12-30 | Android 剪贴板定时清除靠主线程 Handler.postDelayed：复制密码后进程被杀/设备休眠时 45 秒清除不执行（剪贴板保留明文） | 复制密码后强杀 App 等 45 秒看剪贴板 | 未修：需 AlarmManager/前台服务或锁屏广播，下轮 F/D 候选 |
 | 2026-12-30 | 扩展 `pv:config-save`（切换/修改 WebDAV 配置）不在写锁里，与在途同步/解锁并发时可能以旧配置写回 | 慢 WebDAV 下改配置并同步 | 已修（ext-v0.4.26，6ec6cda）：本地写 handler 全进写锁，并发清空不残留 pvConfig/pvPrefs |
-| 2026-12-30 | Android 解锁失败冷却用墙钟 `Prefs.unlockUntil`，改系统时间可绕过或延长 | 解锁页多次输错后改系统时间 | 未修：需改时间权限，低概率，下轮 D/F |
+| 2026-12-30 | Android 解锁失败冷却用墙钟 `Prefs.unlockUntil`，改系统时间可绕过或延长 | 解锁页多次输错后改系统时间 | 已修（v1.17.28，1db20e0）：单调时钟 + 旧墙钟值迁移；16384 实测改时间 ±1h 不绕过/不延长 |
 
 ## 下轮建议（每轮开场必看，最新的在最上面）
 > 每轮结束把「下轮建议主攻维度 + 具体候选」写在这里，并删掉上一轮那行（只保留最近 1~2 条建议，避免堆积）。
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 4 轮 → 第 5 轮 | D/F 异常与安全 + E 补测 | 未修候选：Android 解锁冷却墙钟改单调时钟；KDBX/.pvault 导出兜底补测（runExport 同一路径）；扩展 pv:export 与保存/锁定并发；必选仍要 G×1 + C/D×1 |
+| 第 5 轮 → 第 6 轮 | F 安全与隐私（补 ⬜/◐ 子项）+ C 并发（双端同时改同一条目/分组合并） | 候选：Android 剪贴板清除进程被杀丢失；锁定后自动填充立即失效实测；切后台/锁屏自动锁定 UI 实测；双端同时改不同/同一条目后合并一致性（G 子项 ⬜）；必选仍要 G×1 + C/D×1 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -85,10 +90,10 @@
 | C | 双端同时改同一条目/分组 | ⬜ | — | 未覆盖 |
 | D 环境与异常 | WebDAV MOVE 不可用回退 | ✅ | 第 1 轮 | ext-v0.4.23 临时文件清理回归 |
 | D | 未配置 WebDAV 点同步 | ✅ | 第 1 轮 | toast 不崩溃 |
-| D | SAF 导出权限（0 字节） | ✅ | 第 3 轮 | 已回退 MediaStore |
+| D | SAF 导出权限（0 字节） | ✅ | 第 5 轮 | MediaStore 兜底；KDBX 2861B / .pvault 3050B 实测 |
 | D | 断网/弱网/超时/远端 5xx | ⬜ | — | 未覆盖 |
 | D | 令牌过期、存储只读/写满 | ⬜ | — | 未覆盖 |
-| D | 系统时间跳变、跨时区 | ◐ | 第 4 轮 | 只发现解锁冷却用墙钟（未修） |
+| D | 系统时间跳变、跨时区 | ✅ | 第 5 轮 | 解锁冷却单调时钟，16384 改时间 ±1h 实测 |
 | D | 输入法遮挡、软键盘切换 | ⬜ | — | 未覆盖 |
 | E 升级与迁移 | KDBX 3.1/4.0 旧库两端读取 | ✅ | 第 4 轮 | cross-end 376 项 |
 | E | 外部 KeePass 库 id 对齐 | ✅ | 第 4 轮 | 6ec6cda |
@@ -99,18 +104,19 @@
 | E | 降级安装行为 | ⬜ | — | 未覆盖 |
 | E | 旧版数据目录多版本连续升级 | ⬜ | — | 未覆盖 |
 | F 安全与隐私 | 清空数据后会话不复活 | ✅ | 第 2 轮 | service-worker 216 项并发清空用例 |
-| F | 剪贴板定时清除 | ⬜ | — | 未覆盖 |
-| F | 切后台/锁屏自动锁定 | ⬜ | — | 未覆盖 |
+| F | 剪贴板定时清除 | ◐ | 第 5 轮 | 扩展/Android 实现核对；Android 进程被杀丢失记候选 |
+| F | 切后台/锁屏自动锁定 | ◐ | 第 5 轮 | shouldAutoLock 单调时钟核对；UI 实测未做 |
 | F | 锁定后自动填充立即失效 | ⬜ | — | 未覆盖 |
-| F | 日志/崩溃不吐明文密钥 | ◐ | 第 1 轮 | 抽查；未系统扫描 |
+| F | 日志/崩溃不吐明文密钥 | ✅ | 第 5 轮 | AppLog 调用点扫描无明文密钥 |
 | F | 导出文件权限与落盘位置 | ◐ | 第 3 轮 | SAF 兜底已测 |
-| F | FLAG_SECURE 生效 | ◐ | 第 1 轮 | 截图全黑佐证 |
+| F | FLAG_SECURE 生效 | ✅ | 第 5 轮 | MainActivity/两个 Activity 按 blockCapture 设置 |
 | F | 内存残留密钥、TOTP 窗口容错 | ⬜ | — | 未覆盖 |
 | G 跨端互操作 | 导出→导入→再导出字段一致 | ✅ | 第 1 轮 | CrossEndInteropTest |
 | G | 畸形数据两端解析一致 | ✅ | 第 2 轮 | bw-malformed |
 | G | 两端同时改不同条目后合并 | ⬜ | — | 未覆盖（只做了源码对比） |
 | G | 两端同时改同一条目冲突处理 | ⬜ | — | 未覆盖 |
 | G | 字节级往返 + 保存-重开-再保存幂等 | ✅ | 第 1 轮 | CrossEndInteropTest 往返断言 |
+| G | .pvault 扩展↔Android 解密往返 | ✅ | 第 5 轮 | ext-export.pvault + Android 再导出扩展可解 |
 | H 规模与性能 | 2000 条库两端性能基准 | ✅ | 第 3 轮 | 见性能基线 |
 | H | 批量导入 500 条、大附件 | ⬜ | — | 未覆盖 |
 | H | APK 冷启动、常驻内存峰值 | ⬜ | — | 未覆盖 |
@@ -125,7 +131,7 @@
 | J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 1–4 轮 | 每轮发版必做 |
 | J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 1–4 轮 | 每轮发版必做 |
 
-**覆盖率速查（每轮更新）**：✅ 已验证 21 项 / ◐ 部分 7 项 / ⬜ 未覆盖 32 项（共 60 子项）；未覆盖率 53%，优先补 ⬜。
+**覆盖率速查（每轮更新）**：✅ 已验证 25 项 / ◐ 部分 6 项 / ⬜ 未覆盖 30 项（共 61 子项）；未覆盖率 49%，优先补 ⬜。
 
 ## flaky 用例
 | 用例 | 现象 | 处理 |
@@ -140,12 +146,13 @@
 ## 两端测试总数基线
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 376 | 2026-12-30 | v1.17.27 / versionCode 105 |
+| Android 单测 | 381 | 2026-12-30 | v1.17.28 / versionCode 106 |
 | 浏览器扩展 | 756（9 套件：fields 80 / vault-ops 119 / favicon 35 / update 32 / kdbx-roundtrip 67 / webdav 51 / edge-cases 82 / service-worker 216 / browser-e2e 74） | 2026-12-30 | 0.4.26 |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2026-12-30 | 1db20e0(A) | v1.17.28 | run 52763988137 ✓ | APK digest 90009692… 一致、签名 a071dacd…、16384 versionName 1.17.28/106 覆盖安装保留数据；Release 同含扩展 zip v0.4.26 digest 01bc2b43… 与 dist 17/17 一致；16384 实测：冷却 ±1h 不绕过/不延长、KDBX/.pvault 兜底 2861B/3050B 可解、无 FATAL/ANR；证据 round-20261230-2145/ |
 | 2026-12-30 | 6ec6cda(E) | ext-v0.4.26 | ext run 52759489492 ✓ | ext zip digest 7b755723… 一致、manifest 0.4.26、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.25）；Android 无新包（v1.17.27）；16384 导入 kdbx31-external.kdbx 后缓存 13 条，外部登录/笔记 id 与扩展一致、无 FATAL/ANR；证据 round-20261230-2110/ |
 | 2026-12-30 | c56b854(E)、b2d4e43(A) | ext-v0.4.24、v1.17.26 | ext run 52748605700 ✓；v1.17.26 run 52749148875 ✓ | ext digest 8912771f… 一致、manifest 0.4.24、雨见 16 文件与 dist 一致；APK digest cf3b22e5… 一致、签名 a071dacd…、16384 versionName 1.17.26/104、无 FATAL/ANR；证据 round-20261230-2009/ |
 | 2026-12-30 | e1d1288(E)、8e5759f(A) | ext-v0.4.23、v1.17.25 | ext run 52743069501 ✓；v1.17.25 run 52743568910 ✓ | ext digest 4157e27f… 一致、manifest 0.4.23；APK digest 0d2b23b1… 一致、签名 a071dacd…、16384 versionName 1.17.25/103、无 FATAL/ANR；证据 round-20261230-1932/ |
