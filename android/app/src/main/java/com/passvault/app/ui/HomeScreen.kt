@@ -937,6 +937,10 @@ private fun TotpFlatCode(secret: String) {
     }
 }
 
+/** 笔记筛选弹窗各分类的计数：全部只数笔记类型（与 NoteGrid 的过滤一致），其余按类型 */
+internal fun noteCategoryCount(items: List<VaultItem>, cat: String): Int =
+    items.count { !it.deleted && (if (cat == "all") it.type in NOTES_TYPES else it.type == cat) }
+
 @Composable
 private fun NotesTab(padding: androidx.compose.foundation.layout.PaddingValues) {
     var searchOn by remember { mutableStateOf(false) }
@@ -991,7 +995,7 @@ private fun NotesTab(padding: androidx.compose.foundation.layout.PaddingValues) 
             val cats = listOf("all") + NOTES_TYPES
             cats.forEach { cat ->
                 val on = filter == cat && !onlyFav
-                val count = v?.items?.count { !it.deleted && (cat == "all" || it.type == cat) } ?: 0
+                val count = v?.let { noteCategoryCount(it.items, cat) } ?: 0
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

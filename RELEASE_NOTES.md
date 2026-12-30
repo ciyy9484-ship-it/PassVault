@@ -1,3 +1,15 @@
+# PassVault v1.17.18
+
+Android 端修复笔记页「筛选分类」弹窗里「全部」计数包含密码条目的问题（列表只显示笔记类型，计数却把所有未删除条目都算进去）。
+
+## 修复
+
+- **笔记筛选「全部」计数偏大**：`HomeScreen.kt` 的 `NotesTab` 筛选弹窗用 `!it.deleted && (cat == "all" || it.type == cat)` 统计，`cat == "all"` 时把所有未删除条目（密码 / 银行卡 / 银行账户 / 证件等非笔记类型）都算进去，而 `NoteGrid` 的「全部」只列 `NOTES_TYPES`（面板 / VPS / 域名 / 证书 / 笔记 / 自定义），数字与网格实际条目数不符。现在抽出 `noteCategoryCount(items, cat)`：`all` 只统计笔记类型，其余按类型统计，与列表过滤保持一致。
+
+## 测试
+
+- Android 单元测试 350 → 352 项全过（新增 `NoteCategoryCountTest`：`all` 只数笔记类型并排除回收站条目；各笔记分类按类型计数）。
+
 # PassVault ext-v0.4.15
 
 浏览器扩展 v0.4.15：修复注册/改密页的「确认密码 / 新密码」框被自动填充或手动填充进已存登录密码的问题，与 Android 端 passwordRole 行为对齐（new / confirm 不参与已存密码填充）。
