@@ -1,3 +1,17 @@
+# PassVault ext-v0.4.25
+
+浏览器扩展 v0.4.25：修复笔记 Markdown 渲染与图片引用提取在未闭合引用文本上的 O(n²) 回溯（420KB 笔记卡 7 秒+），并在笔记编辑移除图片时用同样的线性正则。
+
+## 修复
+
+- **未闭合的 `![alt](monica-image://x` / `[a](https://x` 重复文本让渲染和保存卡死**：`markdown.js` 的 `IMAGE_RE` / `LINK_RE` 与 `plain()` 去标记正则、`types.js` 的 `IMAGE_REF_RE` 用的是 `[^)\s]+` / `[^)]*`，能越过下一个 `![` / `[` 一路扫到串尾：每个起点都扫一遍 → O(n²)。实测 420KB 的 `![a](monica-image://x` 重复文本 `md.render` 卡 7.3 秒、`extractImageIds`（保存/同步编码每次调用）卡 7.5 秒、`[a](https://x` 重复文本 `md.render` 卡 4.5 秒。现在图片 id 与链接 URL 都排除 `[ ] )` 与空白（`[` 作为停止符把每次匹配限制在一段内），同样输入降到 1~4ms；非法图片 id 字符仍由 `safeId` 过滤（既有渲染行为不变）；`extractImageIds` 去重改用 Set（5000 个不同 id 45ms → 2ms）；popup 移除图片引用时的动态正则同样排除 `[`。
+
+## 测试
+
+- 扩展 9 套件 733 → 739 项全过（`vault-ops` 113 → 119：新增未闭合图片/链接引用的线性耗时断言，修前 7.3s / 4.5s / 3.2s / 7.3s 四项失败，修后 1~4ms）。
+- Android 端本轮改动见 v1.17.27 条目。
+- 发版产物验收与真机（MuMu 模拟器）实测见 TEST_LEDGER.md。
+
 # PassVault v1.17.26
 
 Android 端修复 Bitwarden JSON 导入对畸形字段过于严格（整条被丢或整个导入失败）与 otpauth TOTP URI 的 `#fragment` / 百分号编码 label 处理错误，两处都与扩展端对齐。

@@ -265,19 +265,24 @@
 
   // ---------- 笔记图片 / 附件（对齐 Android KdbxVault / NoteAtts / NoteImages / NoteFiles） ----------
 
-  // 字符类排除 [ 和 ]，避免大量 "![" 时回溯成 O(n²)（与 markdown.js 的 IMAGE_RE 一致）
-  const IMAGE_REF_RE = /!\[(?:[^\[\]]*)\]\(monica-image:\/\/([^)\s]+)\)/g;
+  // 字符类排除 [ 和 ]，图片 id 也排除 [ ]：未闭合的 `![a](monica-image://x` 重复出现时，
+  // `[^)\s]+` 会越过下一个 `![` 一路扫到串尾 → O(n²)（420KB 卡 7 秒）
+  const IMAGE_REF_RE = /!\[(?:[^\[\]]*)\]\(monica-image:\/\/([^)\s\[\]]+)\)/g;
   const IMAGE_BINARY_PREFIX = 'img-';
   const ATT_BINARY_PREFIX = 'att-';
 
   function extractImageIds(content) {
     const out = [];
+    const seen = new Set();
     const s = String(content || '');
     let m;
     IMAGE_REF_RE.lastIndex = 0;
     while ((m = IMAGE_REF_RE.exec(s))) {
       const id = String(m[1] || '').trim();
-      if (id && !out.includes(id)) out.push(id);
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
     }
     return out;
   }

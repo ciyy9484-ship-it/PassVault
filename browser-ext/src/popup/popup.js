@@ -1462,7 +1462,7 @@ import '../lib/types.js';
       del.addEventListener('click', () => {
         const ta = $('edit-content');
         const cur = ta ? ta.value : e.content;
-        const re = new RegExp('!\\[[^\\]]*\\]\\(monica-image://' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\)', 'g');
+        const re = new RegExp('!\\[[^\\[\\]]*\\]\\(monica-image://' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\)', 'g');
         e.content = cur.replace(re, '').replace(/\n{3,}/g, '\n\n');
         if (ta) ta.value = e.content;
         renderEditMedia();

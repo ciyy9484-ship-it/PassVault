@@ -153,6 +153,27 @@ async function main() {
   assert(!xss.includes('<script>') && !xss.includes('onerror="alert'), 'HTML 与属性注入被转义');
   assert(!/href="javascript/i.test(xss), 'javascript: 链接不生成 href');
   assert(md.render('---') === '<hr>', '水平线');
+  // H 性能回归：未闭合的图片/链接引用重复出现时不能 O(n²)（420KB 输入修前 7 秒+；保存笔记每次都会 extractImageIds）
+  const hostileImg = '![a](monica-image://x'.repeat(20000);
+  let t0 = Date.now();
+  const hostileHtml = md.render(hostileImg);
+  const imgMs = Date.now() - t0;
+  assert(imgMs < 1000 && !hostileHtml.includes('<img'), '未闭合图片引用 420KB 渲染线性耗时（' + imgMs + 'ms）');
+  const hostileLink = '[a](https://x'.repeat(20000);
+  t0 = Date.now();
+  const linkHtml = md.render(hostileLink);
+  const linkMs = Date.now() - t0;
+  assert(linkMs < 1000 && !linkHtml.includes('<a '), '未闭合链接引用 260KB 渲染线性耗时（' + linkMs + 'ms）');
+  t0 = Date.now();
+  const hostilePlain = md.plain(hostileLink);
+  const plainMs = Date.now() - t0;
+  assert(hostilePlain === hostileLink && plainMs < 1000, '未闭合链接引用 plain 线性耗时（' + plainMs + 'ms）');
+  assert(md.plain(hostileImg) === hostileImg, '未闭合图片引用 plain 原样保留');
+  t0 = Date.now();
+  const hostileIds = types.extractImageIds(hostileImg);
+  const idsMs = Date.now() - t0;
+  assert(hostileIds.length === 0 && idsMs < 1000, 'extractImageIds 未闭合引用线性耗时（' + idsMs + 'ms）');
+  assert(md.render('![](monica-image://ok_1-A)').includes('data-img-id="ok_1-A"'), '合法图片 id（字母数字下划线连字符）仍正常渲染');
 
   console.log('[7] interop：Bitwarden JSON / CSV 往返');
   const vault = {
