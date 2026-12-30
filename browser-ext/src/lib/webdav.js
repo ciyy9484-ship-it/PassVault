@@ -409,12 +409,26 @@
       if (createOnly) {
         const meta = await this.metaOf(this.kdbxUrl());
         if (meta) throw new DavError(412, '文件已被其他设备创建（412），本次未覆盖；请重新同步合并');
-        const h = new Headers();
-        h.set('If-None-Match', '*');
-        const resp = await this.request(this.kdbxUrl(), 'PUT', b, h);
-        if (resp.status === 412) throw new DavError(412, '文件已被其他设备创建（412），本次未覆盖；请重新同步合并');
-        if (!resp.ok) throw new DavError(resp.status, friendly(resp.status, '上传'));
-        await resp.arrayBuffer().catch(() => {});
+        const putOnce = async () => {
+          const h = new Headers();
+          h.set('If-None-Match', '*');
+          const resp = await this.request(this.kdbxUrl(), 'PUT', b, h);
+          await resp.arrayBuffer().catch(() => {});
+          if (resp.status === 412) throw new DavError(412, '文件已被其他设备创建（412），本次未覆盖；请重新同步合并');
+          if (!resp.ok) throw new DavError(resp.status, friendly(resp.status, '上传'));
+        };
+        try {
+          await putOnce();
+        } catch (e) {
+          // 「目录已存在」缓存可能过期（目录被外部删了）：清掉缓存重试一次
+          if (e instanceof DavError && (e.code === 404 || e.code === 409)) {
+            dirReady.delete(this.dirKey());
+            await this.ensureDir();
+            await putOnce();
+          } else {
+            throw e;
+          }
+        }
         return await this.verifyUploaded(async () => this.deleteQuiet(this.kdbxUrl()));
       }
 

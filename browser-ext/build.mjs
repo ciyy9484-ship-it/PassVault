@@ -26,6 +26,7 @@ const STATIC_FILES = [
   'background/offscreen.html',
   'popup/popup.html',
   'popup/popup.css',
+  'popup/tablet.js',
   'options/options.html',
   'content/content.css',
 ];

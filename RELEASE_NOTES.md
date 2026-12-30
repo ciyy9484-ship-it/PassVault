@@ -1,3 +1,22 @@
+# PassVault ext-v0.4.22
+
+浏览器扩展 v0.4.22：修复平板布局检测内联脚本被 MV3 CSP 阻止（0.4.21 平板优化实际从未生效）与非触屏桌面被误判为平板两处问题；编辑页已选标签 chips 可直接点击打开「关联标签」面板；保存 / 改主密码上传后复用校验响应头元数据，进一步减少一次 PROPFIND。
+
+## 修复
+
+- **平板布局检测被 CSP 阻止（0.4.21 平板优化实际未生效）**：0.4.21 在 `popup.html` 头部用内联 `<script>` 检测 `screen` 并给 `<html>` 加 `tablet` 类，但 MV3 扩展页 CSP（`script-src 'self'`）禁止内联脚本，脚本被浏览器直接拦截，`html.tablet` 永远不会加，440×600 平板 popup 与放大控件从未生效。现将检测移到外部脚本 `popup/tablet.js`（`build.mjs` 加入静态文件列表），`popup.html` 改为 `<script src="tablet.js"></script>`。
+- **非触屏桌面误触发平板布局**：原判定只看屏幕短边 ≥ 600px，1080p 无触屏桌面也会被套上 440×600 平板布局。现在要求 `navigator.maxTouchPoints > 0` 且屏幕短边 ≥ 600px 才启用（手机 / 平板触屏生效，普通桌面保持 360×580）。
+- **编辑页已选标签 chips 可直接点开标签面板**：点已选 chips 即打开「关联标签」底部面板（对齐 Android 1.17.21 行为），不再只能点右侧「选择标签 / 编辑」按钮。
+
+## 优化
+
+- **上传后元数据复用**：`putKdbx` 返回 `{ etag, lastModified }`（来自回读校验 GET 响应头，拿不到才 PROPFIND），改主密码（`changePasswordInner`）与保存登录 / 编辑保存都直接复用，省掉一次 PROPFIND。
+- **「目录已存在」缓存失效重试**：`createOnly` 首次上传遇到 404/409 时清掉目录缓存、重新 `MKCOL` 后重试一次（目录被外部删除的场景）。
+
+## 测试
+
+- 扩展端 `browser-e2e` 71 → 74 项（新增：CDP 注入 `maxTouchPoints = 0` 模拟 1920×1080 非触屏桌面 → 不启用平板、保持 360×580；触屏 + 800×1280 → 启用平板 440×600；点击已选 chips 重新打开面板 + 点遮罩关闭），9 套件共 712 项全部通过（fields 80、vault-ops 99、favicon 35、update 32、kdbx-roundtrip 55、webdav 50、edge-cases 82、service-worker 205、browser-e2e 74）。
+
 # PassVault ext-v0.4.21
 
 浏览器扩展 v0.4.21：编辑页改为与 Android 1.17.21 一致的「关联标签」底部选择面板；保存密码链路提速（省一次重复解密、回读校验只读文件头、备份与上传并行、复用校验响应头元数据、缓存已确认目录）；扩展图标换成 APK 当前的「湖青 · 密码卡片」图标；平板端 popup 与设置页显示优化。

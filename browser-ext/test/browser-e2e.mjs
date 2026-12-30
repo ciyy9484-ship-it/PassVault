@@ -661,6 +661,11 @@ async function main() {
         3000,
         '面板保存回写编辑页 chips',
       );
+      await p.eval(`document.querySelector('.tag-edit-chips .tag-chip').click()`);
+      await waitFor(async () => (await p.eval(`!!document.querySelector('.tag-sheet-overlay')`)), 3000, '点击已选标签再次打开面板');
+      assert((await p.eval(`document.querySelectorAll('.tag-option.on').length`)) === 2, '再次打开面板时已选标签保持选中');
+      await p.eval(`document.querySelector('.tag-sheet-overlay').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
+      await waitFor(async () => (await p.eval(`!document.querySelector('.tag-sheet-overlay')`)), 3000, '点击遮罩关闭面板');
       await p.eval(`document.getElementById('btn-edit-save').click()`);
       await waitFor(async () => (await p.eval(`document.getElementById('list').textContent.includes('E2E 新站点')`)), 8000, '新条目出现在列表');
       assert(true, '新建密码条目（面板选标签）后列表出现 E2E 新站点');
@@ -761,6 +766,56 @@ async function main() {
         const decTag = await kdbx.decode(toArrayBuffer(remoteTag.bytes), PASSWORD);
         const itTag = decTag.items.find((i) => i.title === 'E2E 新站点');
         assert(!!itTag && !itTag.tags.includes('e2e') && itTag.tags.includes('测试'), 'WebDAV 上的 KDBX 已移除 e2e 标签');
+      }
+
+      // 平板检测（tablet.js 外部脚本，扩展 CSP 禁止内联脚本）：
+      // 非触屏桌面（1920×1080）保持 360×580；触屏 + 屏幕短边 ≥ 600 启用 440×600
+      {
+        const probe = async (metrics, touch, noTouch) => {
+          const pt = await openTab('about:blank');
+          await pt.send('Emulation.setDeviceMetricsOverride', metrics);
+          if (touch) await pt.send('Emulation.setTouchEmulationEnabled', touch);
+          if (noTouch) {
+            // headless Edge 默认 maxTouchPoints=10（模拟触屏）：用 CDP 注入脚本模拟非触屏桌面
+            await pt.send('Page.enable');
+            await pt.send('Page.addScriptToEvaluateOnNewDocument', {
+              source:
+                "try { Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: function () { return 0; }, configurable: true }); } catch (e) {}" +
+                "try { Object.defineProperty(navigator, 'maxTouchPoints', { value: 0, configurable: true }); } catch (e) {}",
+            });
+          }
+          await pt.send('Page.navigate', { url: 'chrome-extension://' + extId + '/popup/popup.html' });
+          await waitFor(
+            async () => (await pt.eval(`location.href.includes('popup/popup.html') && document.readyState === 'complete' && !!document.getElementById('app')`)),
+            10000,
+            '模拟 popup 加载',
+          );
+          const info = JSON.parse(
+            await pt.eval(
+              `JSON.stringify({ mtp: navigator.maxTouchPoints, min: Math.min(screen.width, screen.height), on: document.documentElement.classList.contains('tablet'), w: getComputedStyle(document.body).width, h: getComputedStyle(document.body).height })`,
+            ),
+          );
+          pt.close();
+          return info;
+        };
+        const deskInfo = await probe(
+          { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false, screenWidth: 1920, screenHeight: 1080 },
+          null,
+          true,
+        );
+        assert(
+          deskInfo.mtp === 0 && deskInfo.on === false && deskInfo.w === '360px',
+          '桌面（非触屏）popup 保持 360×580，不误触发平板布局：' + JSON.stringify(deskInfo),
+        );
+        const tabInfo = await probe(
+          { width: 800, height: 1280, deviceScaleFactor: 1, mobile: true, screenWidth: 800, screenHeight: 1280 },
+          { enabled: true, maxTouchPoints: 5 },
+          false,
+        );
+        assert(
+          tabInfo.on === true && tabInfo.w === '440px' && tabInfo.h === '600px',
+          '触屏 + 屏幕短边 ≥ 600 时启用平板布局 440×600：' + JSON.stringify(tabInfo),
+        );
       }
 
       await p.eval(`document.getElementById('btn-pwgen').click()`);

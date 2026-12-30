@@ -1376,8 +1376,12 @@ import '../lib/types.js';
       } else {
         const chips = el('div', 'tag-edit-chips');
         for (const t of curTags) {
-          const chip = el('span', 'tag-chip', t);
+          const chip = el('span', 'tag-chip tag-chip-click', t);
           chip.title = t;
+          chip.addEventListener('click', () => {
+            captureEditForm();
+            openTagSheet();
+          });
           chips.appendChild(chip);
         }
         tagRow.appendChild(chips);

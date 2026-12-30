@@ -492,6 +492,7 @@ nav#bottom-nav {
 .tag-edit-empty { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
 .tag-edit-chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; max-height: 96px; overflow-y: auto; }
 .tag-edit-chips .tag-chip { margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-edit-chips .tag-chip-click { cursor: pointer; }
 .tag-edit-btn { flex: none; }
 
 /* 关联标签底部面板（对齐 Android TagPickerSheet） */

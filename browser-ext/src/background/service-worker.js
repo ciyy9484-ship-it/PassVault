@@ -1752,13 +1752,13 @@ async function changePasswordInner(msg) {
   if (!enc.ok) return enc;
   if (dav) {
     try {
-      await dav.putKdbx(fromBase64(enc.kdbx), {
+      const putMeta = await dav.putKdbx(fromBase64(enc.kdbx), {
         ifMatch: remote ? remote.etag : null,
         ifUnmodifiedSince: remote && !remote.etag ? remote.lastModified : null,
         createOnly: !remote,
         expectedSha256: remote ? remote.sha256 || null : null,
       });
-      const meta = await dav.metaOf(dav.kdbxUrl());
+      const meta = putMeta && (putMeta.etag || putMeta.lastModified) ? putMeta : await dav.metaOf(dav.kdbxUrl());
       etag = (meta && meta.etag) || null;
       lastModified = (meta && meta.lastModified) || (remote && remote.lastModified) || null;
     } catch (e) {
