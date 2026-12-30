@@ -1,0 +1,673 @@
+{
+ "generatedBy": "browser-ext 0.4.29 src/lib/totp.js",
+ "cases": [
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": 1700000019,
+   "code": "367665"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": 1700000020,
+   "code": "367665"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": 1700000029,
+   "code": "367665"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": 1700000030,
+   "code": "367665"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": 2147483647,
+   "code": "583145"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": 4102444800,
+   "code": "573258"
+  },
+  {
+   "secret": "jbsw y3dp ehpk 3pxp",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "jbsw y3dp ehpk 3pxp",
+   "at": 1700000019,
+   "code": "367665"
+  },
+  {
+   "secret": "jbsw y3dp ehpk 3pxp",
+   "at": 1700000020,
+   "code": "367665"
+  },
+  {
+   "secret": "jbsw y3dp ehpk 3pxp",
+   "at": 1700000029,
+   "code": "367665"
+  },
+  {
+   "secret": "jbsw y3dp ehpk 3pxp",
+   "at": 1700000030,
+   "code": "367665"
+  },
+  {
+   "secret": "jbsw y3dp ehpk 3pxp",
+   "at": 2147483647,
+   "code": "583145"
+  },
+  {
+   "secret": "jbsw y3dp ehpk 3pxp",
+   "at": 4102444800,
+   "code": "573258"
+  },
+  {
+   "secret": "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub",
+   "at": 1700000019,
+   "code": "367665"
+  },
+  {
+   "secret": "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub",
+   "at": 1700000020,
+   "code": "367665"
+  },
+  {
+   "secret": "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub",
+   "at": 1700000029,
+   "code": "367665"
+  },
+  {
+   "secret": "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub",
+   "at": 1700000030,
+   "code": "367665"
+  },
+  {
+   "secret": "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub",
+   "at": 2147483647,
+   "code": "583145"
+  },
+  {
+   "secret": "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub",
+   "at": 4102444800,
+   "code": "573258"
+  },
+  {
+   "secret": "otpauth://totp/%E5%BE%AE%E4%BF%A1:user?SECRET=GEZDGNBVGY3TQOJQ&Issuer=WeChat",
+   "at": 1700000000,
+   "code": "017492"
+  },
+  {
+   "secret": "otpauth://totp/%E5%BE%AE%E4%BF%A1:user?SECRET=GEZDGNBVGY3TQOJQ&Issuer=WeChat",
+   "at": 1700000019,
+   "code": "907147"
+  },
+  {
+   "secret": "otpauth://totp/%E5%BE%AE%E4%BF%A1:user?SECRET=GEZDGNBVGY3TQOJQ&Issuer=WeChat",
+   "at": 1700000020,
+   "code": "907147"
+  },
+  {
+   "secret": "otpauth://totp/%E5%BE%AE%E4%BF%A1:user?SECRET=GEZDGNBVGY3TQOJQ&Issuer=WeChat",
+   "at": 1700000029,
+   "code": "907147"
+  },
+  {
+   "secret": "otpauth://totp/%E5%BE%AE%E4%BF%A1:user?SECRET=GEZDGNBVGY3TQOJQ&Issuer=WeChat",
+   "at": 1700000030,
+   "code": "907147"
+  },
+  {
+   "secret": "otpauth://totp/%E5%BE%AE%E4%BF%A1:user?SECRET=GEZDGNBVGY3TQOJQ&Issuer=WeChat",
+   "at": 2147483647,
+   "code": "507318"
+  },
+  {
+   "secret": "otpauth://totp/%E5%BE%AE%E4%BF%A1:user?SECRET=GEZDGNBVGY3TQOJQ&Issuer=WeChat",
+   "at": 4102444800,
+   "code": "149829"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP#frag",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP#frag",
+   "at": 1700000019,
+   "code": "367665"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP#frag",
+   "at": 1700000020,
+   "code": "367665"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP#frag",
+   "at": 1700000029,
+   "code": "367665"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP#frag",
+   "at": 1700000030,
+   "code": "367665"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP#frag",
+   "at": 2147483647,
+   "code": "583145"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP#frag",
+   "at": 4102444800,
+   "code": "573258"
+  },
+  {
+   "secret": "otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP&issuer=Steam",
+   "at": 1700000000,
+   "code": "2KM2P"
+  },
+  {
+   "secret": "otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP&issuer=Steam",
+   "at": 1700000019,
+   "code": "3D7YK"
+  },
+  {
+   "secret": "otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP&issuer=Steam",
+   "at": 1700000020,
+   "code": "3D7YK"
+  },
+  {
+   "secret": "otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP&issuer=Steam",
+   "at": 1700000029,
+   "code": "3D7YK"
+  },
+  {
+   "secret": "otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP&issuer=Steam",
+   "at": 1700000030,
+   "code": "3D7YK"
+  },
+  {
+   "secret": "otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP&issuer=Steam",
+   "at": 2147483647,
+   "code": "5CQGY"
+  },
+  {
+   "secret": "otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP&issuer=Steam",
+   "at": 4102444800,
+   "code": "B5TMP"
+  },
+  {
+   "secret": "otpauth://totp/%53team:user?secret=JBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "2KM2P"
+  },
+  {
+   "secret": "otpauth://totp/%53team:user?secret=JBSWY3DPEHPK3PXP",
+   "at": 1700000019,
+   "code": "3D7YK"
+  },
+  {
+   "secret": "otpauth://totp/%53team:user?secret=JBSWY3DPEHPK3PXP",
+   "at": 1700000020,
+   "code": "3D7YK"
+  },
+  {
+   "secret": "otpauth://totp/%53team:user?secret=JBSWY3DPEHPK3PXP",
+   "at": 1700000029,
+   "code": "3D7YK"
+  },
+  {
+   "secret": "otpauth://totp/%53team:user?secret=JBSWY3DPEHPK3PXP",
+   "at": 1700000030,
+   "code": "3D7YK"
+  },
+  {
+   "secret": "otpauth://totp/%53team:user?secret=JBSWY3DPEHPK3PXP",
+   "at": 2147483647,
+   "code": "5CQGY"
+  },
+  {
+   "secret": "otpauth://totp/%53team:user?secret=JBSWY3DPEHPK3PXP",
+   "at": 4102444800,
+   "code": "B5TMP"
+  },
+  {
+   "secret": "steam://JBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "2KM2P"
+  },
+  {
+   "secret": "steam://JBSWY3DPEHPK3PXP",
+   "at": 1700000019,
+   "code": "3D7YK"
+  },
+  {
+   "secret": "steam://JBSWY3DPEHPK3PXP",
+   "at": 1700000020,
+   "code": "3D7YK"
+  },
+  {
+   "secret": "steam://JBSWY3DPEHPK3PXP",
+   "at": 1700000029,
+   "code": "3D7YK"
+  },
+  {
+   "secret": "steam://JBSWY3DPEHPK3PXP",
+   "at": 1700000030,
+   "code": "3D7YK"
+  },
+  {
+   "secret": "steam://JBSWY3DPEHPK3PXP",
+   "at": 2147483647,
+   "code": "5CQGY"
+  },
+  {
+   "secret": "steam://JBSWY3DPEHPK3PXP",
+   "at": 4102444800,
+   "code": "B5TMP"
+  },
+  {
+   "secret": "steam://MDEyMzQ1Njc4OWFiY2RlZg==",
+   "at": 1700000000,
+   "code": "8CNXV"
+  },
+  {
+   "secret": "steam://MDEyMzQ1Njc4OWFiY2RlZg==",
+   "at": 1700000019,
+   "code": "PDGF7"
+  },
+  {
+   "secret": "steam://MDEyMzQ1Njc4OWFiY2RlZg==",
+   "at": 1700000020,
+   "code": "PDGF7"
+  },
+  {
+   "secret": "steam://MDEyMzQ1Njc4OWFiY2RlZg==",
+   "at": 1700000029,
+   "code": "PDGF7"
+  },
+  {
+   "secret": "steam://MDEyMzQ1Njc4OWFiY2RlZg==",
+   "at": 1700000030,
+   "code": "PDGF7"
+  },
+  {
+   "secret": "steam://MDEyMzQ1Njc4OWFiY2RlZg==",
+   "at": 2147483647,
+   "code": "WC6HK"
+  },
+  {
+   "secret": "steam://MDEyMzQ1Njc4OWFiY2RlZg==",
+   "at": 4102444800,
+   "code": "WYY7V"
+  },
+  {
+   "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+   "at": 1700000000,
+   "code": "921300"
+  },
+  {
+   "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+   "at": 1700000019,
+   "code": "732303"
+  },
+  {
+   "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+   "at": 1700000020,
+   "code": "732303"
+  },
+  {
+   "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+   "at": 1700000029,
+   "code": "732303"
+  },
+  {
+   "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+   "at": 1700000030,
+   "code": "732303"
+  },
+  {
+   "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+   "at": 2147483647,
+   "code": "703886"
+  },
+  {
+   "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+   "at": 4102444800,
+   "code": "612575"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP=",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP=",
+   "at": 1700000019,
+   "code": "367665"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP=",
+   "at": 1700000020,
+   "code": "367665"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP=",
+   "at": 1700000029,
+   "code": "367665"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP=",
+   "at": 1700000030,
+   "code": "367665"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP=",
+   "at": 2147483647,
+   "code": "583145"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP=",
+   "at": 4102444800,
+   "code": "573258"
+  },
+  {
+   "secret": "INVALID!@#$",
+   "at": 1700000000,
+   "code": "136550"
+  },
+  {
+   "secret": "INVALID!@#$",
+   "at": 1700000019,
+   "code": "283885"
+  },
+  {
+   "secret": "INVALID!@#$",
+   "at": 1700000020,
+   "code": "283885"
+  },
+  {
+   "secret": "INVALID!@#$",
+   "at": 1700000029,
+   "code": "283885"
+  },
+  {
+   "secret": "INVALID!@#$",
+   "at": 1700000030,
+   "code": "283885"
+  },
+  {
+   "secret": "INVALID!@#$",
+   "at": 2147483647,
+   "code": "383512"
+  },
+  {
+   "secret": "INVALID!@#$",
+   "at": 4102444800,
+   "code": "525666"
+  },
+  {
+   "secret": "AAAA",
+   "at": 1700000000,
+   "code": "501315"
+  },
+  {
+   "secret": "AAAA",
+   "at": 1700000019,
+   "code": "647021"
+  },
+  {
+   "secret": "AAAA",
+   "at": 1700000020,
+   "code": "647021"
+  },
+  {
+   "secret": "AAAA",
+   "at": 1700000029,
+   "code": "647021"
+  },
+  {
+   "secret": "AAAA",
+   "at": 1700000030,
+   "code": "647021"
+  },
+  {
+   "secret": "AAAA",
+   "at": 2147483647,
+   "code": "281811"
+  },
+  {
+   "secret": "AAAA",
+   "at": 4102444800,
+   "code": "155191"
+  },
+  {
+   "secret": "otpauth://totp/no-secret?issuer=x",
+   "at": 1700000000,
+   "code": null
+  },
+  {
+   "secret": "otpauth://totp/no-secret?issuer=x",
+   "at": 1700000019,
+   "code": null
+  },
+  {
+   "secret": "otpauth://totp/no-secret?issuer=x",
+   "at": 1700000020,
+   "code": null
+  },
+  {
+   "secret": "otpauth://totp/no-secret?issuer=x",
+   "at": 1700000029,
+   "code": null
+  },
+  {
+   "secret": "otpauth://totp/no-secret?issuer=x",
+   "at": 1700000030,
+   "code": null
+  },
+  {
+   "secret": "otpauth://totp/no-secret?issuer=x",
+   "at": 2147483647,
+   "code": null
+  },
+  {
+   "secret": "otpauth://totp/no-secret?issuer=x",
+   "at": 4102444800,
+   "code": null
+  },
+  {
+   "secret": "otpauth://totp/x?secret=",
+   "at": 1700000000,
+   "code": null
+  },
+  {
+   "secret": "otpauth://totp/x?secret=",
+   "at": 1700000019,
+   "code": null
+  },
+  {
+   "secret": "otpauth://totp/x?secret=",
+   "at": 1700000020,
+   "code": null
+  },
+  {
+   "secret": "otpauth://totp/x?secret=",
+   "at": 1700000029,
+   "code": null
+  },
+  {
+   "secret": "otpauth://totp/x?secret=",
+   "at": 1700000030,
+   "code": null
+  },
+  {
+   "secret": "otpauth://totp/x?secret=",
+   "at": 2147483647,
+   "code": null
+  },
+  {
+   "secret": "otpauth://totp/x?secret=",
+   "at": 4102444800,
+   "code": null
+  },
+  {
+   "secret": "  JBSWY3DPEHPK3PXP  ",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "  JBSWY3DPEHPK3PXP  ",
+   "at": 1700000019,
+   "code": "367665"
+  },
+  {
+   "secret": "  JBSWY3DPEHPK3PXP  ",
+   "at": 1700000020,
+   "code": "367665"
+  },
+  {
+   "secret": "  JBSWY3DPEHPK3PXP  ",
+   "at": 1700000029,
+   "code": "367665"
+  },
+  {
+   "secret": "  JBSWY3DPEHPK3PXP  ",
+   "at": 1700000030,
+   "code": "367665"
+  },
+  {
+   "secret": "  JBSWY3DPEHPK3PXP  ",
+   "at": 2147483647,
+   "code": "583145"
+  },
+  {
+   "secret": "  JBSWY3DPEHPK3PXP  ",
+   "at": 4102444800,
+   "code": "573258"
+  },
+  {
+   "secret": "steam://jbswy3dpehpk3pxp",
+   "at": 1700000000,
+   "code": "QPPMD"
+  },
+  {
+   "secret": "steam://jbswy3dpehpk3pxp",
+   "at": 1700000019,
+   "code": "R5V3X"
+  },
+  {
+   "secret": "steam://jbswy3dpehpk3pxp",
+   "at": 1700000020,
+   "code": "R5V3X"
+  },
+  {
+   "secret": "steam://jbswy3dpehpk3pxp",
+   "at": 1700000029,
+   "code": "R5V3X"
+  },
+  {
+   "secret": "steam://jbswy3dpehpk3pxp",
+   "at": 1700000030,
+   "code": "R5V3X"
+  },
+  {
+   "secret": "steam://jbswy3dpehpk3pxp",
+   "at": 2147483647,
+   "code": "F4Q5K"
+  },
+  {
+   "secret": "steam://jbswy3dpehpk3pxp",
+   "at": 4102444800,
+   "code": "CXPDY"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&secret=GEZDGNBVGY3TQOJQ",
+   "at": 1700000000,
+   "code": "017492"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&secret=GEZDGNBVGY3TQOJQ",
+   "at": 1700000019,
+   "code": "907147"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&secret=GEZDGNBVGY3TQOJQ",
+   "at": 1700000020,
+   "code": "907147"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&secret=GEZDGNBVGY3TQOJQ",
+   "at": 1700000029,
+   "code": "907147"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&secret=GEZDGNBVGY3TQOJQ",
+   "at": 1700000030,
+   "code": "907147"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&secret=GEZDGNBVGY3TQOJQ",
+   "at": 2147483647,
+   "code": "507318"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&secret=GEZDGNBVGY3TQOJQ",
+   "at": 4102444800,
+   "code": "149829"
+  }
+ ],
+ "remaining": [
+  {
+   "at": 0,
+   "remaining": 30
+  },
+  {
+   "at": 1,
+   "remaining": 29
+  },
+  {
+   "at": 29,
+   "remaining": 1
+  },
+  {
+   "at": 30,
+   "remaining": 30
+  },
+  {
+   "at": 31,
+   "remaining": 29
+  },
+  {
+   "at": 59,
+   "remaining": 1
+  },
+  {
+   "at": 60,
+   "remaining": 30
+  },
+  {
+   "at": 1700000019,
+   "remaining": 21
+  },
+  {
+   "at": 1700000020,
+   "remaining": 20
+  }
+ ]
+}

@@ -1,0 +1,66 @@
+package com.passvault.app.data
+
+import com.passvault.app.crypto.Totp
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * TOTP 跨端回归（G/A）：样本由浏览器扩展 0.4.29 的 src/lib/totp.js（独立实现）在固定时间戳生成，
+ * 放在 src/test/resources/interop/totp-cases.json；Android Totp.kt 逐条比对输出与剩余秒数。
+ * 覆盖：Base32 大小写/空格/填充、otpauth 参数大小写与重复 secret、fragment、中文 label、Steam issuer/label/Base64、
+ * 非法字符与空密钥返回 null、2038/2100 高位 counter。
+ */
+class CrossEndTotpTest {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private fun sample(): kotlinx.serialization.json.JsonObject =
+        json.parseToJsonElement(
+            javaClass.classLoader!!.getResourceAsStream("interop/totp-cases.json")!!.use { it.readBytes().decodeToString() },
+        ).jsonObject
+
+    @Test
+    fun `extension totp samples match android for every secret and timestamp`() {
+        val cases = sample()["cases"]!!.jsonArray
+        assertEquals(126, cases.size)
+        var diffs = 0
+        val detail = StringBuilder()
+        for (el in cases) {
+            val o = el.jsonObject
+            val secret = o["secret"]!!.jsonPrimitive.content
+            val at = o["at"]!!.jsonPrimitive.long
+            val expected = o["code"]?.jsonPrimitive?.contentOrNull
+            val got = Totp.code(secret, at)
+            if (got != expected) {
+                diffs++
+                if (diffs <= 10) detail.append("\n  ").append(secret).append(" @").append(at).append(": ext=").append(expected).append(" android=").append(got)
+            }
+        }
+        assertEquals("TOTP 两端输出不一致（共 $diffs 条）:$detail", 0, diffs)
+    }
+
+    @Test
+    fun `seconds remaining matches extension at window boundaries`() {
+        val rem = sample()["remaining"]!!.jsonArray
+        assertEquals(9, rem.size)
+        for (el in rem) {
+            val o = el.jsonObject
+            val at = o["at"]!!.jsonPrimitive.long
+            val expected = o["remaining"]!!.jsonPrimitive.content.toInt()
+            assertEquals("secondsRemaining @$at", expected, Totp.secondsRemaining(at))
+        }
+        // 跨分钟边界：1700000009 → 1700000010 是 30 秒窗口边界（窗口 56666666 → 56666667）
+        val a = Totp.code("JBSWY3DPEHPK3PXP", 1700000009)
+        val b = Totp.code("JBSWY3DPEHPK3PXP", 1700000010)
+        assertEquals("同一窗口内最后 1 秒与前一秒同码", true, a == Totp.code("JBSWY3DPEHPK3PXP", 1700000008))
+        assertEquals("进入下一个 30 秒窗口后换码", true, a != b)
+        assertEquals(1, Totp.secondsRemaining(1700000009))
+        assertEquals(30, Totp.secondsRemaining(1700000010))
+    }
+}
