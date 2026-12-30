@@ -284,17 +284,17 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
         }
     }
 
-    fun saveDav() {
-        if (davUrl.isNotBlank()) {
-            com.passvault.app.data.UrlPolicy.error(davUrl)?.let {
-                App.toast(it)
-                return
-            }
+    /** 校验并保存 WebDAV 配置；地址为空或非法时只提示、不写 Prefs，调用方应中止后续动作 */
+    fun saveDav(): Boolean {
+        com.passvault.app.data.UrlPolicy.error(davUrl)?.let {
+            App.toast(it)
+            return false
         }
         Prefs.setDav(ctx, com.passvault.app.data.UrlPolicy.normalize(davUrl), davUser, davPass, davDir)
         if (App.davConfigured()) {
             App.syncStatus = if (App.unlocked) "WebDAV 已配置，点「同步」立即生效" else App.syncStatus
         }
+        return true
     }
 
     // ---------- 二级页导航 ----------
@@ -471,7 +471,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     modifier = Modifier.fillMaxWidth(),
                                     enabled = davSyncPw.isNotBlank() && davUrl.isNotBlank(),
                                     onClick = {
-                                        saveDav()
+                                        if (!saveDav()) return@VaultButton
                                         App.changeSyncPassword(davSyncPw) { err ->
                                             if (err == null) {
                                                 davSyncPw = ""
@@ -495,9 +495,9 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     VaultButton(
                                         text = if (testing) "测试中…" else "测试连接",
-                                        enabled = !testing,
+                                        enabled = !testing && davUrl.isNotBlank(),
                                         onClick = {
-                                            saveDav()
+                                            if (!saveDav()) return@VaultButton
                                             testing = true
                                             App.scope.launch {
                                                 val msg = withContext(Dispatchers.IO) {
@@ -525,7 +525,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                         text = "立即同步",
                                         enabled = !App.syncing && davUrl.isNotBlank(),
                                         onClick = {
-                                            saveDav()
+                                            if (!saveDav()) return@VaultButton
                                             App.syncNow(false)
                                         }
                                     )
@@ -536,7 +536,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = davUrl.isNotBlank(),
                                 onClick = {
-                                    saveDav()
+                                    if (!saveDav()) return@VaultButton
                                     davImportPw = ""
                                     showDavImport = true
                                 },

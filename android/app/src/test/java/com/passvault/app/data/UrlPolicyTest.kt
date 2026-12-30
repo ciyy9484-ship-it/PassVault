@@ -29,6 +29,12 @@ class UrlPolicyTest {
     }
 
     @Test
+    fun `blank url is rejected with a hint to fill it in`() {
+        assertEquals("请填写服务器地址", UrlPolicy.error(""))
+        assertEquals("请填写服务器地址", UrlPolicy.error("   "))
+    }
+
+    @Test
     fun `normalize trims trailing slash`() {
         assertEquals("https://dav.example.com", UrlPolicy.normalize(" https://dav.example.com/ "))
     }
