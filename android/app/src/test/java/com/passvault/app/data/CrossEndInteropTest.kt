@@ -180,4 +180,68 @@ class CrossEndInteropTest {
         assertNotNull(reopened.items.firstOrNull { it.title == "招行卡" && it.fields["cardNumber"] == "6225888800001234" })
         assertNull(reopened.items.first { it.title == "身份证" }.fields["notes"])
     }
+
+    @Test
+    fun `extension kdbx 3_1 legacy sample decodes with fields and metadata intact`() {
+        val decoded = KdbxVault.decodeResult(res("kdbx31.kdbx"), "kdbx-compat-pw-2026")
+        assertTrue(decoded.skippedIds.isEmpty())
+        assertEquals(1, decoded.vault.items.size)
+        val item = decoded.vault.items.first()
+        assertEquals("legacy-item-0001", item.id)
+        assertEquals("password", item.type)
+        assertEquals("旧库登录条目", item.title)
+        assertTrue(item.favorite)
+        assertEquals(listOf("旧库"), item.tags)
+        assertEquals(1704067200000L, item.createdAt)
+        assertEquals(1704153600000L, item.updatedAt)
+        assertEquals("legacy@example.com", item.fields["username"])
+        assertEquals("legacy-pass-123", item.fields["password"])
+        assertEquals("https://legacy.example.com", item.fields["url"])
+        assertEquals("KDBX v3 旧库备注", item.fields["notes"])
+        assertEquals("JBSWY3DPEHPK3PXP", item.fields["totpSecret"])
+        assertEquals(listOf(Triple("PIN", "4321", true)), item.entries.map { Triple(it.key, it.value, it.secret) })
+    }
+
+    @Test
+    fun `extension kdbx 4_0 sample decodes with fields and metadata intact`() {
+        val decoded = KdbxVault.decodeResult(res("kdbx40.kdbx"), "kdbx-compat-pw-2026")
+        assertTrue(decoded.skippedIds.isEmpty())
+        assertEquals(1, decoded.vault.items.size)
+        val item = decoded.vault.items.first()
+        assertEquals("legacy-item-0001", item.id)
+        assertEquals("password", item.type)
+        assertEquals("旧库登录条目", item.title)
+        assertTrue(item.favorite)
+        assertEquals(listOf("旧库"), item.tags)
+        assertEquals(1704067200000L, item.createdAt)
+        assertEquals(1704153600000L, item.updatedAt)
+        assertEquals("legacy@example.com", item.fields["username"])
+        assertEquals("legacy-pass-123", item.fields["password"])
+        assertEquals("https://legacy.example.com", item.fields["url"])
+        assertEquals("KDBX v4 旧库备注", item.fields["notes"])
+        assertEquals("JBSWY3DPEHPK3PXP", item.fields["totpSecret"])
+        assertEquals(listOf(Triple("PIN", "4321", true)), item.entries.map { Triple(it.key, it.value, it.secret) })
+    }
+
+    @Test
+    fun `external keePass kdbx 3_1 sample decodes with cross-end consistent ids`() {
+        val decoded = KdbxVault.decodeResult(res("kdbx31-external.kdbx"), "kdbx-compat-pw-2026")
+        assertTrue(decoded.skippedIds.isEmpty())
+        assertEquals(2, decoded.vault.items.size)
+        val byTitle = decoded.vault.items.associateBy { it.title }
+        val login = byTitle.getValue("外部登录")
+        assertEquals("9491492f-c53f-b97e-a281-b1216cea36ec", login.id)
+        assertEquals("password", login.type)
+        assertEquals("ext@example.com", login.fields["username"])
+        assertEquals("ext-pass-456", login.fields["password"])
+        assertEquals("https://ext.example.com", login.fields["url"])
+        assertEquals("外部备注", login.fields["notes"])
+        assertEquals(1704067200000L, login.createdAt)
+        assertEquals(1704153600000L, login.updatedAt)
+        val note = byTitle.getValue("外部笔记")
+        assertEquals("c83a8455-85dc-7327-d54d-aa9471cb599f", note.id)
+        assertEquals("note", note.type)
+        assertEquals("只有备注没有密码", note.fields["content"])
+        assertEquals("1", note.fields["isMarkdown"])
+    }
 }

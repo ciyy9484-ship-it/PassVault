@@ -510,7 +510,7 @@
     }
 
     const item = {
-      id: customData(entry, FIELD_ID) || String(entry.uuid),
+      id: customData(entry, FIELD_ID) || entryUuidHex(entry),
       type,
       title: title || '未命名',
       favorite: customData(entry, FIELD_FAVORITE) === '1',
@@ -530,6 +530,14 @@
       if (Number.isFinite(n)) item.noteOrder = n;
     }
     return item;
+  }
+
+  /** 外部 KDBX 条目 UUID → 小写 hex 文本，与 Android 端 UUID.toString() 一致（旧版用 base64 导致跨端 id 不一致） */
+  function entryUuidHex(entry) {
+    try {
+      if (entry && entry.uuid && entry.uuid.bytes) return uuidBytesToText(entry.uuid.bytes);
+    } catch (_) {}
+    return String((entry && entry.uuid) || '');
   }
 
   function isProtectedMapped(key, type, entry) {

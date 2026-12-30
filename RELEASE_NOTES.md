@@ -1,3 +1,18 @@
+# PassVault ext-v0.4.26
+
+浏览器扩展 v0.4.26：修复外部 KeePass KDBX 旧库（KDBX 3.1/4.0，无 PV_* 元数据）导入后条目 id 与 Android 不一致（扩展用 base64、Android 用小写 hex UUID），以及保存 WebDAV 配置/偏好与清空本机数据并发时配置残留的问题。
+
+## 修复
+
+- **外部 KeePass 旧库（KDBX 3.1/4.0）导入后条目 id 两端不一致、导出往返漂移**：`kdbx.js` 对没有 `PV_Id` 的外部条目用 `String(entry.uuid)`（kdbxweb 返回 base64），而 Android 端 `entry.uuid.toString()` 是小写 hex UUID（如 `9491492f-c53f-b97e-a281-b1216cea36ec`）。同一份 KDBX 两端导入后 id 不同，同步合并会把同一条目当成两个；而且 base64 id 再导出时 `uuidForItemId` 走 MD5 派生新 UUID，导入-导出往返 id 每次都漂移。现在扩展也输出小写 hex UUID（`uuidBytesToText(entry.uuid.bytes)`），与 Android 逐字节一致，往返 id 不再漂移。
+- **保存 WebDAV 配置/偏好与清空本机数据并发时，清空后仍残留 `pvConfig` / `pvPrefs`**：`pv:config-save`、`pv:prefs-save`、`pv:pending-save`、`pv:clear-pending-save`、`pv:clipboard-clear-later/done` 不在 `withVaultWriteLock` 写锁里，与 `pv:clear-local` 并发时会在 `storage.local.clear()` 之后把配置/偏好写回（实测清空后 `["pvPrefs","pvConfig"]` 残留）。现在这些写操作都进写锁，与同步/解锁/清空串行。
+
+## 测试
+
+- 扩展 9 套件 739 → 756 项全过（`kdbx-roundtrip` 55 → 67：新增 KDBX 3.1 / 4.0 外部库导入 id 为 hex UUID、字段/时间还原、导入-导出往返 id 不漂移断言，修前 2 项失败；`service-worker` 211 → 216：新增配置/偏好保存与清空并发不残留断言，修前 2 项失败）。
+- Android 端新增跨端样本回归（`CrossEndInteropTest` 3 项：扩展生成的 KDBX 3.1、KDBX 4.0、外部 KeePass 3.1 样本，373 → 376 项全过），与扩展端对同一外部样本输出 id 逐字节一致；Android 产品代码无改动（v1.17.27 不变）。
+- 发版产物验收与真机（MuMu 模拟器）实测见 TEST_LEDGER.md。
+
 # PassVault v1.17.27
 
 Android 端修复笔记 Markdown / 图片引用提取在未闭合引用文本上的 O(n²) 回溯（420KB 笔记卡 72 秒），并为 SAF 导出被系统拒绝（0 字节文件）加系统下载目录兜底。

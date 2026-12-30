@@ -920,6 +920,22 @@ async function main() {
       );
     }
 
+    console.log('[8.6] 配置/偏好保存与清空本机数据并发（清空后不残留）');
+    {
+      const savedCfg = await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT + '/dav', davUser: 'u', davDir: 'passvault' } });
+      assert(savedCfg.ok !== false, '并发前保存配置成功');
+      const savedPrefs = await sendToSw({ type: 'pv:prefs-save', prefs: { theme: 'light' } });
+      assert(savedPrefs.ok && savedPrefs.prefs.theme === 'light', '并发前保存偏好成功');
+      const [cfgRes, prefRes, clearRes] = await Promise.all([
+        sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT + '/dav', davUser: 'u', davDir: 'passvault' } }),
+        sendToSw({ type: 'pv:prefs-save', prefs: { theme: 'dark' } }),
+        sendToSw({ type: 'pv:clear-local' }),
+      ]);
+      assert(clearRes && clearRes.ok, '并发清空返回成功');
+      assert(!store.local.has('pvConfig'), '并发清空后不残留 pvConfig：' + JSON.stringify([...store.local.keys()]));
+      assert(!store.local.has('pvPrefs'), '并发清空后不残留 pvPrefs：' + JSON.stringify([...store.local.keys()]));
+    }
+
     console.log('[9] 清空本机数据');
     {
       const cleared = await sendToSw({ type: 'pv:clear-local' });

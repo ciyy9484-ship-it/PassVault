@@ -465,6 +465,47 @@ async function step7_protected_conflict_and_rekey() {
   );
 }
 
+async function step8_legacy_external_kdbx() {
+  console.log('\n[7] 外部 KeePass 旧库（KDBX 3.1 / 4.0，无 PV_* 元数据）导入 id 与 Android 一致');
+  const LEGACY_PW = 'kdbx-compat-pw-2026';
+  const hexUuid = (ab) => {
+    const b = new Uint8Array(ab);
+    const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  };
+  for (const version of [3, 4]) {
+    const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(LEGACY_PW));
+    const db = kdbxweb.Kdbx.create(creds, 'KeePass旧库');
+    db.header.setVersion(version);
+    if (version === 4) db.header.versionMinor = 0;
+    const g = db.getDefaultGroup();
+    const e = db.createEntry(g);
+    e.fields.set('Title', '外部登录');
+    e.fields.set('UserName', 'ext@example.com');
+    e.fields.set('Password', kdbxweb.ProtectedValue.fromString('ext-pass-456'));
+    e.fields.set('URL', 'https://ext.example.com');
+    e.fields.set('Notes', '外部备注');
+    e.times.creationTime = new Date(1704067200000);
+    e.times.lastModTime = new Date(1704153600000);
+    e.times.lastAccessTime = new Date(1704153600000);
+    e.times.locationChanged = new Date(1704153600000);
+    const bytes = await db.save();
+
+    const loaded = await kdbxweb.Kdbx.load(bytes, creds);
+    const expectedId = hexUuid(loaded.groups[0].entries[0].uuid.bytes);
+    assert(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(expectedId), `KDBX ${version === 3 ? '3.1' : '4.0'} 样本 uuid 为小写 hex`);
+    const vault = await kdbx.decode(bytes, LEGACY_PW);
+    const item = vault.items[0];
+    assert(!!item && item.title === '外部登录' && item.type === 'password', `KDBX ${version === 3 ? '3.1' : '4.0'} 外部条目类型与标题正确`);
+    assert(!!item && item.id === expectedId, `KDBX ${version === 3 ? '3.1' : '4.0'} 无 PV_Id 条目的 id 用 hex UUID（与 Android UUID.toString 一致）: ${item && item.id}`);
+    assert(!!item && item.fields.username === 'ext@example.com' && item.fields.password === 'ext-pass-456' && item.fields.notes === '外部备注', `KDBX ${version === 3 ? '3.1' : '4.0'} 外部条目字段还原`);
+    assert(!!item && item.createdAt === 1704067200000 && item.updatedAt === 1704153600000, `KDBX ${version === 3 ? '3.1' : '4.0'} 外部条目时间取 KDBX times`);
+    const reBytes = await kdbx.encode(vault, LEGACY_PW);
+    const reVault = await kdbx.decode(reBytes, LEGACY_PW);
+    assert(reVault.items[0].id === expectedId, `KDBX ${version === 3 ? '3.1' : '4.0'} 外部库导入-导出往返 id 不漂移`);
+  }
+}
+
 async function main() {
   const fs = await import('node:fs');
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -475,6 +516,7 @@ async function main() {
   await step5_preserve_binaries();
   await step6_normalize_roundtrip();
   await step7_protected_conflict_and_rekey();
+  await step8_legacy_external_kdbx();
   console.log('\n全部交叉验证通过 ✅');
 }
 

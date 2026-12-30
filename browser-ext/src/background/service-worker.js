@@ -1921,7 +1921,8 @@ async function savePrefs(msg) {
 const HANDLERS = {
   'pv:status': () => getStatus(),
   'pv:config-get': async () => ({ ok: true, config: await getConfig() }),
-  'pv:config-save': (msg) => saveConfig(msg),
+  // 写本地配置/偏好/待保存项也进写锁：与在途同步/解锁/清空串行，清空后不会被并发写回
+  'pv:config-save': (msg) => withVaultWriteLock(() => saveConfig(msg)),
   'pv:config-test': (msg) => testConfig(msg.config || {}),
   'pv:unlock': (msg) => withVaultWriteLock(() => unlock(msg.password)),
   'pv:lock': () => withVaultWriteLock(async () => {
@@ -1929,17 +1930,17 @@ const HANDLERS = {
     await setSession(null);
     return { ok: true };
   }),
-  'pv:clipboard-clear-later': (msg) => scheduleClipboardClear(msg.text),
-  'pv:clipboard-clear-done': () => ackClipboardCleared(),
+  'pv:clipboard-clear-later': (msg) => withVaultWriteLock(() => scheduleClipboardClear(msg.text)),
+  'pv:clipboard-clear-done': () => withVaultWriteLock(() => ackClipboardCleared()),
   'pv:get-matches': (msg) => getMatches(msg.domain),
   'pv:get-credential': (msg) => getCredential(msg.id),
   'pv:totp': (msg) => getTotp(msg.id),
   'pv:search': (msg) => searchItems(msg.query),
   'pv:save-login': (msg) => saveLogin(msg.payload || {}),
   'pv:check-login': (msg) => checkLogin(msg.payload || {}),
-  'pv:pending-save': (msg) => setPendingSave(msg.payload || {}),
+  'pv:pending-save': (msg) => withVaultWriteLock(() => setPendingSave(msg.payload || {})),
   'pv:get-pending-save': () => getPendingSave(),
-  'pv:clear-pending-save': () => clearPendingSave(),
+  'pv:clear-pending-save': () => withVaultWriteLock(() => clearPendingSave()),
   'pv:sync': () => syncNow(),
   'pv:import-local': (msg) => importLocal(msg),
   'pv:check-update': () => checkForUpdate(),
@@ -1965,7 +1966,7 @@ const HANDLERS = {
   'pv:clear-local': () => withVaultWriteLock(() => clearLocalData()),
   'pv:favicon-get': (msg) => faviconGet(msg),
   'pv:prefs-get': async () => ({ ok: true, prefs: await getPrefs() }),
-  'pv:prefs-save': (msg) => savePrefs(msg),
+  'pv:prefs-save': (msg) => withVaultWriteLock(() => savePrefs(msg)),
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
