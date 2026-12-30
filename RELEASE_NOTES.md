@@ -1,3 +1,17 @@
+# PassVault ext-v0.4.20
+
+浏览器扩展 v0.4.20：修复改主密码后笔记图片/附件二进制全部丢失（并立即上传覆盖远端）、内置敏感字段覆盖同名自定义字段两处数据丢失问题。
+
+## 修复
+
+- **修改主密码后笔记图片/附件丢失**：`changePasswordInner` 用新密码重编码 KDBX 时，`baseKdbx`（本地缓存的 KDBX 或刚从 WebDAV 下载的远端文件）仍是旧密码加密的；`kdbx.encode` 里的 `collectBinaries(baseKdbx, password)` 拿新密码去解旧库必然失败，异常被 `try/catch` 吞掉后 `sourceBinaries = null`，新 KDBX 里所有笔记图片/附件二进制全部丢失，随后立即 `PUT` 上传覆盖远端，Android 等其他设备同步后图片/附件也一起消失。现在 `kdbx.encode` 增加第 5 个参数 `basePassword`（缺省沿用 `password`），`offscreen` 的 `offscreen:encode-kdbx` 与 `service-worker` 的 `encodeKdbx` 透传，改主密码时传入旧密码解 `baseKdbx` 收集二进制；新 KDBX 仍用新密码加密，已有图片/附件原样保留。
+- **内置敏感字段覆盖同名自定义字段**：`addEntry` 写 card / bank / identity 的内置敏感字段（`cardNumber` / `cvv` / `pin` / `accountNumber` / `documentNumber`）时直接 `entry.fields.set(key, ProtectedValue)`，如果条目 `entries` 里本来就有同名的自定义字段（循环里已按该名字写入 KDBX），会被静默覆盖丢失。现在对齐 Android 端 `putField`：内置字段与已有 KDBX 字段重名时加后缀写入（如 `cvv (2)`），并在 customData `PV_Protected_cvv` 记录实际键名；同名自定义字段保留在 `cvv` 字段里，解码后 `fields.cvv` 仍是内置值、`entries` 里的自定义 `cvv` 完整还原，两端读写一致。
+
+## 测试
+
+- 扩展端 `kdbx-roundtrip` 套件 45 → 53 项（新增：card 条目内置敏感字段与同名自定义字段 `cvv` 冲突时两者都保留、`PV_Protected_cvv` 映射到 `cvv (2)`、第三方视角字段内容正确、`encode` 第 5 参数传旧密码后新密码 KDBX 保留旧库图片二进制），`service-worker` 套件 187 → 199 项（新增 [15] 改主密码端到端：新建带图片笔记 → `pv:change-password` → 远端 KDBX 可用新密码解码且保留图片二进制 → 新密码重新从远端解锁并读回二进制 → 改回原主密码后二进制仍在），9 套件共 694 项全部通过（fields 80、vault-ops 99、favicon 35、update 32、kdbx-roundtrip 53、webdav 44、edge-cases 82、service-worker 199、browser-e2e 70）。
+- Android 端本轮无改动（1.17.21），单元测试 355 项全过。
+
 # PassVault v1.17.21
 
 Android 端两项体验优化：编辑页标签改为「关联标签」底部面板（点选已有标签 / 添加新标签），平板与宽屏布局优化（左侧竖向导航栏 + 内容居中限宽 + 底部弹层限宽）。

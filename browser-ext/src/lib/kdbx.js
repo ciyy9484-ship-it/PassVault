@@ -198,12 +198,13 @@
     return map;
   }
 
-  async function encode(vault, password, baseKdbx, binaryOps) {
+  async function encode(vault, password, baseKdbx, binaryOps, basePassword) {
     ensureArgon2();
     let sourceBinaries = null;
     if (baseKdbx) {
       try {
-        sourceBinaries = await collectBinaries(baseKdbx, password);
+        // 改主密码时 baseKdbx 仍是旧密码加密的，必须用旧密码解密才能取回其中的二进制
+        sourceBinaries = await collectBinaries(baseKdbx, basePassword || password);
       } catch (_) {
         sourceBinaries = null;
       }
@@ -290,10 +291,12 @@
     }
     if (typeof item.noteOrder === 'number') extra[DATA_NOTE_ORDER] = String(item.noteOrder);
 
-    // 内置敏感字段：以受保护字符串写入并记录映射
+    // 内置敏感字段：以受保护字符串写入并记录映射；与同名自定义字段冲突时加后缀，避免覆盖用户数据
     for (const key of PROTECTED_TYPE_FIELDS[item.type] || []) {
       if (extra[key] == null) continue;
-      const actual = key;
+      let actual = key;
+      let suffix = 2;
+      while (RESERVED.has(actual) || entry.fields.has(actual)) actual = key + ' (' + suffix++ + ')';
       entry.fields.set(actual, kdbxweb.ProtectedValue.fromString(sanitizeXmlText(extra[key])));
       setCustomData(entry, PROTECTED_KEY_PREFIX + key, actual);
       delete extra[key];

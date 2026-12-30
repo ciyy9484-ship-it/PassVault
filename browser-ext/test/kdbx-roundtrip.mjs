@@ -354,6 +354,94 @@ async function step6_normalize_roundtrip() {
   assert(JSON.stringify(back.entries) === JSON.stringify(mem.entries), '自定义字段与 KDBX 往返一致: ' + JSON.stringify(back.entries));
 }
 
+async function step7_protected_conflict_and_rekey() {
+  console.log('\n[5] 内置敏感字段与同名自定义字段冲突 + 改主密码保留二进制');
+  const cardVault = {
+    app: 'passvault',
+    format: 1,
+    rev: 1,
+    updatedAt: Date.now(),
+    items: [{
+      id: '22222222-3333-4444-8555-666666666666',
+      type: 'card',
+      title: '我的银行卡',
+      favorite: false,
+      tags: [],
+      deleted: false,
+      createdAt: 1735560000000,
+      updatedAt: 1735560001000,
+      fields: { cardNumber: '4111111111111111', cvv: '123', pin: '4567' },
+      entries: [{ key: 'cvv', value: '自定义-cvv', secret: false }, { key: 'bank', value: '招行', secret: false }],
+    }],
+  };
+  const cardBytes = await kdbx.encode(cardVault, PASSWORD);
+  const cardBack = (await kdbx.decode(cardBytes, PASSWORD)).items[0];
+  assert(
+    cardBack.fields.cardNumber === '4111111111111111' && cardBack.fields.cvv === '123' && cardBack.fields.pin === '4567',
+    '内置敏感字段往返保留',
+  );
+  assert(
+    (cardBack.entries || []).some((e) => e.key === 'cvv' && e.value === '自定义-cvv' && !e.secret),
+    '同名自定义字段 cvv 不被内置敏感字段覆盖: ' + JSON.stringify(cardBack.entries),
+  );
+  assert((cardBack.entries || []).some((e) => e.key === 'bank' && e.value === '招行'), '其他自定义字段保留');
+
+  const checkDb = await kdbxweb.Kdbx.load(
+    cardBytes,
+    new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(PASSWORD)),
+  );
+  let cardEntry = null;
+  const walk = (g) => {
+    for (const en of g.entries || []) if (String(en.fields.get('Title')) === '我的银行卡') cardEntry = en;
+    for (const c of g.groups || []) walk(c);
+  };
+  walk(checkDb.groups[0]);
+  assert(!!cardEntry, '输出 KDBX 含银行卡条目');
+  const mapped = cardEntry && cardEntry.customData && cardEntry.customData.get('PV_Protected_cvv');
+  assert(!!mapped && mapped.value === 'cvv (2)', 'PV_Protected_cvv 记录实际键名 cvv (2): ' + (mapped && mapped.value));
+  assert(!!cardEntry && String(cardEntry.fields.get('cvv')) === '自定义-cvv', '同名自定义字段写入 KDBX 字段 cvv');
+  const cvv2 = cardEntry && cardEntry.fields.get('cvv (2)');
+  assert(
+    !!cvv2 && typeof cvv2 === 'object' && typeof cvv2.getText === 'function' && cvv2.getText() === '123',
+    '内置 cvv 以受保护字符串写入 cvv (2)',
+  );
+
+  const OLD = PASSWORD;
+  const NEW = 'new-master-password-2026';
+  const srcCreds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(OLD));
+  const srcDb = kdbxweb.Kdbx.create(srcCreds, 'passvault');
+  const noteGroup = srcDb.createGroup(srcDb.getDefaultGroup(), '笔记');
+  const ne = srcDb.createEntry(noteGroup);
+  ne.fields.set('Title', '改密码前带图笔记');
+  ne.fields.set('Notes', '正文 pvimg-rekey');
+  ne.customData = new Map([
+    ['PV_Id', { value: 'note-rekey-1' }],
+    ['PV_Type', { value: 'note' }],
+    ['PV_CreatedAt', { value: '1735560000000' }],
+    ['PV_UpdatedAt', { value: '1735560001000' }],
+  ]);
+  const imgBytes = new Uint8Array([137, 80, 78, 71, 9, 8, 7, 6, 5, 4, 3, 2]);
+  ne.binaries.set('pvimg-rekey', await srcDb.createBinary(imgBytes.buffer));
+  const oldBytes = await srcDb.save();
+
+  const oldVault = await kdbx.decode(oldBytes, OLD);
+  const newBytes = await kdbx.encode(oldVault, NEW, oldBytes, null, OLD);
+  const newDb = await kdbxweb.Kdbx.load(
+    newBytes,
+    new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(NEW)),
+  );
+  let rekeyNote = null;
+  const walk3 = (g) => {
+    for (const en of g.entries || []) if (String(en.fields.get('Title')) === '改密码前带图笔记') rekeyNote = en;
+    for (const c of g.groups || []) walk3(c);
+  };
+  walk3(newDb.groups[0]);
+  const kept = rekeyNote && rekeyNote.binaries.get('pvimg-rekey');
+  const val = kept && typeof kept === 'object' && 'value' in kept ? kept.value : kept;
+  const arr = val ? (val instanceof Uint8Array ? Array.from(val) : Array.from(new Uint8Array(val))) : [];
+  assert(JSON.stringify(arr) === JSON.stringify(Array.from(imgBytes)), '改主密码后旧库的图片二进制仍保留在新密码 KDBX 中');
+}
+
 async function main() {
   const fs = await import('node:fs');
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -363,6 +451,7 @@ async function main() {
   await step4_repack();
   await step5_preserve_binaries();
   await step6_normalize_roundtrip();
+  await step7_protected_conflict_and_rekey();
   console.log('\n全部交叉验证通过 ✅');
 }
 

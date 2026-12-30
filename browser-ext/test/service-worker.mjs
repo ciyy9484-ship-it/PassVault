@@ -1248,6 +1248,79 @@ async function main() {
       const csvBrief = (listCtrlCsv.items || []).find((x) => x.title === 'CSV标题');
       assert(!!csvBrief, 'CSV 导入的标题控制字符被清洗：' + (listCtrlCsv.items || []).map((x) => x.title).filter((t) => t.startsWith('CSV')).join('|'));
     }
+
+    console.log('[15] 改主密码保留笔记图片二进制');
+    {
+      const NEW_PASSWORD = 'new-master-password-2026';
+      const dav = new WebDavClient({ url: 'http://127.0.0.1:' + PORT, user: '', pass: '', dir: 'passvault' });
+      const cfgBack = await sendToSw({
+        type: 'pv:config-save',
+        config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' },
+      });
+      assert(cfgBack.ok === true, '恢复 WebDAV 配置成功');
+      await sendToSw({ type: 'pv:lock' });
+      const unR = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(
+        unR.ok === true && unR.source === 'remote',
+        '改密码前从远端解锁成功：' + JSON.stringify({ ok: unR.ok, source: unR.source, error: unR.error }),
+      );
+      const png3 = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 7, 7, 7, 7]);
+      const rekeyNoteId = 'bbbbbbbb-cccc-4ddd-8eee-000000000015';
+      const savedRekey = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: {
+          id: rekeyNoteId,
+          type: 'note',
+          title: '改密码带图笔记',
+          favorite: false,
+          tags: [],
+          fields: { content: '正文 ![](monica-image://imgrekey)' },
+          entries: [],
+        },
+        binaries: { add: [{ name: 'img-imgrekey', data: Buffer.from(png3).toString('base64') }] },
+      });
+      assert(savedRekey.ok === true && savedRekey.created === true, '新建带图片笔记成功');
+      const before = await dav.getKdbx();
+      const rbBefore = await kdbx.readBinaries(toArrayBuffer(before.bytes), PASSWORD);
+      assert(
+        !!rbBefore[rekeyNoteId] && rbBefore[rekeyNoteId]['img-imgrekey'] === Buffer.from(png3).toString('base64'),
+        '改密码前远端含图片二进制',
+      );
+
+      const cp = await sendToSw({ type: 'pv:change-password', oldPassword: PASSWORD, newPassword: NEW_PASSWORD });
+      assert(cp.ok === true, '修改主密码成功：' + JSON.stringify(cp));
+      const after = await dav.getKdbx();
+      const decNew = await kdbx.decode(toArrayBuffer(after.bytes), NEW_PASSWORD);
+      assert(decNew.items.some((i) => i.id === rekeyNoteId), '远端 KDBX 可用新密码解码且含笔记条目');
+      const rbAfter = await kdbx.readBinaries(toArrayBuffer(after.bytes), NEW_PASSWORD);
+      assert(
+        !!rbAfter[rekeyNoteId] && rbAfter[rekeyNoteId]['img-imgrekey'] === Buffer.from(png3).toString('base64'),
+        '改主密码后远端 KDBX 仍保留笔记图片二进制：' + JSON.stringify(Object.keys(rbAfter[rekeyNoteId] || {})),
+      );
+      const stNew = await sendToSw({ type: 'pv:status' });
+      assert(stNew.locked === false, '改密码后仍处于解锁状态');
+      await sendToSw({ type: 'pv:lock' });
+      const unNew = await sendToSw({ type: 'pv:unlock', password: NEW_PASSWORD });
+      assert(
+        unNew.ok === true && unNew.source === 'remote',
+        '可用新主密码重新从远端解锁：' + JSON.stringify({ ok: unNew.ok, source: unNew.source, error: unNew.error }),
+      );
+      const binsNew = await sendToSw({ type: 'pv:item-binaries', id: rekeyNoteId });
+      assert(
+        binsNew.ok && binsNew.binaries['img-imgrekey'] === Buffer.from(png3).toString('base64'),
+        '用新主密码解锁后笔记图片二进制可读回',
+      );
+      const cpBack = await sendToSw({ type: 'pv:change-password', oldPassword: NEW_PASSWORD, newPassword: PASSWORD });
+      assert(cpBack.ok === true, '把主密码改回原值成功：' + JSON.stringify(cpBack));
+      const afterBack = await dav.getKdbx();
+      const rbBack = await kdbx.readBinaries(toArrayBuffer(afterBack.bytes), PASSWORD);
+      assert(
+        !!rbBack[rekeyNoteId] && rbBack[rekeyNoteId]['img-imgrekey'] === Buffer.from(png3).toString('base64'),
+        '改回主密码后图片二进制仍在',
+      );
+      await sendToSw({ type: 'pv:config-save', config: { davUrl: '', davUser: '', davDir: 'passvault' } });
+    }
   } finally {
     srv.kill();
   }

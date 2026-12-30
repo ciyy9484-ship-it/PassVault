@@ -335,7 +335,7 @@ async function decodeKdbx(kdbxBase64, password) {
   return callOffscreen({ type: 'offscreen:decode-kdbx', kdbx: kdbxBase64, password });
 }
 
-async function encodeKdbx(vault, password, baseKdbxBase64, binaryOps) {
+async function encodeKdbx(vault, password, baseKdbxBase64, binaryOps, basePassword) {
   return callOffscreen({
     type: 'offscreen:encode-kdbx',
     vault,
@@ -343,6 +343,8 @@ async function encodeKdbx(vault, password, baseKdbxBase64, binaryOps) {
     // 远端原始 KDBX（base64）：编码时从里面保留笔记图片/附件等二进制池（与 Android 端共用）
     baseKdbx: baseKdbxBase64 || null,
     binaryOps: binaryOps || null,
+    // baseKdbx 的加密密码：仅改主密码时与 password 不同（baseKdbx 还是旧密码加密的）
+    basePassword: basePassword || null,
   });
 }
 
@@ -1722,7 +1724,7 @@ async function changePasswordInner(msg) {
       baseKdbx = toBase64(remote.bytes);
     }
   }
-  const enc = await encodeKdbx(vault, newPw, baseKdbx, pending);
+  const enc = await encodeKdbx(vault, newPw, baseKdbx, pending, oldPw);
   if (!enc.ok) return enc;
   if (dav) {
     try {

@@ -53,7 +53,7 @@ async function handle(msg) {
     }
     case 'offscreen:encode-kdbx': {
       const base = msg.baseKdbx ? toArrayBuffer(fromBase64(msg.baseKdbx)) : null;
-      const out = await kdbx.encode(msg.vault, msg.password, base, msg.binaryOps || null);
+      const out = await kdbx.encode(msg.vault, msg.password, base, msg.binaryOps || null, msg.basePassword || null);
       return { ok: true, kdbx: toBase64(new Uint8Array(out)) };
     }
     case 'offscreen:read-binaries': {
