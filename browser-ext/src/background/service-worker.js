@@ -1171,6 +1171,7 @@ async function uploadVaultWithRetry(dav, buildVault, password, binaryOps) {
         ifMatch: remote ? remote.etag : null,
         ifUnmodifiedSince: remote && !remote.etag ? remote.lastModified : null,
         createOnly: !remote,
+        expectedSha256: remote ? remote.sha256 || null : null,
       });
       const meta = await dav.metaOf(dav.kdbxUrl());
       return {
@@ -1729,6 +1730,7 @@ async function changePasswordInner(msg) {
         ifMatch: remote ? remote.etag : null,
         ifUnmodifiedSince: remote && !remote.etag ? remote.lastModified : null,
         createOnly: !remote,
+        expectedSha256: remote ? remote.sha256 || null : null,
       });
       const meta = await dav.metaOf(dav.kdbxUrl());
       etag = (meta && meta.etag) || null;

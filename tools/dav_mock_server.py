@@ -13,6 +13,9 @@ MOVE 前的 ETag 校验也能真正生效。
 （例如 123 云盘对两者都回 500：DAV_COPY_STATUS=500 DAV_MOVE_STATUS=500）。
 环境变量 DAV_NO_VALIDATORS=1 时不返回 ETag / Last-Modified，模拟 123 云盘这类下载跳 CDN、
 拿不到校验值的服务器，用来测试客户端「替换前按内容复核」的路径。
+环境变量 DAV_PROPFIND_ENTITY=1 时 getetag 里的引号用 &quot; 实体转义（Nextcloud / sabre 风格）。
+环境变量 DAV_PROPFIND_LIST_ALL=1 时 PROPFIND 忽略 Depth:0，先列目录再列文件（目录 ETag 与文件不同）。
+环境变量 DAV_BARE_GET_ETAG=1 时 GET / HEAD 的 ETag 头不带引号，PROPFIND 里仍带引号（坚果云等写法不一致）。
 """
 import hashlib
 import os
@@ -29,6 +32,9 @@ NO_MOVE = os.environ.get("DAV_NO_MOVE") == "1"
 COPY_STATUS = int(os.environ.get("DAV_COPY_STATUS") or 0)
 MOVE_STATUS = int(os.environ.get("DAV_MOVE_STATUS") or 0)
 NO_VALIDATORS = os.environ.get("DAV_NO_VALIDATORS") == "1"
+PROPFIND_ENTITY = os.environ.get("DAV_PROPFIND_ENTITY") == "1"
+PROPFIND_LIST_ALL = os.environ.get("DAV_PROPFIND_LIST_ALL") == "1"
+BARE_GET_ETAG = os.environ.get("DAV_BARE_GET_ETAG") == "1"
 LOCK = threading.Lock()
 ALLOW = "OPTIONS, GET, HEAD, PUT, DELETE, COPY, MOVE, MKCOL, PROPFIND"
 PROP_NAMES = {"ETag": "getetag", "Last-Modified": "getlastmodified"}
@@ -50,6 +56,20 @@ def file_headers(path):
     with open(path, "rb") as f:
         etag = '"%s"' % hashlib.md5(f.read()).hexdigest()
     return [("ETag", etag), ("Last-Modified", formatdate(os.stat(path).st_mtime, usegmt=True))]
+
+
+def get_headers(path):
+    """GET / HEAD 的响应头；DAV_BARE_GET_ETAG=1 时 ETag 去掉引号（与 PROPFIND 写法不一致）"""
+    headers = file_headers(path)
+    if BARE_GET_ETAG:
+        headers = [("ETag", v.strip('"')) if k == "ETag" else (k, v) for k, v in headers]
+    return headers
+
+
+def xml_prop_value(value):
+    if not PROPFIND_ENTITY:
+        return value
+    return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -162,14 +182,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(404)
         # RFC 4918 §14.5 / §15.7：属性值在 multistatus 响应体里，207 响应本身没有 ETag / Last-Modified 头
         props = "".join(
-            "<D:%s>%s</D:%s>" % (PROP_NAMES[key], value, PROP_NAMES[key])
+            "<D:%s>%s</D:%s>" % (PROP_NAMES[key], xml_prop_value(value), PROP_NAMES[key])
             for key, value in (file_headers(path) if os.path.isfile(path) else [])
         )
         # self.path 是已编码的 URL，先解码再编码一次，避免 href 被二次转义
         href = urllib.parse.quote(urllib.parse.unquote(urllib.parse.urlsplit(self.path).path))
-        body = ('<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>%s</D:href>'
-                '<D:propstat><D:prop>%s</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>'
-                '</D:response></D:multistatus>' % (href, props)).encode()
+        file_xml = ('<D:response><D:href>%s</D:href>'
+                    '<D:propstat><D:prop>%s</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>'
+                    '</D:response>' % (href, props))
+        if PROPFIND_LIST_ALL:
+            # 个别服务器不看 Depth:0：把所在目录也列出来，而且排在文件前面（ETag 与文件不同）
+            dir_href = href.rsplit("/", 1)[0] + "/"
+            dir_props = "<D:getetag>%s</D:getetag>" % xml_prop_value('"dir-listing"')
+            file_xml = ('<D:response><D:href>%s</D:href>'
+                        '<D:propstat><D:prop>%s</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>'
+                        '</D:response>' % (dir_href, dir_props)) + file_xml
+        body = ('<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">' + file_xml + '</D:multistatus>').encode()
         self._reply(207, body, "application/xml")
 
     def do_GET(self):
@@ -179,7 +207,7 @@ class Handler(BaseHTTPRequestHandler):
         if not os.path.isfile(path):
             return self._reply(404)
         with open(path, "rb") as f:
-            self._reply(200, f.read(), "application/octet-stream", file_headers(path))
+            self._reply(200, f.read(), "application/octet-stream", get_headers(path))
 
     def do_HEAD(self):
         path = self._resolve()
@@ -188,7 +216,7 @@ class Handler(BaseHTTPRequestHandler):
         if not os.path.isfile(path):
             return self._reply(404)
         self.send_response(200)
-        for key, value in file_headers(path):
+        for key, value in get_headers(path):
             self.send_header(key, value)
         self.send_header("Content-Length", str(os.path.getsize(path)))
         self.end_headers()

@@ -9,7 +9,10 @@ import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { WebDavClient, DavError, validateServerUrl, parseMultistatusMeta } = require('../src/lib/webdav.js');
+const {
+  WebDavClient, DavError, validateServerUrl, parseMultistatusMeta,
+  strongEtag, sameEtag, sameHttpDate, sha256Hex,
+} = require('../src/lib/webdav.js');
 
 const REPO = path.resolve('..', 'PassVault-v1.14.2');
 const SERVER = path.join(REPO, 'tools', 'dav_mock_server.py');
@@ -73,6 +76,31 @@ async function main() {
   assert(!!validateServerUrl('http://dav.example.com'), '公网 http 被拒绝');
   assert(!!validateServerUrl(''), '空地址被拒绝');
   assert(parseMultistatusMeta('<D:multistatus><D:response><D:getetag>"abc"</D:getetag></D:response></D:multistatus>').etag === '"abc"', 'multistatus 解析 ETag');
+  const entityXml = '<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/passvault/passvault.kdbx</d:href>' +
+    '<d:propstat><d:prop><d:getetag>&quot;v1&quot;</d:getetag><d:getlastmodified>Sun, 06 Nov 1994 08:49:37 GMT</d:getlastmodified></d:prop>' +
+    '<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>';
+  assert(parseMultistatusMeta(entityXml).etag === '"v1"', 'getetag 的 &quot; 实体解码为引号');
+  const listed = (href, etag) => '<D:response><D:href>' + href + '</D:href><D:propstat><D:prop><D:getetag>' + etag +
+    '</D:getetag></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>';
+  const multiXml = '<D:multistatus xmlns:D="DAV:">' + listed('/dav/', '"dir"') + listed('/dav/other.kdbx', '"other"') +
+    listed('http://localhost:8080/dav/%70assvault.kdbx', '"v1"') + '</D:multistatus>';
+  assert(parseMultistatusMeta(multiXml, 'http://localhost:8080/dav/passvault.kdbx').etag === '"v1"',
+    '多 response（忽略 Depth:0）按 href 认出请求的文件（含绝对地址与编码路径）');
+  assert(parseMultistatusMeta('<D:multistatus>' + listed('/dav/', '"dir"') + listed('/dav/other.kdbx', '"other"') + '</D:multistatus>',
+    'http://localhost/dav/passvault.kdbx').etag === null, '多 response 里找不到请求的文件时返回 null（不拿别人的 ETag）');
+  assert(parseMultistatusMeta('<D:multistatus><D:response><D:propstat><D:prop/><D:status>HTTP/1.1 200 OK</D:status></D:propstat>' +
+    '<D:propstat><D:prop><D:getetag/><D:getlastmodified/></D:prop><D:status>HTTP/1.1 404 Not Found</D:status></D:propstat></D:response></D:multistatus>').etag === null,
+    '404 propstat 里的空属性不当作取到值');
+  assert(parseMultistatusMeta('<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e "x">]><D:multistatus><D:response/></D:multistatus>') === null,
+    '带 DOCTYPE 的响应不解析');
+  assert(strongEtag('W/"v1"') === null && strongEtag('w/"v1"') === null, '弱 ETag（含小写 w/）被忽略');
+  assert(strongEtag('"v1"') === '"v1"' && strongEtag('b7c2f0a1d9e84c6f8a3b5d7e') === 'b7c2f0a1d9e84c6f8a3b5d7e', '带引号与裸写强 ETag 都接受');
+  assert(strongEtag('*') === null && strongEtag('bad value') === null, '通配符与带空格的非法 ETag 被拒绝');
+  assert(sameEtag('"v1"', 'v1') === true && sameEtag('"v1"', '"v2"') === false, 'sameEtag 忽略带引号/裸写差异');
+  assert(sameHttpDate('Sun, 06 Nov 1994 08:49:37 GMT', 'Sun, 06 Nov 1994 08:49:37 GMT') === true, 'sameHttpDate 相同日期');
+  assert(sameHttpDate('Sun, 06 Nov 1994 08:49:37 GMT', 'Mon, 07 Nov 1994 08:49:37 GMT') === false, 'sameHttpDate 不同秒不相等');
+  assert(sameHttpDate('not a date', 'not a date') === true && sameHttpDate('x', 'y') === false, 'sameHttpDate 解析失败时退化为原文比较');
+  assert(await sha256Hex(new TextEncoder().encode('abc')) === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', 'sha256Hex 与标准一致');
 
   const port = 18322;
   const srv = await startServer(port, {});
@@ -153,6 +181,89 @@ async function main() {
     assert(new TextDecoder().decode(g3.bytes.slice(16, 18)) === 'a2', '412 后内容仍是 a2');
   } finally {
     srv2.kill();
+  }
+
+  console.log('\n[9] PROPFIND getetag 用 &quot; 实体转义（Nextcloud 风格）');
+  {
+    const p = 18324;
+    const s = await startServer(p, { DAV_PROPFIND_ENTITY: '1' });
+    await waitReachable(p);
+    try {
+      const c = new WebDavClient({ url: 'http://127.0.0.1:' + p, dir: 'passvault-entity' });
+      await c.putKdbx(fakeKdbx('e1'), { createOnly: true });
+      const g1 = await c.getKdbx();
+      await c.putKdbx(fakeKdbx('e2'), { ifMatch: g1.etag });
+      const g2 = await c.getKdbx();
+      assert(new TextDecoder().decode(g2.bytes.slice(16, 18)) === 'e2', '实体转义的 PROPFIND 下条件写入不再误报 412');
+    } finally {
+      s.kill();
+    }
+  }
+
+  console.log('\n[10] PROPFIND 忽略 Depth:0 返回整个目录列表');
+  {
+    const p = 18325;
+    const s = await startServer(p, { DAV_PROPFIND_LIST_ALL: '1' });
+    await waitReachable(p);
+    try {
+      const c = new WebDavClient({ url: 'http://127.0.0.1:' + p, dir: 'passvault-listall' });
+      await c.putKdbx(fakeKdbx('l1'), { createOnly: true });
+      const g1 = await c.getKdbx();
+      await c.putKdbx(fakeKdbx('l2'), { ifMatch: g1.etag });
+      const g2 = await c.getKdbx();
+      assert(new TextDecoder().decode(g2.bytes.slice(16, 18)) === 'l2', '目录列表排在前时仍按 href 取到文件 ETag，条件写入成功');
+    } finally {
+      s.kill();
+    }
+  }
+
+  console.log('\n[11] GET 的 ETag 裸写、PROPFIND 带引号（写法不一致）');
+  {
+    const p = 18326;
+    const s = await startServer(p, { DAV_BARE_GET_ETAG: '1' });
+    await waitReachable(p);
+    try {
+      const c = new WebDavClient({ url: 'http://127.0.0.1:' + p, dir: 'passvault-bare' });
+      await c.putKdbx(fakeKdbx('b1'), { createOnly: true });
+      const g1 = await c.getKdbx();
+      assert(!!g1.etag && !g1.etag.startsWith('"'), 'GET 头裸 ETag 被接受：' + g1.etag);
+      await c.putKdbx(fakeKdbx('b2'), { ifMatch: g1.etag });
+      const g2 = await c.getKdbx();
+      assert(new TextDecoder().decode(g2.bytes.slice(16, 18)) === 'b2', '带引号/裸写不一致时 sameEtag 归一化比较，条件写入成功');
+    } finally {
+      s.kill();
+    }
+  }
+
+  console.log('\n[12] 无校验值服务器：替换前按内容复核');
+  {
+    const p = 18327;
+    const s = await startServer(p, { DAV_NO_VALIDATORS: '1' });
+    await waitReachable(p);
+    try {
+      const c = new WebDavClient({ url: 'http://127.0.0.1:' + p, dir: 'passvault-noval' });
+      await c.putKdbx(fakeKdbx('n1'), { createOnly: true });
+      const got = await c.getKdbx();
+      assert(got.etag === null && got.lastModified === null, '无校验值服务器返回 null 校验值');
+      assert(typeof got.sha256 === 'string' && got.sha256.length === 64, 'getKdbx 返回内容 sha256');
+      const fs = await import('node:fs');
+      const remotePath = path.join(ROOT, 'passvault-noval', 'passvault.kdbx');
+      fs.writeFileSync(remotePath, fakeKdbx('other'));
+      let err412 = null;
+      try {
+        await c.putKdbx(fakeKdbx('n2'), { expectedSha256: got.sha256 });
+      } catch (e) {
+        err412 = e;
+      }
+      assert(err412 instanceof DavError && err412.code === 412, '内容被其他设备改写后按摘要复核抛 412');
+      assert(new TextDecoder().decode(fs.readFileSync(remotePath).slice(16, 21)) === 'other', '412 后远端仍是其他设备写入的内容');
+      fs.writeFileSync(remotePath, got.bytes);
+      await c.putKdbx(fakeKdbx('n3'), { expectedSha256: got.sha256 });
+      const after = await c.getKdbx();
+      assert(new TextDecoder().decode(after.bytes.slice(16, 18)) === 'n3', '内容未变时按摘要复核通过并完成替换');
+    } finally {
+      s.kill();
+    }
   }
 
   console.log('\n全部 WebDAV 测试通过 ✅');

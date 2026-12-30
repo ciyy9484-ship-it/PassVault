@@ -1,3 +1,22 @@
+# PassVault ext-v0.4.19
+
+浏览器扩展 v0.4.19：WebDAV 客户端对齐 Android 端 `WebDavClient`——PROPFIND 解析支持 XML 实体与按 href 识别目标文件、ETag/Last-Modified 比较归一化、有校验值但读不到时不再无条件 MOVE、无校验值服务器替换前按内容摘要复核、回滚只用本次刚做的备份。
+
+## 修复
+
+- **PROPFIND 的 ETag 解析误报 412**：`parseMultistatusMeta` 只取第一个 `<response>` 且只解码 `&amp; &lt; &gt;`，也不看 `propstat` 状态：① Nextcloud / sabre 风格把 getetag 里的引号写成 `&quot;` 时解析出 `&quot;v1&quot;`，与 GET 头的 `"v1"` 比较不等；② 服务器忽略 `Depth:0` 返回整个目录列表时拿到的是目录（或别的文件）的 ETag。两种都会导致上传时误判「文件已被其他设备更新（412）」而同步失败。现在按 href（含绝对地址、URL 编码）认出请求的那个文件、只认 200 的 propstat、解码 XML 实体（含 `&quot;`/`&apos;`/数字实体，单遍替换避免双重解码）、拒绝带 DOCTYPE 的响应；认不出目标时返回 null（宁可不校验也不拿别人的 ETag）；`metaOf` 在响应体取不到时用响应头兜底。
+- **ETag / Last-Modified 写法差异误报 412**：`sameEtag` 只做原文比较，GET 头带引号而 PROPFIND 返回裸值（或反之，坚果云等）时判定不一致；Last-Modified 同样只做原文比较。现在 `sameEtag` 忽略带引号/裸写差异，`Last-Modified` 按 HTTP 日期解析到秒比较（`sameHttpDate`）；`strongEtag` 忽略大小写 `W/` 前缀并拒绝 `*`、带空格等非法值（对齐 Android `strongEtag`/`sameEtag`/`sameHttpDate`）。
+- **有校验值但读不到时无条件覆盖**：下载时拿到了 ETag / Last-Modified，上传前 PROPFIND 读不到对应值（网关劫持、临时失败）时旧逻辑会直接 MOVE 覆盖正式文件；现在改为 fail-safe：放弃 MOVE，改走带条件头的直接 PUT 让服务器判定（对齐 Android `skipMove`）。
+- **无校验值服务器缺少内容复核（123 云盘这类 GET 跳 CDN 的服务器）**：`getKdbx` 现在返回内容 `sha256`，`putKdbx` 支持 `expectedSha256`：没有任何条件头可用时，替换前重新读取正式文件比较摘要，内容变了抛 412 不覆盖（读不到时不拦着上传）；有校验值但读不到时也先复核再走条件 PUT；`service-worker` 两处上传（保存同步 / 改密码）都传入下载时的摘要。
+- **回滚可能拿旧备份覆盖远端**：上传后回读校验失败时，旧逻辑无论本次 `COPY .bak` 是否成功都会执行恢复——备份失败而远端残留旧 `.bak` 时会把很旧的备份覆盖回去；现在只在本次备份确实成功时才允许回滚，`restoreFromBackup` 改为直接 `COPY .bak → passvault.kdbx`（MOVE 不可用的服务器也能回滚）；上传失败时统一清理临时文件。
+- **响应大小限制提前拒绝**：`readBody` 先检查 `Content-Length`，超限不再把响应体读进内存。
+
+## 测试
+
+- 扩展端 `webdav` 套件 22 → 44 项（新增单元：`&quot;` 实体解码、多 response 按 href 选目标、找不到目标返回 null、404 propstat 空属性不取、DOCTYPE 拒绝、`strongEtag` 弱 ETag/非法值、`sameEtag` 引号归一化、`sameHttpDate` 日期比较、`sha256Hex` 标准值；新增 4 组 mock 服务器端到端场景：`DAV_PROPFIND_ENTITY`、`DAV_PROPFIND_LIST_ALL`、`DAV_BARE_GET_ETAG`、`DAV_NO_VALIDATORS` 内容复核 412 与通过），9 套件共 674 项全部通过（fields 80、vault-ops 99、favicon 35、update 32、kdbx-roundtrip 45、webdav 44、edge-cases 82、service-worker 187、browser-e2e 70）。
+- `tools/dav_mock_server.py` 新增 `DAV_PROPFIND_ENTITY` / `DAV_PROPFIND_LIST_ALL` / `DAV_BARE_GET_ETAG` 环境变量开关，模拟上述网盘差异（默认行为不变）。
+- Android 端本轮无改动（1.17.20），单元测试 354 项全过。
+
 # PassVault ext-v0.4.18
 
 浏览器扩展 v0.4.18：安全体检 `isWeak` 的字符类别判定改用 Unicode 类别，与 Android 端 `SecurityAudit` 对齐（中文等非 ASCII 字母不再被误算成「符号」类）；重复密码分组跳过纯空白密码。

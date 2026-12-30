@@ -95,15 +95,42 @@
     }
   }
 
+  /** 可用的强 ETag：带引号的标准写法，或部分服务器（坚果云等）返回的裸值；弱 ETag / 非法值不用（对齐 Android strongEtag） */
   function strongEtag(etag) {
     if (!etag) return null;
-    const t = etag.trim();
-    if (t.startsWith('W/')) return null; // 弱 ETag 不能用于 If-Match
-    return t;
+    const t = String(etag).trim();
+    if (!t) return null;
+    if (/^W\//i.test(t)) return null; // 弱 ETag 不能用于 If-Match
+    const quoted = t.length > 2 && t.startsWith('"') && t.endsWith('"') && t.slice(1, -1).indexOf('"') < 0;
+    if (quoted) return t;
+    const bare = t.length <= 128 && t !== '*' && /^[\x21-\x7E]+$/.test(t) && !/[",\\]/.test(t);
+    return bare ? t : null;
   }
 
+  /** 两个 ETag 是否同一版本：只忽略「带引号 / 裸写」的写法差异（GET 头与 PROPFIND 可能不一致） */
   function sameEtag(a, b) {
-    return String(a || '').trim() === String(b || '').trim();
+    const x = String(a || '').trim();
+    const y = String(b || '').trim();
+    if (x === y) return true;
+    const bare = (v) => (v.length >= 2 && v.startsWith('"') && v.endsWith('"') ? v.slice(1, -1) : v);
+    return bare(x) === bare(y);
+  }
+
+  /** 两个 HTTP 日期是否同一秒（Last-Modified 头与 PROPFIND getlastmodified 格式可能不同） */
+  function sameHttpDate(a, b) {
+    const x = String(a || '').trim();
+    const y = String(b || '').trim();
+    if (x === y) return true;
+    const tx = Date.parse(x);
+    const ty = Date.parse(y);
+    if (Number.isNaN(tx) || Number.isNaN(ty)) return false;
+    return Math.floor(tx / 1000) === Math.floor(ty / 1000);
+  }
+
+  async function sha256Hex(bytes) {
+    if (!(globalThis.crypto && globalThis.crypto.subtle)) return null;
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
   class WebDavClient {
@@ -155,6 +182,11 @@
 
     async readBody(resp, limit) {
       const max = limit || 64 * 1024 * 1024;
+      const declared = Number(resp.headers.get('Content-Length'));
+      if (Number.isFinite(declared) && declared > max) {
+        await resp.arrayBuffer().catch(() => {});
+        throw new Error('响应过大');
+      }
       const buf = await resp.arrayBuffer();
       if (buf.byteLength > max) throw new Error('响应过大');
       return new Uint8Array(buf);
@@ -194,7 +226,12 @@
         if (resp.status === 404) return null;
         if (resp.status !== 207 && resp.status >= 400) return null;
         const xml = await resp.text();
-        return parseMultistatusMeta(xml);
+        const fromBody = parseMultistatusMeta(xml, url);
+        // 以 multistatus 响应体为准；个别服务器只放在响应头里，响应体取不到时再用响应头兜底
+        return {
+          etag: strongEtag(fromBody && fromBody.etag) || strongEtag(resp.headers.get('ETag')),
+          lastModified: (fromBody && fromBody.lastModified) || resp.headers.get('Last-Modified') || null,
+        };
       } catch (_) {
         return null;
       }
@@ -235,6 +272,7 @@
         bytes,
         etag: sameOrigin ? strongEtag(resp.headers.get('ETag')) : null,
         lastModified: sameOrigin ? resp.headers.get('Last-Modified') : null,
+        sha256: await sha256Hex(bytes),
       };
     }
 
@@ -299,11 +337,11 @@
     /**
      * 上传 KDBX。
      * @param {Uint8Array|ArrayBuffer} bytes
-     * @param {{ifMatch?:string|null, ifUnmodifiedSince?:string|null, createOnly?:boolean}} opts
+     * @param {{ifMatch?:string|null, ifUnmodifiedSince?:string|null, createOnly?:boolean, expectedSha256?:string|null}} opts
      */
     async putKdbx(bytes, opts) {
       const b = toUint8(bytes);
-      const { ifMatch = null, ifUnmodifiedSince = null, createOnly = false } = opts || {};
+      const { ifMatch = null, ifUnmodifiedSince = null, createOnly = false, expectedSha256 = null } = opts || {};
 
       await this.ensureDir();
 
@@ -312,12 +350,7 @@
         if (meta) throw new DavError(412, '文件已被其他设备创建（412），本次未覆盖；请重新同步合并');
         const h = new Headers();
         h.set('If-None-Match', '*');
-        let resp;
-        try {
-          resp = await this.request(this.kdbxUrl(), 'PUT', b, h);
-        } catch (e) {
-          throw e;
-        }
+        const resp = await this.request(this.kdbxUrl(), 'PUT', b, h);
         if (resp.status === 412) throw new DavError(412, '文件已被其他设备创建（412），本次未覆盖；请重新同步合并');
         if (!resp.ok) throw new DavError(resp.status, friendly(resp.status, '上传'));
         await resp.arrayBuffer().catch(() => {});
@@ -325,42 +358,47 @@
         return;
       }
 
-      // 1) 尽力留一份服务端备份
-      await this.backupBestEffort();
+      // 1) 尽力留一份服务端备份；只有本次真的做成了才允许校验失败时回滚（不能拿旧的 .bak 覆盖远端）
+      const backupMade = await this.backupBestEffort();
+      const rollback = backupMade ? async () => this.restoreFromBackup() : null;
 
-      // 2) 上传临时文件
       const tmp = this.tmpUrl();
       try {
+        // 2) 上传临时文件
         await this.putBytes(tmp, b, null, '上传临时文件');
+
+        // 3) MOVE 前用 PROPFIND 复核正式文件没被别人改过
+        const meta = await this.metaOf(this.kdbxUrl());
+        const etagMismatch = ifMatch != null && meta && meta.etag != null && !sameEtag(meta.etag, ifMatch);
+        const timeMismatch =
+          ifMatch == null && ifUnmodifiedSince != null && meta && meta.lastModified != null &&
+          !sameHttpDate(meta.lastModified, ifUnmodifiedSince);
+        if (etagMismatch || timeMismatch) {
+          throw new DavError(412, '文件已被其他设备更新（412），本次未覆盖；请重新同步合并');
+        }
+        const hadValidators = ifMatch != null || ifUnmodifiedSince != null;
+        const canVerify = ifMatch != null ? !!(meta && meta.etag != null)
+          : (ifUnmodifiedSince != null ? !!(meta && meta.lastModified != null) : false);
+
+        if (hadValidators && !canVerify) {
+          // 下载时拿到的校验值现在读不到了：不能无条件 MOVE，改走带条件头的直接 PUT 让服务器判定
+          if (expectedSha256 != null) await this.requireUnchangedContent(expectedSha256);
+          await this.putDirect(b, meta, ifMatch, ifUnmodifiedSince);
+        } else {
+          // 没有任何条件头可用的服务器（123 云盘这类下载拿不到校验值）：替换前按内容复核
+          if (!hadValidators && expectedSha256 != null) {
+            await this.requireUnchangedContent(expectedSha256);
+          }
+          // 4) MOVE 覆盖；不支持（405/501/500 等）时回退直接条件 PUT
+          if (!(await this.safeMove(tmp))) {
+            await this.putDirect(b, meta, ifMatch, ifUnmodifiedSince);
+          }
+        }
+        await this.verifyUploaded(rollback);
       } catch (e) {
         await this.deleteQuiet(tmp);
         throw e;
       }
-
-      // 3) MOVE 前用 PROPFIND 复核正式文件没被别人改过
-      const meta = await this.metaOf(this.kdbxUrl());
-      const etagMismatch = ifMatch != null && meta && meta.etag != null && !sameEtag(meta.etag, ifMatch);
-      const timeMismatch =
-        ifMatch == null && ifUnmodifiedSince != null && meta && meta.lastModified != null &&
-        meta.lastModified !== ifUnmodifiedSince;
-      if (etagMismatch || timeMismatch) {
-        await this.deleteQuiet(tmp);
-        throw new DavError(412, '文件已被其他设备更新（412），本次未覆盖；请重新同步合并');
-      }
-
-      // 4) MOVE 覆盖
-      if (await this.safeMove(tmp, false)) {
-        await this.verifyUploaded(async () => {
-          // 回滚：从 .bak 恢复（仅当备份存在）
-          return this.restoreFromBackup();
-        });
-        return;
-      }
-
-      // 5) MOVE 不支持 → 回退直接条件 PUT
-      await this.deleteQuiet(tmp);
-      await this.putDirect(b, meta, ifMatch, ifUnmodifiedSince);
-      await this.verifyUploaded(async () => this.restoreFromBackup());
     }
 
     /** COPY 正式文件 → .bak；不支持就放弃 */
@@ -379,40 +417,53 @@
 
     async restoreFromBackup() {
       try {
-        // 先把 .bak 复制回临时文件再 MOVE 覆盖（部分服务器 MOVE 到已存在文件需要 Overwrite）
-        const tmp = this.tmpUrl();
-        const h1 = new Headers();
-        h1.set('Destination', tmp);
-        h1.set('Overwrite', 'T');
-        const c = await this.request(this.backupUrl(), 'COPY', null, h1);
+        // 直接把 .bak 复制回正式文件（MOVE 不可用的服务器也能回滚）
+        const h = new Headers();
+        h.set('Destination', this.kdbxUrl());
+        h.set('Overwrite', 'T');
+        const c = await this.request(this.backupUrl(), 'COPY', null, h);
         await c.arrayBuffer().catch(() => {});
-        if (!c.ok) return false;
-        const h2 = new Headers();
-        h2.set('Destination', this.kdbxUrl());
-        h2.set('Overwrite', 'T');
-        const m = await this.request(tmp, 'MOVE', null, h2);
-        await m.arrayBuffer().catch(() => {});
-        if (!m.ok) {
-          await this.deleteQuiet(tmp);
-          return false;
-        }
-        return true;
+        return c.ok;
       } catch (_) {
         return false;
       }
     }
 
-    /** 尝试 MOVE；成功后返回 true，不支持（405/501/500 等）返回 false */
-    async safeMove(fromUrl, overwrite) {
+    /** 尝试 MOVE 覆盖正式文件；成功后返回 true，不支持（405/501/500 等）返回 false */
+    async safeMove(fromUrl) {
       try {
         const h = new Headers();
         h.set('Destination', this.kdbxUrl());
-        h.set('Overwrite', overwrite ? 'T' : 'T');
+        h.set('Overwrite', 'T');
         const resp = await this.request(fromUrl, 'MOVE', null, h);
         await resp.arrayBuffer().catch(() => {});
         return resp.ok;
       } catch (_) {
         return false;
+      }
+    }
+
+    /** 正式文件当前内容的摘要；读不到（网络错误、文件被删）返回 null */
+    async digestOf(url) {
+      try {
+        let resp = await this.request(url, 'GET', null, { Accept: 'application/octet-stream' });
+        resp = await this.follow(resp, '复核');
+        if (!resp.ok) {
+          await resp.arrayBuffer().catch(() => {});
+          return null;
+        }
+        return await sha256Hex(await this.readBody(resp));
+      } catch (_) {
+        return null;
+      }
+    }
+
+    /** 替换前按内容复核正式文件是否还是下载时的版本：变了抛 412，读不到时不拦着上传 */
+    async requireUnchangedContent(expectedSha256) {
+      const current = await this.digestOf(this.kdbxUrl());
+      if (current == null) return;
+      if (current !== expectedSha256) {
+        throw new DavError(412, '文件已被其他设备更新（412），本次未覆盖；请重新同步合并');
       }
     }
 
@@ -445,19 +496,93 @@
     }
   }
 
-  /** 解析 PROPFIND multistatus 响应体里的 getetag / getlastmodified */
-  function parseMultistatusMeta(xml) {
+  function decodeXmlEntities(s) {
+    return String(s).replace(/&(#x[0-9a-fA-F]+|#\d+|quot|apos|lt|gt|amp);/g, (m, name) => {
+      if (name === 'quot') return '"';
+      if (name === 'apos') return "'";
+      if (name === 'lt') return '<';
+      if (name === 'gt') return '>';
+      if (name === 'amp') return '&';
+      const code = name.startsWith('#x') ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+      if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return m;
+      try {
+        return String.fromCodePoint(code);
+      } catch (_) {
+        return m;
+      }
+    });
+  }
+
+  function urlPathKey(url) {
+    try {
+      return decodeURIComponent(url.pathname);
+    } catch (_) {
+      return url.pathname;
+    }
+  }
+
+  /** 解析 PROPFIND multistatus 响应体里的 getetag / getlastmodified（对齐 Android parseMultiStatus） */
+  function parseMultistatusMeta(xml, requestUrl) {
     if (!xml) return null;
-    // 取第一个 <response> 里的属性
-    const responseMatch = /<(?:[\w-]+:)?response[\s>][\s\S]*?<\/(?:[\w-]+:)?response>/i.exec(xml);
-    const body = responseMatch ? responseMatch[0] : xml;
-    const etagMatch = /<(?:[\w-]+:)?getetag[^>]*>([^<]*)<\/(?:[\w-]+:)?getetag>/i.exec(body);
-    const lastModMatch = /<(?:[\w-]+:)?getlastmodified[^>]*>([^<]*)<\/(?:[\w-]+:)?getlastmodified>/i.exec(body);
-    const decode = (s) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
-    return {
-      etag: etagMatch ? decode(etagMatch[1]) || null : null,
-      lastModified: lastModMatch ? decode(lastModMatch[1]) || null : null,
+    const text = String(xml);
+    // 响应来自网盘，按不可信输入处理：带 DOCTYPE 的响应不解析（防实体展开）
+    if (/<!DOCTYPE/i.test(text)) return null;
+    const responses = [];
+    const respRe = /<(?:[\w-]+:)?response[\s>][\s\S]*?<\/(?:[\w-]+:)?response>/gi;
+    let rm;
+    while ((rm = respRe.exec(text)) !== null) responses.push(rm[0]);
+    if (responses.length === 0) return null;
+
+    const parseOne = (block) => {
+      let etag = null;
+      let lastModified = null;
+      const propstats = [];
+      const psRe = /<(?:[\w-]+:)?propstat[\s>][\s\S]*?<\/(?:[\w-]+:)?propstat>/gi;
+      let pm;
+      while ((pm = psRe.exec(block)) !== null) propstats.push(pm[0]);
+      // 只认 status 是 200 的 propstat（404 propstat 里是空属性，不能当成取到值）；没有 propstat 的简化响应直接取
+      const scopes = propstats.length > 0
+        ? propstats.filter((ps) => /<(?:[\w-]+:)?status[^>]*>[^<]*\b200\b/i.test(ps))
+        : [block];
+      for (const scope of scopes) {
+        if (etag == null) {
+          const em = /<(?:[\w-]+:)?getetag[^>]*>([^<]*)<\/(?:[\w-]+:)?getetag>/i.exec(scope);
+          if (em) {
+            const v = decodeXmlEntities(em[1]).trim();
+            if (v) etag = v;
+          }
+        }
+        if (lastModified == null) {
+          const lm = /<(?:[\w-]+:)?getlastmodified[^>]*>([^<]*)<\/(?:[\w-]+:)?getlastmodified>/i.exec(scope);
+          if (lm) {
+            const v = decodeXmlEntities(lm[1]).trim();
+            if (v) lastModified = v;
+          }
+        }
+      }
+      const hm = /<(?:[\w-]+:)?href[^>]*>([^<]*)<\/(?:[\w-]+:)?href>/i.exec(block);
+      return { href: hm ? decodeXmlEntities(hm[1]).trim() : '', etag, lastModified };
     };
+
+    const parsed = responses.map(parseOne);
+    let pick = parsed.length === 1 ? parsed[0] : null;
+    if (!pick && requestUrl) {
+      try {
+        const targetPath = urlPathKey(new URL(requestUrl));
+        pick = parsed.find((r) => {
+          if (!r.href) return false;
+          try {
+            return urlPathKey(new URL(r.href, requestUrl)) === targetPath;
+          } catch (_) {
+            return false;
+          }
+        }) || null;
+      } catch (_) {
+        pick = null;
+      }
+    }
+    // 认不出请求的那个资源就当作没取到值：宁可不校验，也不能拿别的资源的 ETag 去比
+    return { etag: pick ? pick.etag : null, lastModified: pick ? pick.lastModified : null };
   }
 
   const api = {
@@ -466,6 +591,10 @@
     validateServerUrl,
     normalizeDir,
     isKdbx,
+    strongEtag,
+    sameEtag,
+    sameHttpDate,
+    sha256Hex,
     parseMultistatusMeta,
   };
 
