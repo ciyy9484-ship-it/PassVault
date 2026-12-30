@@ -4,6 +4,7 @@
  * 用法: node test/webdav.mjs
  */
 import { spawn } from 'node:child_process';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
@@ -300,6 +301,52 @@ async function main() {
       globalThis.fetch = realFetch;
       s.kill();
     }
+  }
+
+  console.log('\n[14] 请求超时（服务器挂起不无限等）');
+  {
+    const startHang = (mode) => new Promise((resolve) => {
+      const srv = http.createServer((req, res) => {
+        if (mode === 'body') {
+          res.writeHead(200, { 'Content-Type': 'application/x-kdbx' });
+          res.write(Buffer.alloc(64, 1));
+        }
+      });
+      srv.listen(0, '127.0.0.1', () => resolve({ srv, port: srv.address().port }));
+    });
+    const timed = async (fn) => {
+      const t0 = Date.now();
+      try { await fn(); return { ms: Date.now() - t0, err: null }; }
+      catch (e) { return { ms: Date.now() - t0, err: e }; }
+    };
+    const a = await startHang('hang');
+    try {
+      const c = new WebDavClient({ url: 'http://127.0.0.1:' + a.port, dir: 'passvault', timeoutMs: 300 });
+      const r1 = await timed(() => c.test());
+      assert(r1.err && r1.err.message === '网络请求超时（PROPFIND）：300 毫秒无响应' && r1.ms < 3000,
+        '服务器接受连接不响应：PROPFIND 在超时后报错不挂起（' + r1.ms + 'ms）');
+      const r2 = await timed(() => c.getKdbx());
+      assert(r2.err && /^网络请求超时（GET）/.test(r2.err.message) && r2.ms < 3000,
+        '服务器接受连接不响应：GET 在超时后报错不挂起（' + r2.ms + 'ms）');
+      const r3 = await timed(() => c.putKdbx(fakeKdbx('t1'), { createOnly: true }));
+      assert(r3.err && /^网络请求超时/.test(r3.err.message) && r3.ms < 5000,
+        '服务器挂起时上传路径同样超时报错（' + r3.ms + 'ms）');
+    } finally {
+      a.srv.closeAllConnections && a.srv.closeAllConnections();
+      a.srv.close();
+    }
+    const b = await startHang('body');
+    try {
+      const c = new WebDavClient({ url: 'http://127.0.0.1:' + b.port, dir: 'passvault', timeoutMs: 300 });
+      const r4 = await timed(() => c.getKdbx());
+      assert(r4.err && /^网络请求超时（GET）/.test(r4.err.message) && r4.ms < 3000,
+        '响应头后挂起 body：读取响应体同样超时报错（' + r4.ms + 'ms）');
+    } finally {
+      b.srv.closeAllConnections && b.srv.closeAllConnections();
+      b.srv.close();
+    }
+    const d = new WebDavClient({ url: 'http://127.0.0.1:1', dir: 'passvault' });
+    assert(d.timeoutMs === 60000, '默认单请求超时 60 秒（对齐 Android readTimeout）');
   }
 
   console.log('\n全部 WebDAV 测试通过 ✅');

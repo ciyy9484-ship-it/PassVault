@@ -25,6 +25,12 @@
   const GZIP_MAGIC = [0x1f, 0x8b];
   // 已确认存在（MKCOL 成功或已存在）的同步目录缓存：避免每次保存都重复 MKCOL 每个目录段
   const dirReady = new Set();
+  // 单请求总超时（对齐 Android WebDavClient 的 readTimeout 60s / callTimeout 120s）：服务器挂起时不能无限等
+  const DEFAULT_TIMEOUT_MS = 60000;
+
+  function timeoutLabel(ms) {
+    return ms >= 1000 ? Math.round(ms / 1000) + ' 秒' : ms + ' 毫秒';
+  }
 
   function isKdbx(bytes) {
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -137,7 +143,7 @@
 
   class WebDavClient {
     /**
-     * @param {{url:string,user?:string,pass?:string,dir?:string}} config
+     * @param {{url:string,user?:string,pass?:string,dir?:string,timeoutMs?:number}} config
      */
     constructor(config) {
       const err = validateServerUrl(config && config.url);
@@ -148,6 +154,8 @@
         pass: config.pass || '',
         dir: normalizeDir(config.dir),
       };
+      const timeoutMs = Number(config.timeoutMs);
+      this.timeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
     }
 
     base() { return this.cfg.url; }
@@ -174,12 +182,45 @@
       // no-store：WebDAV 文件可能被其他设备更新，绝不能让浏览器 HTTP 缓存返回旧 KDBX
       const init = { method, headers: Object.fromEntries(h.entries()), redirect: 'manual', cache: 'no-store' };
       if (body != null) init.body = body;
+      // 服务器挂起（接受连接不响应 / 响应头后不发完 body）不能无限等：同步在写锁里跑，卡住会让所有写操作一起卡死
+      const timeoutMs = this.timeoutMs;
+      const ctrl = new AbortController();
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        try { ctrl.abort(); } catch (_) {}
+      }, timeoutMs);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+      const finish = () => clearTimeout(timer);
+      const timeoutError = () => new Error('网络请求超时（' + method + '）：' + timeoutLabel(timeoutMs) + '无响应');
+      init.signal = ctrl.signal;
+      let resp;
       try {
-        return await fetch(url, init);
+        resp = await fetch(url, init);
       } catch (e) {
+        finish();
+        if (timedOut) throw timeoutError();
         const cause = e && e.cause ? (e.cause.code || e.cause.message || String(e.cause)) : '';
         throw new Error('网络请求失败（' + method + '）：' + ((e && e.message) || e) + (cause ? ' · ' + cause : ''));
       }
+      // 响应体读取也可能挂起：读取结束（或失败）时清掉定时器，超时统一抛「网络请求超时」
+      for (const name of ['arrayBuffer', 'text', 'json', 'blob']) {
+        const orig = resp[name];
+        if (typeof orig !== 'function') continue;
+        resp[name] = async (...args) => {
+          try {
+            return await orig.apply(resp, args);
+          } catch (e) {
+            if (timedOut) throw timeoutError();
+            throw e;
+          } finally {
+            finish();
+          }
+        };
+      }
+      resp.__pvFinish = finish;
+      resp.__pvTimeout = () => (timedOut ? timeoutError() : null);
+      return resp;
     }
 
     async readBody(resp, limit) {
@@ -212,8 +253,13 @@
             total += value.byteLength;
           }
         }
+      } catch (e) {
+        const te = resp.__pvTimeout && resp.__pvTimeout();
+        if (te) throw te;
+        throw e;
       } finally {
         try { await reader.cancel(); } catch (_) {}
+        if (resp.__pvFinish) resp.__pvFinish();
       }
       const out = new Uint8Array(Math.min(total, n));
       let off = 0;

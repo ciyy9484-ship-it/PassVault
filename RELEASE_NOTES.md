@@ -1,3 +1,15 @@
+# PassVault v0.4.31
+
+浏览器扩展 WebDAV 请求增加 60 秒单请求总超时（对齐 Android 端 readTimeout 60s / callTimeout 120s）：服务器接受连接不响应或响应头后不发完 body 时不再无限等待，抛「网络请求超时（方法）：N 秒无响应」。此前同步在全局写锁内做网络请求且 fetch 无超时，服务器挂起会让锁定/解锁/清空/保存/编辑等所有写操作永久卡死（popup 60 秒只报「后台响应超时」，后台锁不释放）。
+
+## 修复
+
+- **WebDAV 服务器挂起导致扩展全部写操作卡死**：`webdav.js` 的 `request()` 只做 fetch，无 AbortController/超时；`syncNow()` 在 `withVaultWriteLock` 内调用它。现在每个请求带 `AbortController` + 单请求 60 秒定时器（`config.timeoutMs` 可覆盖，默认 60000），超时 abort 并抛「网络请求超时（PROPFIND）：60 秒无响应」；响应体读取（`arrayBuffer`/`text`/`json`/`blob`/`readPrefix` 的 reader）同样受该定时器约束并统一转成超时错误，读取结束即清理定时器。
+
+## 测试
+
+- 扩展 820 → 825 项全过（9 套件）：`webdav` 51 → 56，新增 [14] 请求超时 5 项（服务器接受连接不响应 → PROPFIND/GET/PUT 上传路径均在 300ms 超时后报错不挂起；响应头后挂起 body → 读取响应体同样超时报错；默认超时 60 秒）。修前复现：`repro-webdav-hang.mjs` 三个场景全部挂起 10 秒无返回（HANG），修后 300–322ms 报「网络请求超时（…）：300 毫秒无响应」。
+
 # PassVault v1.17.30
 
 Android 端修复两处跨端/健壮性问题：TOTP 的 otpauth label 编码改用与扩展（Bitwarden 官方 JS 实现）一致的 encodeURIComponent 规则（空格→%20 而非 +，不再过度编码 ! ' ( ) ~），CSV/KDBX/Bitwarden 推送的 otpauth URI 两端逐字节一致；KDBX 解码前校验 KDF 参数上限，拒绝 Argon2 迭代 10^9 / 内存 1GB 等极端参数（恶意库会卡死/OOM）。
