@@ -55,9 +55,15 @@
     let isSteam = false;
     try {
       const url = new URL(t);
-      const s = url.searchParams.get('secret');
+      // 参数名大小写不敏感（?SECRET= / ?Issuer= 也要认，对齐 Android 端）
+      let s = '';
+      let issuer = '';
+      for (const [k, v] of url.searchParams) {
+        const key = k.toLowerCase();
+        if (key === 'secret') s = v;
+        else if (key === 'issuer') issuer = v;
+      }
       secret = s ? s.replace(/\s+/g, '') : '';
-      const issuer = url.searchParams.get('issuer') || '';
       let label = url.pathname.replace(/^\//, '');
       try {
         label = decodeURIComponent(label);

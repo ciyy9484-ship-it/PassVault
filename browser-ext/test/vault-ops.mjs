@@ -269,6 +269,8 @@ async function main() {
   assert(totp.otpauthToSecret('otpauth://totp/alice?issuer=Steam%20Guard&secret=JBSWY3DPEHPK3PXP') === 'JBSWY3DPEHPK3PXP', 'issuer 非精确 Steam 且标签不含 Steam 不按 Steam 处理');
   assert(totp.otpauthToSecret('otpauth://totp/Steam%20Guard:alice?secret=JBSWY3DPEHPK3PXP') === 'steam://JBSWY3DPEHPK3PXP', 'Steam 标签（含空格编码）按 Steam 处理');
   assert(totp.otpauthToSecret('otpauth://totp/x') === '', '无 secret 的 otpauth 返回空串');
+  assert(totp.otpauthToSecret('otpauth://totp/alice?SECRET=JBSWY3DPEHPK3PXP') === 'JBSWY3DPEHPK3PXP', 'otpauth 参数名大小写不敏感（SECRET= 也认）');
+  assert(totp.otpauthToSecret('otpauth://totp/My Site:alice?secret=JBSWY3DPEHPK3PXP') === 'JBSWY3DPEHPK3PXP', 'label 带空格的 otpauth 仍能提取 secret');
   const steamCode = await totp.code(steamUri, 1700000000);
   const bareSteam = await totp.code('steam://JBSWY3DPEHPK3PXP', 1700000000);
   assert(steamCode === bareSteam && steamCode.length === 5 && /^[23456789BCDFGHJKMNPQRTVWXY]+$/.test(steamCode), 'Steam otpauth 生成 5 位 Steam 字母码: ' + steamCode);
