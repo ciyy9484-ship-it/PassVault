@@ -1,3 +1,17 @@
+# PassVault v1.17.29
+
+Android 端修复敏感剪贴板定时清除在进程被杀/设备休眠后不执行的问题（剪贴板保留明文密码/验证码），改由 AlarmManager 按单调时钟兜底触发广播清除。
+
+## 修复
+
+- **进程被杀/休眠后敏感剪贴板 45 秒清除失效**：`copySensitive` 只靠主线程 `Handler.postDelayed` 定时清空，复制密码/验证码后强杀 App 或设备休眠时回调丢失，剪贴板保留明文（16384 实测 v1.17.28：复制 TOTP → force-stop → 等 46 秒 → 剪贴板仍可粘贴出验证码）。现在复制时额外用 `AlarmManager.setAndAllowWhileIdle(ELAPSED_REALTIME_WAKEUP, …)` 按单调时钟（`SystemClock.elapsedRealtime()`，不受系统墙钟调整影响）设定兜底闹钟，到点由新增的 `ClipboardClearReceiver`（manifest 注册、`exported=false`）清除自己写入的剪贴板内容；主线程 Handler 保留负责前台准时清除并在执行时取消闹钟，锁库/清空数据（`clearSensitiveClipboard`）同样取消闹钟并立即清除。只清 label 为 `PassVault` 的内容，用户后来复制了别的内容不覆盖（纯逻辑抽到 `ClipClear`：`triggerAt` / `clearSec` / `shouldClear`）。
+
+## 测试
+
+- Android 单测 384 → 389 项全过：新增 `ClipClearTest` 4 项（触发时刻按单调时钟 + 各档秒数、非法秒数回落 45、只清 PassVault label 的内容、不依赖墙钟）；`CrossEndInteropTest` 新增 Unicode 跨端样本 1 项（`unicode-cases.kdbx`：emoji ZWJ 组合/旗帜/肤色、零宽 ZWSP/ZWNJ/ZWJ/BOM、RTL RLO/阿拉伯/希伯来、组合字符 e+U+0301——扩展生成 KDBX → Android 解码逐字符一致 → Android 重编码重开一致 → 扩展 decode Android 产物 0 diff，G 往返幂等 + B 字符子项）。
+- 扩展端无改动（ext-v0.4.28 不变）。
+- 16384 模拟器实测（CI 正式包 v1.17.29 / versionCode 107）：修复前复现与修复后 force-stop 清除、前台清除、用户剪贴板保护见 TEST_LEDGER.md 与证据 `round-20261230-2326/`。
+
 # PassVault ext-v0.4.28
 
 浏览器扩展 v0.4.28：修复两端同时修改同一条目产生冲突副本时，扩展与 Android 对副本 `history` 字段处理不一致（扩展保留旧版遗留的非密码历史记录与未知字段，Android 只保留「修改密码」记录），并补充远端 5xx/断网弱网同步回归与 17 组跨端合并共享样本。

@@ -1,0 +1,73 @@
+{
+ "version": 1,
+ "password": "unicode-pw-2026",
+ "items": [
+  {
+   "id": "bbbb0001-0000-4000-8000-000000000101",
+   "type": "password",
+   "title": "Emoji 👨‍👩‍👧‍👦 🏳️‍🌈 👍🏽 组合 é",
+   "favorite": true,
+   "tags": [
+    "工作🎉",
+    "zero​width",
+    "rtl‮"
+   ],
+   "deleted": false,
+   "createdAt": 1735600000000,
+   "updatedAt": 1735600001000,
+   "fields": {
+    "username": "user​name@example.com",
+    "password": "p@ss‌word﻿",
+    "url": "https://例え.jp/路径?q=🎉",
+    "notes": "RTL: ‮abc‬ / العربية / עברית / combining: áë / emoji: 👩‍💻"
+   },
+   "entries": [
+    {
+     "key": "标签​",
+     "value": "值🎉",
+     "secret": false
+    },
+    {
+     "key": "PIN",
+     "value": "组合 é",
+     "secret": true
+    }
+   ]
+  },
+  {
+   "id": "bbbb0002-0000-4000-8000-000000000102",
+   "type": "note",
+   "title": "笔记 📝 ‍零宽",
+   "favorite": false,
+   "tags": [
+    "笔记🎉"
+   ],
+   "deleted": false,
+   "createdAt": 1735600002000,
+   "updatedAt": 1735600003000,
+   "fields": {
+    "content": "# 标题 🎉\n‮RTL‬\n- [ ] 待办 ✅",
+    "isMarkdown": "1"
+   },
+   "entries": []
+  },
+  {
+   "id": "bbbb0003-0000-4000-8000-000000000103",
+   "type": "password",
+   "title": "RTL עברית العربية",
+   "favorite": false,
+   "tags": [
+    "rtl"
+   ],
+   "deleted": false,
+   "createdAt": 1735600004000,
+   "updatedAt": 1735600005000,
+   "fields": {
+    "username": "مرحبا",
+    "password": "👨‍👩‍👧‍👦",
+    "notes": "零宽﻿在中间‍"
+   },
+   "entries": []
+  }
+ ]
+}

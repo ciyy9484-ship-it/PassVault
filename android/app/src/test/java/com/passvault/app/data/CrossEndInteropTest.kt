@@ -1,6 +1,8 @@
 package com.passvault.app.data
 
 import com.passvault.app.crypto.VaultCrypto
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -283,5 +285,48 @@ line2""", back.items.first { it.id == login.id }.fields["password"])
         out.parentFile?.mkdirs()
         out.writeBytes(reEnc)
         assertTrue(out.length() > 37)
+    }
+
+    @Test
+    fun `unicode emoji zero-width rtl combining survives extension kdbx roundtrip`() {
+        // 扩展 kdbx.js 生成的样本：emoji（ZWJ 组合/旗帜/肤色）、零宽（ZWSP/ZWNJ/ZWJ/BOM）、
+        // RTL（RLO/阿拉伯/希伯来）、组合字符（e+U+0301）；Android 解码逐字符一致，再编码重开仍一致，
+        // 并把 Android 重新编码的 KDBX 写到 build/tmp 供扩展脚本 decode 对比（跨端往返不漂移）。
+        val raw = String(res("unicode-expected.json"), Charsets.UTF_8)
+        val items = vaultJson.decodeFromString<List<VaultItem>>(Json.parseToJsonElement(raw).jsonObject.getValue("items").toString())
+        val decoded = KdbxVault.decodeResult(res("unicode-cases.kdbx"), "unicode-pw-2026")
+        assertTrue(decoded.skippedIds.isEmpty())
+        val byId = decoded.vault.items.associateBy { it.id }
+        assertEquals(items.size, byId.size)
+        for (exp in items) {
+            val got = byId.getValue(exp.id)
+            assertEquals("title " + exp.id, exp.title, got.title)
+            assertEquals("tags " + exp.id, exp.tags, got.tags)
+            for ((k, v) in exp.fields) assertEquals("field " + exp.id + "." + k, v, got.fields[k])
+            assertEquals(
+                "entries " + exp.id,
+                exp.entries.map { Triple(it.key, it.value, it.secret) },
+                got.entries.map { Triple(it.key, it.value, it.secret) },
+            )
+        }
+        val reEnc = KdbxVault.encode(decoded.vault, "unicode-pw-2026")
+        val out = java.io.File("build/tmp/android-unicode-roundtrip.kdbx")
+        out.parentFile?.mkdirs()
+        out.writeBytes(reEnc)
+        assertTrue(out.length() > 500)
+        val reopened = KdbxVault.decodeResult(reEnc, "unicode-pw-2026")
+        assertTrue(reopened.skippedIds.isEmpty())
+        val again = reopened.vault.items.associateBy { it.id }
+        for (exp in items) {
+            val got = again.getValue(exp.id)
+            assertEquals("reopen title " + exp.id, exp.title, got.title)
+            assertEquals("reopen tags " + exp.id, exp.tags, got.tags)
+            for ((k, v) in exp.fields) assertEquals("reopen field " + exp.id + "." + k, v, got.fields[k])
+            assertEquals(
+                "reopen entries " + exp.id,
+                exp.entries.map { Triple(it.key, it.value, it.secret) },
+                got.entries.map { Triple(it.key, it.value, it.secret) },
+            )
+        }
     }
 }

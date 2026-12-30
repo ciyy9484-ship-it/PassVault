@@ -132,6 +132,11 @@
             android:theme="@style/Theme.PV"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 敏感剪贴板定时清除兜底：进程被杀/休眠后由 AlarmManager 广播触发（不导出） -->
+        <receiver
+            android:name=".ui.ClipboardClearReceiver"
+            android:exported="false" />
+
         <!-- 用 ${applicationId} 而不是写死包名：装独立包名的测试副本时不会和正式版的 authority 冲突 -->
         <provider
             android:name="androidx.core.content.FileProvider"

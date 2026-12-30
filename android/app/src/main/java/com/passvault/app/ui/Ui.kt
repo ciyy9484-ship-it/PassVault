@@ -265,22 +265,50 @@ private fun TotpCountdownText() {
     }
 }
 
-private const val CLIP_LABEL = "PassVault"
 private val clipHandler = android.os.Handler(android.os.Looper.getMainLooper())
 private var clipClearTask: Runnable? = null
+private const val CLIP_ALARM_REQUEST = 0x50435601
 
 /**
  * 清掉自己写入的剪贴板内容。clearPrimaryClip 要 API 28（minSdk 26）：
  * 低版本用一个空 ClipData 覆盖，效果一样且不崩。只清 label 匹配的内容，
  * 用户复制了别的东西时不覆盖用户的剪贴板。
  */
-private fun clearOwnClipboard(cm: android.content.ClipboardManager) {
-    if (cm.primaryClip?.description?.label != CLIP_LABEL) return
+internal fun clearOwnClipboard(cm: android.content.ClipboardManager) {
+    if (!com.passvault.app.data.ClipClear.shouldClear(cm.primaryClip?.description?.label)) return
     if (android.os.Build.VERSION.SDK_INT >= 28) {
         cm.clearPrimaryClip()
     } else {
         @Suppress("DEPRECATION")
         cm.setPrimaryClip(android.content.ClipData.newPlainText("", ""))
+    }
+}
+
+private fun clipAlarmPendingIntent(context: android.content.Context): android.app.PendingIntent {
+    val app = context.applicationContext
+    val intent = android.content.Intent(app, ClipboardClearReceiver::class.java)
+        .setAction(ClipboardClearReceiver.ACTION_CLEAR)
+    return android.app.PendingIntent.getBroadcast(
+        app,
+        CLIP_ALARM_REQUEST,
+        intent,
+        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+    )
+}
+
+/** AlarmManager 兜底：进程被杀/设备休眠时主线程 Handler 不会执行，按单调时钟触发广播清除 */
+private fun scheduleClipAlarm(context: android.content.Context, delayMs: Long) {
+    runCatching {
+        val am = context.getSystemService(android.app.AlarmManager::class.java) ?: return
+        val at = android.os.SystemClock.elapsedRealtime() + delayMs
+        am.setAndAllowWhileIdle(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, at, clipAlarmPendingIntent(context))
+    }
+}
+
+private fun cancelClipAlarm(context: android.content.Context) {
+    runCatching {
+        val am = context.getSystemService(android.app.AlarmManager::class.java) ?: return
+        am.cancel(clipAlarmPendingIntent(context))
     }
 }
 
@@ -291,7 +319,7 @@ private fun clearOwnClipboard(cm: android.content.ClipboardManager) {
 fun copySensitive(context: android.content.Context, text: String): Boolean = try {
     val cm = context.getSystemService(android.content.ClipboardManager::class.java)
     if (cm == null) false else {
-        val clip = android.content.ClipData.newPlainText(CLIP_LABEL, text)
+        val clip = android.content.ClipData.newPlainText(com.passvault.app.data.ClipClear.LABEL, text)
         // 敏感标记只影响系统剪贴板预览；个别 ROM 上写 extras 会抛异常，不能因此让整次复制失败
         runCatching {
             clip.description.extras = android.os.PersistableBundle().apply {
@@ -300,12 +328,16 @@ fun copySensitive(context: android.content.Context, text: String): Boolean = try
         }
         cm.setPrimaryClip(clip)
         clipClearTask?.let { clipHandler.removeCallbacks(it) }
+        val delayMs = com.passvault.app.data.ClipClear.clearSec(com.passvault.app.data.Prefs.clipClearSec(context)) * 1000L
+        val appCtx = context.applicationContext
         val task = Runnable {
+            cancelClipAlarm(appCtx)
             runCatching { clearOwnClipboard(cm) }
         }
         clipClearTask = task
-        // 清除时间可在「设置 → 安全 → 剪贴板」里调整（默认 45 秒）
-        clipHandler.postDelayed(task, com.passvault.app.data.Prefs.clipClearSec(context) * 1000L)
+        // 清除时间可在「设置 → 安全 → 剪贴板」里调整（默认 45 秒）；Handler 前台准时清除，AlarmManager 兜底进程被杀/休眠
+        clipHandler.postDelayed(task, delayMs)
+        scheduleClipAlarm(appCtx, delayMs)
         true
     }
 } catch (_: Exception) {
@@ -316,6 +348,7 @@ fun copySensitive(context: android.content.Context, text: String): Boolean = try
 fun clearSensitiveClipboard(context: android.content.Context) {
     clipClearTask?.let { clipHandler.removeCallbacks(it) }
     clipClearTask = null
+    cancelClipAlarm(context.applicationContext)
     runCatching {
         val cm = context.getSystemService(android.content.ClipboardManager::class.java) ?: return
         clearOwnClipboard(cm)

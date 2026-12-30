@@ -81,10 +81,10 @@ object Prefs {
 
     /** 剪贴板里敏感内容的自动清除秒数（可选 15 / 30 / 45 / 90，默认 45） */
     fun clipClearSec(ctx: Context): Int =
-        sp(ctx).getInt(K_CLIP_CLEAR_SEC, 45).takeIf { it in CLIP_CLEAR_OPTIONS } ?: 45
+        ClipClear.clearSec(sp(ctx).getInt(K_CLIP_CLEAR_SEC, ClipClear.DEFAULT_SEC))
 
     fun setClipClearSec(ctx: Context, sec: Int) =
-        sp(ctx).edit().putInt(K_CLIP_CLEAR_SEC, if (sec in CLIP_CLEAR_OPTIONS) sec else 45).apply()
+        sp(ctx).edit().putInt(K_CLIP_CLEAR_SEC, ClipClear.clearSec(sec)).apply()
 
     val CLIP_CLEAR_OPTIONS = listOf(15, 30, 45, 90)
 
