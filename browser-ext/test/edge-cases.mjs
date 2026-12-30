@@ -183,6 +183,14 @@ async function main() {
   assert(audit.isWeak('Abcdefg1') === false, 'isWeak 8 位三类不算弱');
   assert(audit.isWeak('password') === true, 'isWeak 常见密码算弱');
   assert(audit.isWeak('aaaaaa11') === true, 'isWeak 重复字符算弱');
+  assert(audit.isWeak('密码密码密码ab') === true, '中文+小写 8 位只有一类字符算弱（与 Android Unicode 分类一致）');
+  assert(audit.isWeak('密码密码密码AB') === true, '中文+大写 8 位只有一类字符算弱');
+  assert(audit.isWeak('密码密码ab12') === false, '中文+小写+数字三类不算弱');
+  const blankReuse = audit.audit([
+    { id: 'b1', type: 'password', fields: { password: '   ' }, updatedAt: Date.now() },
+    { id: 'b2', type: 'password', fields: { password: '   ' }, updatedAt: Date.now() },
+  ]);
+  assert(blankReuse.reused.length === 0, '纯空白密码不参与重复密码分组（与 Android isNullOrBlank 一致）');
   const rep = audit.audit(null);
   assert(rep.total === 0 && rep.weak.length === 0 && rep.todoCount === 0, 'audit(null) 返回空报告');
   const rep2 = audit.audit([

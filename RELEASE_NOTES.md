@@ -1,3 +1,17 @@
+# PassVault ext-v0.4.18
+
+浏览器扩展 v0.4.18：安全体检 `isWeak` 的字符类别判定改用 Unicode 类别，与 Android 端 `SecurityAudit` 对齐（中文等非 ASCII 字母不再被误算成「符号」类）；重复密码分组跳过纯空白密码。
+
+## 修复
+
+- **含中文的短密码两端体检结论相反**：`audit.js` 的 `isWeak` 用 ASCII 正则 `/[a-z]/`、`/[A-Z]/`、`/[0-9]/`、`/[^A-Za-z0-9]/` 统计字符类别，中文等非 ASCII 字母被算进「符号」类，导致「密码密码密码ab」（8 位，Android 端 `Char.isLetterOrDigit` 视汉字为字母 → 只有 1 类 → 弱密码）在扩展端算出 2 类被判为不弱；Android 端（`SecurityAudit.kt`）才是基准。现在改用 Unicode 属性转义 `/\p{Ll}/u`、`/\p{Lu}/u`、`/\p{Nd}/u`、`/[^\p{L}\p{Nd}]/u`，与 Android `Char.isLowerCase / isUpperCase / isDigit / !isLetterOrDigit` 的字符分类一致（如「密码密码密码ab」「密码密码密码AB」判弱，「密码密码ab12」不弱）。
+- **纯空白密码被当作重复密码分组**：Android 端 `isNullOrBlank()` 跳过空白密码，扩展端 `if (!pw)` 只跳过空串，两条密码都是空格时会被算成一组重复密码；现在按 `trim() === ''` 跳过，与 Android 对齐。
+
+## 测试
+
+- 扩展端 `edge-cases` 套件 78 → 82 项（新增：中文+小写 / 中文+大写 8 位判弱、中文+小写+数字不弱、纯空白密码不进重复分组），9 套件共 652 项全部通过（fields 80、vault-ops 99、favicon 35、update 32、kdbx-roundtrip 45、webdav 22、edge-cases 82、service-worker 187、browser-e2e 70）。
+- Android 端本轮无改动（1.17.20），单元测试 354 项全过。
+
 # PassVault v1.17.20
 
 Android 端修复设置 → 同步与自动锁定里服务器地址为空或非法时，点「测试连接 / 立即同步 / 保存同步库密码 / 从 WebDAV 导入」仍会继续执行的问题：空地址点「测试连接」会先把已保存的 WebDAV 地址清成空串，再用空 URL 抛出英文异常；地址改错时则用旧配置跑出误导结果。

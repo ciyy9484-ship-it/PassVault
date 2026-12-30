@@ -18,11 +18,13 @@
     const p = String(password == null ? '' : password);
     if (!p) return false;
     if (p.length < MIN_LENGTH) return true;
+    // 用 Unicode 类别对齐 Android 端 Char.isLowerCase/isUpperCase/isDigit/!isLetterOrDigit：
+    // 中文等非 ASCII 字母属于字母类，不能算成第 2 种字符（否则「密码密码密码ab」两端判定相反）
     const classes = [
-      /[a-z]/.test(p),
-      /[A-Z]/.test(p),
-      /[0-9]/.test(p),
-      /[^A-Za-z0-9]/.test(p),
+      /\p{Ll}/u.test(p),
+      /\p{Lu}/u.test(p),
+      /\p{Nd}/u.test(p),
+      /[^\p{L}\p{Nd}]/u.test(p),
     ].filter(Boolean).length;
     if (classes <= 1 && p.length < 12) return true;
     if (new Set(p).size <= 2) return true;
@@ -36,7 +38,7 @@
     const groups = new Map();
     for (const it of passwords) {
       const pw = (it.fields || {}).password;
-      if (!pw) continue;
+      if (pw == null || String(pw).trim() === '') continue;
       if (!groups.has(pw)) groups.set(pw, []);
       groups.get(pw).push(it);
     }
