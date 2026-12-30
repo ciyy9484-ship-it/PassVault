@@ -1,3 +1,30 @@
+# PassVault v1.17.19
+
+Android 端修复 TOTP 解析带空格 label / issuer 或大写参数名的 otpauth:// URI 时生成错误验证码的问题；浏览器扩展同步发布 v0.4.17（otpauth 参数名大小写不敏感）。
+
+## 修复
+
+- **带空格 label / issuer 的 otpauth 链接生成错误验证码**：`Totp.normalizeSecret` 用 `java.net.URI(t)` 解析 `otpauth://` 链接，label 或 issuer 里含空格（如 `otpauth://totp/My Site:alice?secret=...`、`issuer=My Issuer`）时 URI 构造抛异常，catch 分支把整串 URI 原样返回，`base32Decode` 把 URI 里的字母当成 Base32 密钥解出一串垃圾码（不报错）。现在改为手动解析 query：参数名大小写不敏感（`SECRET=` 也认）、`URLDecoder` 解码值并去掉密钥里的空白，Steam 判定（`issuer=Steam` 或 label 含 Steam）保持不变。
+- **扩展端对齐**：`totp.js` 的 `otpauthToSecret` 改为大小写不敏感读取 `secret` / `issuer` 参数（之前 `?SECRET=` 会返回空串显示无效密钥）。
+
+## 测试
+
+- Android 单元测试 352 → 353 项全过（`TotpSteamTest` 新增：label 带空格、issuer 带空格、大写 `SECRET=`、URL 编码空白密钥、Steam label 判定）。
+- 扩展端 `vault-ops` 97 → 99 项（新增 `SECRET=` 大小写、label 带空格两条断言），9 套件共 648 项全部通过。
+
+# PassVault ext-v0.4.17
+
+浏览器扩展 v0.4.17：otpauth:// URI 参数名大小写不敏感（`?SECRET=` / `?Issuer=` 也能识别），与 Android 端 TOTP 解析对齐。
+
+## 修复
+
+- **大写参数名的 otpauth 链接被当成无效密钥**：`totp.js` 的 `otpauthToSecret` 用 `url.searchParams.get('secret')` 区分大小写读取参数，`otpauth://totp/alice?SECRET=...` 会返回空串、动态码显示无效。现在遍历参数名转小写匹配 `secret` / `issuer`，与 `interop.js` 及 Android 端一致。
+
+## 测试
+
+- 扩展端 `vault-ops` 套件 97 → 99 项（新增 `SECRET=` 大小写、label 带空格两条断言），9 套件共 648 项全部通过（fields 80、vault-ops 99、favicon 35、update 32、kdbx-roundtrip 45、webdav 22、edge-cases 78、service-worker 187、browser-e2e 70）。
+- Android 端同步修复 TOTP 带空格 otpauth URI（v1.17.19，单元测试 353 项全过）。
+
 # PassVault ext-v0.4.16
 
 浏览器扩展 v0.4.16：锁定 / 清空本机数据 / 切换 tab / 保存或删除条目后清理笔记图片与附件的内存缓存（`state.binaries`），锁定后不再残留明文二进制。

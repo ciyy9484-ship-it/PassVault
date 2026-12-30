@@ -39,22 +39,25 @@ object Totp {
         // Steam Guard：Bitwarden/KeePassXC 用 steam://<base32> 存储令牌
         if (t.startsWith(STEAM_PREFIX, true)) return t.replace(" ", "")
         if (t.startsWith("otpauth://", true)) {
-            return try {
-                val uri = java.net.URI(t)
-                val query = uri.query ?: return ""
-                val q = query.split("&").mapNotNull {
-                    val i = it.indexOf('=')
-                    if (i <= 0) null else it.substring(0, i) to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
-                }.toMap()
-                val secret = q["secret"] ?: return ""
-                val issuer = q["issuer"].orEmpty()
-                // issuer=Steam 的 otpauth 码同样按 Steam 令牌处理
-                if (issuer.equals("Steam", true) || java.net.URLDecoder.decode(uri.path.removePrefix("/"), "UTF-8").contains("Steam", true)) {
-                    STEAM_PREFIX + secret.replace(" ", "")
-                } else secret
-            } catch (_: Exception) {
-                t
+            // 不用 java.net.URI：label / issuer 带空格或未编码字符时它直接抛异常，会把整串 URI 当密钥解出垃圾码
+            val query = t.substringAfter('?', "")
+            val params = query.split("&").mapNotNull {
+                val i = it.indexOf('=')
+                if (i <= 0) return@mapNotNull null
+                val key = it.substring(0, i).lowercase()
+                val value = runCatching { java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8") }
+                    .getOrDefault(it.substring(i + 1))
+                key to value
+            }.toMap()
+            val secret = (params["secret"] ?: return "").replace(Regex("\\s+"), "")
+            if (secret.isEmpty()) return ""
+            val issuer = params["issuer"].orEmpty()
+            val label = t.substringBefore('?').drop(10).substringAfter('/', "")
+            // issuer=Steam 的 otpauth 码同样按 Steam 令牌处理
+            if (issuer.equals("Steam", true) || label.contains("Steam", true)) {
+                return STEAM_PREFIX + secret
             }
+            return secret
         }
         return t.replace(" ", "")
     }

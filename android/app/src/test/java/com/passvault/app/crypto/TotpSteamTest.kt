@@ -84,6 +84,23 @@ class TotpSteamTest {
     }
 
     @Test
+    fun `otpauth uri with spaces or uppercase params still normalized`() {
+        val plain = Totp.code("JBSWY3DPEHPK3PXP", 1700000000L)
+        // label / issuer 带空格时 java.net.URI 会解析失败，不能把整串 URI 当密钥解出垃圾码
+        assertEquals(plain, Totp.code("otpauth://totp/My Site:alice?secret=JBSWY3DPEHPK3PXP", 1700000000L))
+        assertEquals(plain, Totp.code("otpauth://totp/alice?secret=JBSWY3DPEHPK3PXP&issuer=My Issuer", 1700000000L))
+        // 参数名大小写不敏感（对齐扩展端 /[?&]secret=/i）
+        assertEquals(plain, Totp.code("otpauth://totp/alice?SECRET=JBSWY3DPEHPK3PXP", 1700000000L))
+        // URL 编码的空白密钥
+        assertEquals(plain, Totp.code("otpauth://totp/alice?secret=JBSW%20Y3DP%20EHPK3PXP", 1700000000L))
+        // Steam 判定仍生效（label 里的 Steam 前缀）
+        assertEquals(
+            Totp.code("steam://JBSWY3DPEHPK3PXP", 1700000000L),
+            Totp.code("otpauth://totp/Steam:alice?issuer=My Steam&secret=JBSWY3DPEHPK3PXP", 1700000000L),
+        )
+    }
+
+    @Test
     fun `standard totp path unaffected by steam support`() {
         // 同一密钥：普通 6 位数字码与 steam 5 位字母码并存
         val six = Totp.code("JBSWY3DPEHPK3PXP", 42L)
