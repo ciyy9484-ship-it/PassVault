@@ -1923,7 +1923,7 @@ const HANDLERS = {
   'pv:config-get': async () => ({ ok: true, config: await getConfig() }),
   'pv:config-save': (msg) => saveConfig(msg),
   'pv:config-test': (msg) => testConfig(msg.config || {}),
-  'pv:unlock': (msg) => unlock(msg.password),
+  'pv:unlock': (msg) => withVaultWriteLock(() => unlock(msg.password)),
   'pv:lock': () => withVaultWriteLock(async () => {
     await clearPendingClipboard().catch(() => {});
     await setSession(null);
@@ -1961,7 +1961,8 @@ const HANDLERS = {
   'pv:export': (msg) => exportVault(msg),
   'pv:import': (msg) => importVault(msg),
   'pv:change-password': (msg) => changePassword(msg),
-  'pv:clear-local': () => clearLocalData(),
+  // 清空也进写锁：进行中的同步/保存完成后才清，避免结果在清空后被写回（会话/缓存复活）
+  'pv:clear-local': () => withVaultWriteLock(() => clearLocalData()),
   'pv:favicon-get': (msg) => faviconGet(msg),
   'pv:prefs-get': async () => ({ ok: true, prefs: await getPrefs() }),
   'pv:prefs-save': (msg) => savePrefs(msg),

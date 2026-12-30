@@ -127,6 +127,7 @@ globalThis.chrome = {
 const realFetch = globalThis.fetch.bind(globalThis);
 let ghMode = 'same'; // same | newer | fail
 let ghFetchCount = 0;
+let davDelayMs = 0; // 模拟慢 WebDAV：并发测试里让同步请求悬在半空
 const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4, 5, 6]);
 let iconFetchCount = 0;
 let iconMode = 'ok'; // ok | fail
@@ -160,6 +161,9 @@ globalThis.fetch = async (url, init) => {
       },
     ];
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  if (davDelayMs > 0 && (u.startsWith('http://127.0.0.1:') || u.startsWith('http://localhost:'))) {
+    await new Promise((r) => setTimeout(r, davDelayMs));
   }
   return realFetch(url, init);
 };
@@ -893,6 +897,27 @@ async function main() {
       const listDom = await sendToSw({ type: 'pv:list', tab: 'password', category: 'all', query: 'DomainSite', sort: 'title' });
       const domItem = listDom.items && listDom.items.find((i) => i.title === 'DomainSite');
       assert(!!domItem && domItem.domain === 'example.com', '列表条目带网站域名（去 www.）：' + (domItem && domItem.domain));
+    }
+
+    console.log('[8.5] 同步进行中清空本机数据（并发竞态）');
+    {
+      // 同步请求悬在半空（慢 WebDAV）时用户点「清空本机数据」：清空不能被随后完成的同步写回覆盖
+      davDelayMs = 500;
+      const syncPromise = sendToSw({ type: 'pv:sync' });
+      await new Promise((r) => setTimeout(r, 100));
+      const clearRes = await sendToSw({ type: 'pv:clear-local' });
+      assert(clearRes.ok, '同步进行中清空本机数据返回成功');
+      const syncRes = await syncPromise;
+      davDelayMs = 0;
+      assert(syncRes && (syncRes.ok || syncRes.error), '进行中的同步有明确结果：' + JSON.stringify(syncRes));
+      assert(
+        !store.session.has('pvSession') && !store.session.has('pvSessionMeta'),
+        '清空后会话不被进行中的同步写回：' + JSON.stringify([...store.session.keys()]),
+      );
+      assert(
+        !store.local.has('pvCache') && !store.local.has('pvConfig') && !store.local.has('pvBaseHashes') && !store.local.has('pvPrefs'),
+        '清空后缓存/配置/基线不被进行中的同步写回：' + JSON.stringify([...store.local.keys()]),
+      );
     }
 
     console.log('[9] 清空本机数据');

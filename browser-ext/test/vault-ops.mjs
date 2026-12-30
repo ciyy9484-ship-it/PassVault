@@ -8,6 +8,7 @@
  * 用法: node test/vault-ops.mjs
  */
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
 require('../src/lib/totp.js');
@@ -211,6 +212,30 @@ async function main() {
     threw = /加密导出/.test(e.message || '');
   }
   assert(threw, '导入 encrypted=true 的 Bitwarden JSON 报错提示');
+  // 畸形 Bitwarden JSON（与 Android 端 InteropFolderTest 共用同一份 test/fixtures/bw-malformed.json）：
+  // 单条里某个字段类型不对只忽略该字段、不丢整条；根级畸形容器不整体失败；skipped 口径两端一致
+  const malformed = interop.importBitwardenJson(readFileSync(new URL('./fixtures/bw-malformed.json', import.meta.url), 'utf8'));
+  assert(malformed.skipped === 1 && malformed.items.length === 9, '畸形字段条目：保留 9 条，仅非原始值 name 的条目计入 skipped：' + JSON.stringify({ n: malformed.items.length, s: malformed.skipped }));
+  assert(malformed.items.map((x) => x.title).join(',') === 'UrisNull,UrisString,LoginString,CardString,IdentityArray,FieldsObject,FieldsMixed,FavObject,FolderNum', '畸形字段条目按序保留（name 为对象的条目跳过）');
+  const mBy = Object.fromEntries(malformed.items.map((x) => [x.title, x]));
+  assert(mBy.UrisNull.fields.username === 'u1' && mBy.UrisNull.fields.url === undefined, 'uris[0] 为 null：保留条目、忽略 URL');
+  assert(mBy.UrisString.fields.password === 'p2' && mBy.UrisString.fields.url === undefined, 'uris[0] 为字符串：保留条目、忽略 URL');
+  assert(mBy.LoginString.type === 'password' && mBy.LoginString.fields.notes === 'n3' && mBy.LoginString.fields.username === undefined, 'login 为字符串：保留条目、忽略登录字段');
+  assert(mBy.CardString.type === 'custom' && mBy.CardString.fields.notes === 'n4' && mBy.CardString.entries.length === 0, 'card 为字符串：保留条目、忽略卡字段');
+  assert(mBy.IdentityArray.type === 'custom' && mBy.IdentityArray.entries.length === 0, 'identity 为数组：保留条目、忽略身份字段');
+  assert(mBy.FieldsObject.fields.username === 'u6' && mBy.FieldsObject.fields.password === 'p6', 'fields 为对象：保留条目、忽略自定义字段');
+  assert(mBy.FieldsMixed.entries.length === 1 && mBy.FieldsMixed.entries[0].key === 'k' && mBy.FieldsMixed.entries[0].value === 'v', 'fields 混入 null/字符串：只取对象元素');
+  assert(mBy.FavObject.favorite === false, 'favorite 为对象：按非收藏处理');
+  assert(mBy.FolderNum.tags.length === 0, 'folderId 为数字且不在 folders：不打标签');
+  const rootEmpty = interop.importBitwardenJson('{"encrypted":{},"folders":{},"items":{}}');
+  assert(rootEmpty.items.length === 0 && rootEmpty.skipped === 0, '根级 encrypted/folders/items 类型错：不抛异常、导入 0 条');
+  const rootFolders = interop.importBitwardenJson('{"encrypted":false,"folders":"x","items":[{"id":"a","type":1,"name":"A","login":{"username":"u","password":"p"}}]}');
+  assert(rootFolders.items.length === 1 && rootFolders.items[0].title === 'A' && rootFolders.items[0].fields.password === 'p', 'folders 为字符串：照常导入条目');
+  let badRoots = 0;
+  for (const bad of ['[]', '"x"', 'null']) {
+    try { interop.importBitwardenJson(bad); } catch (e) { if (/不是有效的 Bitwarden JSON/.test(e.message || '')) badRoots++; }
+  }
+  assert(badRoots === 3, '非对象根（数组/字符串/null）报「不是有效的 Bitwarden JSON」');
 
   const csvText = interop.exportCsv(vault);
   assert(csvText.startsWith('folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp'), 'CSV 表头与 Bitwarden 一致');

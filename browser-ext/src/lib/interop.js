@@ -117,7 +117,8 @@
   function opt(obj, key) {
     if (!obj || typeof obj !== 'object') return '';
     const v = obj[key];
-    if (v == null) return '';
+    // null / 对象 / 数组都不是文本字段：与 Android 端一致按空值忽略，不能因一个字段类型不对丢掉整条
+    if (v == null || typeof v === 'object') return '';
     return String(v);
   }
 
@@ -208,14 +209,17 @@
   /** 导入 Bitwarden JSON → { items, skipped }；加密导出抛异常（与 Android 一致） */
   function importBitwardenJson(text) {
     const root = JSON.parse(String(text || '').replace(/^\uFEFF/, ''));
-    if (!root || typeof root !== 'object') throw new Error('不是有效的 Bitwarden JSON');
+    if (!root || typeof root !== 'object' || Array.isArray(root)) throw new Error('不是有效的 Bitwarden JSON');
     if (root.encrypted === true || root.encrypted === 'true') {
       throw new Error('这是 Bitwarden 加密导出（encrypted=true），请改为导出明文 JSON 再导入');
     }
     const folderNames = new Map();
     if (Array.isArray(root.folders)) {
       for (const f of root.folders) {
-        if (f && typeof f === 'object' && f.id != null && f.name != null) folderNames.set(String(f.id), String(f.name));
+        if (!f || typeof f !== 'object') continue;
+        const id = opt(f, 'id');
+        const name = opt(f, 'name');
+        if (id && name) folderNames.set(id, name);
       }
     }
     const itemsEl = Array.isArray(root.items) ? root.items : [];

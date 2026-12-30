@@ -1,3 +1,18 @@
+# PassVault ext-v0.4.24
+
+浏览器扩展 v0.4.24：修复「清空本机数据」与进行中的同步/保存/解锁并发时数据被写回（会话与缓存复活）的竞态，并让 Bitwarden JSON 导入的畸形字段容错与 skipped 口径和 Android 端一致。
+
+## 修复
+
+- **同步进行中点「清空本机数据」，清空后会话与缓存又被写回**：`pv:clear-local` 不在 `withVaultWriteLock` 写锁里。慢 WebDAV 下同步/保存请求还在途时清空本地数据，请求完成后 `setSession` / `setCache` / `setBaseHashes` 又把解锁会话（含主密码）和缓存写回 storage，清空等于没清；`pv:unlock` 同样未进写锁，解锁途中清空也会被解锁结果写回。现在 `pv:clear-local` 与 `pv:unlock` 都进写锁，排队到进行中的写操作之后再执行。
+- **Bitwarden JSON 导入：畸形字段容错与 skipped 口径对齐 Android 端**：`opt()` 对对象/数组值返回 `"[object Object]"`（如 `"name": {"x":1}` 会导入名为 `[object Object]` 的条目），根为数组时返回空而不是报错，`folders` 里空 id/name 仍被映射。现在非原始值按空值忽略（`name` 为对象/数组的条目计入 skipped）、根不是 JSON 对象统一报「不是有效的 Bitwarden JSON」、`folders` 只映射 id 与 name 都非空的项。
+
+## 测试
+
+- 扩展 9 套件 715 → 733 项全过（`vault-ops` 99 → 113：畸形 Bitwarden JSON 样本 `test/fixtures/bw-malformed.json` 与 Android 共用；`service-worker` 207 → 211：慢 WebDAV 下 `pv:sync` 与 `pv:clear-local` 并发后 storage 无会话/缓存残留）。
+- Android 端本轮改动见 v1.17.26 条目。
+- 发版产物验收与真机（MuMu 模拟器）实测见 TEST_LEDGER.md。
+
 # PassVault v1.17.25
 
 Android 端修复 Bitwarden JSON / CSV 导入残留空字段（与扩展端、KDBX 读回形态不一致）的问题，并补充跨端互操作回归测试。
