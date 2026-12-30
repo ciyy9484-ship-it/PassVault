@@ -58,7 +58,9 @@
       .replace(/-/g, '')
       .replace(/_/g, '')
       .replace(/ /g, '');
-    if (text.includes('confirm') || text.includes('repeat') || text.includes('确认') || text.includes('再次输入')) {
+    if (text.includes('confirm') || text.includes('repeat') || text.includes('retype') || text.includes('reenter') ||
+        text.includes('again') || text.includes('password2') || text.includes('确认') || text.includes('再次输入') ||
+        text.includes('重复') || text.includes('再输入')) {
       return 'confirm';
     }
     if (text.includes('newpassword') || text.includes('newpwd') || text.includes('新密码')) return 'new';

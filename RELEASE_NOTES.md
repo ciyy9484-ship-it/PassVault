@@ -1,3 +1,16 @@
+# PassVault ext-v0.4.13
+
+浏览器扩展 v0.4.13：补齐「确认密码」字段识别（重复密码 / retype / reenter / again / password2 等写法），避免把已存登录密码填进注册或改密页的确认密码框。Android 端同步发布 v1.17.17。
+
+## 修复
+
+- **确认密码框被当成普通密码框**：`fields.passwordRole` 只识别 `confirm`/`repeat`/`确认`/`再次输入`，遇到中文「重复密码」「请再次输入密码」或英文 `retype_password`、`password_again`、`password2` 等常见写法会返回普通 `password` 角色，自动填充时把已存登录密码填进注册/改密页的确认密码框。现在补充这些确认密码关键词，统一归为 `confirm`（与 Android 端同步修复）。
+
+## 测试
+
+- 扩展单测：`npm test`（fields 80、vault-ops 97、favicon 35、update 32、kdbx-roundtrip 45、webdav 22、edge-cases 78、service-worker 175 项）；`node test/browser-e2e.mjs` 66 项；`npm run test:auto` 9 个套件共 630 项全部通过。
+- fields 新增 5 项：`重复密码`、`请再次输入密码`、`retype_password`、`password_again`、`password2` 均识别为 confirm。
+
 # PassVault v1.17.16
 
 Android 端修复 TOTP 的两个问题：动态码生成不解析 otpauth:// URI（粘贴 otpauth 链接保存后显示错误验证码），以及导出/推送 Steam 令牌时被包成错误的 otpauth URI。
