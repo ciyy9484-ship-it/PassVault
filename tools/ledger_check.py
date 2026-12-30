@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""ledger_check.py — 测试台账机器校验（防止「没做却标已覆盖」「漏维护索引」）。
+
+用法：
+  python tools/ledger_check.py            # 校验，退出码 0=通过 1=有问题
+  python tools/ledger_check.py --strict   # 额外要求未覆盖率不得上升
+
+校验项：
+1. 结构：必须含全部必备章节（含 索引 / 下轮建议）。
+2. 体积：≤40KB 且 ≤400 行；单行 ≤300 字符（表格行）。
+3. 索引子项：必须覆盖 MATRIX 里列出的每个「维度::子项」；缺一个就失败（防止漏测项被悄悄忽略）。
+4. 状态合法性：只能是 ✅ / ◐ / ⬜。
+5. 禁止大维度打勾：每个维度下的子项不得全部是 ✅ 而证据列为空。
+6. ✅ 必须带「最后轮次」（形如 第 N 轮）和非空证据。
+7. 索引计数与「覆盖率速查」行一致（防止手填数字对不上）。
+8. --strict：未覆盖率（⬜/总数）不得高于 BASELINE_UNCOVERED_RATE。
+
+退出码：0 通过；1 有问题。
+"""
+import argparse
+import io
+import os
+import re
+import sys
+
+LEDGER = "TEST_LEDGER.md"
+MAX_BYTES = 40 * 1024
+MAX_LINES = 400
+MAX_CELL_LINE = 300
+
+# 测试矩阵唯一来源：维度 -> 子项列表。新增测试方向时必须先加到这里，索引才有依据。
+MATRIX = {
+    "A": ["条目/分组 CRUD、回收站恢复", "搜索排序、密码生成器", "TOTP 生成与倒计时",
+          "导入导出（KDBX/JSON/CSV）", "安全体检各项判定", "设置项生效与持久化",
+          "Bitwarden 登录/两步验证/拉取/推送/退出"],
+    "B": ["畸形 JSON / Bitwarden 导入", "Markdown/图片引用 O(n²) fuzz",
+          "损坏/截断 KDBX、KDF 极端值", "压缩炸弹、重复 UUID、超长字符串",
+          "emoji/零宽/RTL/组合字符", "畸形 TOTP secret / base32 填充"],
+    "C": ["慢 WebDAV 同步 × 清空本机数据", "配置/偏好保存 × 清空并发",
+          "解锁中重复提交、锁定/切换库", "扩展重载/浏览器重启状态恢复",
+          "Android 切后台被系统杀掉再回来", "双端同时改同一条目/分组"],
+    "D": ["WebDAV MOVE 不可用回退", "未配置 WebDAV 点同步", "SAF 导出权限（0 字节）",
+          "断网/弱网/超时/远端 5xx", "令牌过期、存储只读/写满",
+          "系统时间跳变、跨时区", "输入法遮挡、软键盘切换"],
+    "E": ["KDBX 3.1/4.0 旧库两端读取", "外部 KeePass 库 id 对齐", "旧配置字段缺失默认值",
+          "覆盖安装保留数据（install -r）", "扩展目录原地热覆盖后状态不丢",
+          "卸载重装清数据后首启", "降级安装行为", "旧版数据目录多版本连续升级"],
+    "F": ["清空数据后会话不复活", "剪贴板定时清除", "切后台/锁屏自动锁定",
+          "锁定后自动填充立即失效", "日志/崩溃不吐明文密钥", "导出文件权限与落盘位置",
+          "FLAG_SECURE 生效", "内存残留密钥、TOTP 窗口容错"],
+    "G": ["导出→导入→再导出字段一致", "畸形数据两端解析一致",
+          "两端同时改不同条目后合并", "两端同时改同一条目冲突处理",
+          "字节级往返 + 保存-重开-再保存幂等"],
+    "H": ["2000 条库两端性能基准", "批量导入 500 条、大附件",
+          "APK 冷启动、常驻内存峰值", "UI 卡顿（jank）观察"],
+    "I": ["Android 自动填充服务识别", "真实 Edge/Chrome/雨见自动填充（iframe/多表单/动态渲染）",
+          "保存提示条、密码生成器插入", "深色模式、字体放大、TalkBack",
+          "横竖屏/分屏/小窗、不同 DPI", "真实 Chrome/短信/微信触发自动填充",
+          "低 API 级别模拟器抽查"],
+    "J": ["zip/apk digest + 签名 + 版本号", "解压清单无多余文件、雨见目录与 dist 字节一致"],
+}
+BASELINE_UNCOVERED_RATE = 0.60  # 未覆盖率上限（超过说明覆盖不足）
+
+REQUIRED_SECTIONS = ["覆盖记录", "已修问题", "已排查无问题", "未修候选",
+                     "下轮建议", "索引", "flaky 用例", "性能基线", "两端测试总数基线"]
+VALID_STATES = ["✅", "◐", "⬜"]
+
+
+def read_text(path):
+    with io.open(path, "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def parse_index(text):
+    """解析索引表 -> [(dim, sub, state, round, evidence)]"""
+    rows = []
+    m = re.search(r"## 索引[^\n]*\n(.*?)(?:\n## |\Z)", text, re.S)
+    if not m:
+        return rows
+    for line in m.group(1).splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 5:
+            continue
+        if cells[0] in ("维度",) or set(cells[0]) <= set("-: "):
+            continue
+        rows.append(cells[:5])
+    return rows
+
+
+def main():
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--ledger", default=LEDGER)
+    ap.add_argument("--strict", action="store_true")
+    args = ap.parse_args()
+
+    problems = []
+    warns = []
+    if not os.path.isfile(args.ledger):
+        print("FAIL: 找不到 %s" % args.ledger)
+        return 1
+    text = read_text(args.ledger)
+    lines = text.splitlines()
+
+    # 1. 结构
+    for sec in REQUIRED_SECTIONS:
+        if ("## " + sec) not in text:
+            problems.append("缺少必备章节：## %s" % sec)
+
+    # 2. 体积
+    size = len(text.encode("utf-8"))
+    if size > MAX_BYTES:
+        problems.append("台账 %d 字节，超过 %d 上限" % (size, MAX_BYTES))
+    if len(lines) > MAX_LINES:
+        problems.append("台账 %d 行，超过 %d 上限" % (len(lines), MAX_LINES))
+    for i, l in enumerate(lines, 1):
+        if l.startswith("|") and len(l) > MAX_CELL_LINE:
+            problems.append("第 %d 行 %d 字符，超过单行 %d 上限" % (i, len(l), MAX_CELL_LINE))
+
+    # 3-6. 索引
+    rows = parse_index(text)
+    if not rows:
+        problems.append("索引表为空或无法解析")
+    seen = {}
+    for dim, sub, state, rnd, ev in rows:
+        key = sub
+        seen.setdefault(dim[0] if dim else "?", {})[key] = (state, rnd, ev)
+        if state not in VALID_STATES:
+            problems.append("索引状态非法：%s | %s -> %r" % (dim, sub, state))
+        if state == "✅":
+            if not re.search(r"第\s*\d+", rnd):
+                problems.append("标 ✅ 但没有「最后轮次」：%s | %s" % (dim, sub))
+            if not ev or ev in ("—", "-"):
+                problems.append("标 ✅ 但没有证据：%s | %s" % (dim, sub))
+
+    # 矩阵覆盖检查（漏项即失败）
+    total = 0
+    uncovered = 0
+    for dim, subs in MATRIX.items():
+        got = seen.get(dim, {})
+        for sub in subs:
+            total += 1
+            # 名称模糊匹配（台账里可能写得更长/更短）
+            hit = None
+            for k, v in got.items():
+                if k == sub or sub in k or k in sub:
+                    hit = v
+                    break
+            if hit is None:
+                problems.append("索引缺少矩阵子项：%s | %s" % (dim, sub))
+                uncovered += 1
+            elif hit[0] == "⬜":
+                uncovered += 1
+
+    # 7. 覆盖率速查一致性
+    m = re.search(r"覆盖率速查[^\n]*?✅[^\d\n]*(\d+)\s*项\s*/\s*◐[^\d\n]*(\d+)\s*项\s*/\s*⬜[^\d\n]*(\d+)\s*项", text)
+    if m:
+        stated = tuple(int(x) for x in m.groups())
+        actual = (sum(1 for r in rows if r[2] == "✅"),
+                  sum(1 for r in rows if r[2] == "◐"),
+                  sum(1 for r in rows if r[2] == "⬜"))
+        if stated != actual:
+            problems.append("覆盖率速查与实际不符：写着 %s，实际 %s" % (stated, actual))
+    else:
+        warns.append("没有找到「覆盖率速查」行")
+
+    # 8. strict：未覆盖率
+    rate = (uncovered / total) if total else 0
+    if args.strict and rate > BASELINE_UNCOVERED_RATE:
+        problems.append("未覆盖率 %.0f%% 超过基线 %.0f%%（%d/%d 子项未覆盖）"
+                        % (rate * 100, BASELINE_UNCOVERED_RATE * 100, uncovered, total))
+
+    print("台账：%d 字节 / %d 行；索引 %d 行；矩阵子项 %d，未覆盖 %d（%.0f%%）"
+          % (size, len(lines), len(rows), total, uncovered, rate * 100))
+    for w in warns:
+        print("WARN:", w)
+    if problems:
+        print("\nFAIL（%d 个问题）：" % len(problems))
+        for p in problems:
+            print("  -", p)
+        return 1
+    print("PASS：结构/体积/索引子项/状态/证据 全部通过")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
