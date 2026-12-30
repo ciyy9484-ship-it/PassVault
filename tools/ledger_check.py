@@ -22,6 +22,7 @@ import argparse
 import io
 import os
 import re
+import subprocess
 import sys
 
 LEDGER = "TEST_LEDGER.md"
@@ -169,6 +170,22 @@ def main():
             problems.append("覆盖率速查与实际不符：写着 %s，实际 %s" % (stated, actual))
     else:
         warns.append("没有找到「覆盖率速查」行")
+
+    # 7.5 轮次记录：git 里每个 tag 都必须在「轮次记录」表出现（防止发了版却没记）
+    m = re.search(r"## 轮次记录[^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)
+    if m:
+        recorded = set(re.findall(r"(?:ext-v\d+\.\d+\.\d+|v1\.\d+\.\d+)", m.group(1)))
+        try:
+            tags = subprocess.run(["git", "tag", "--sort=creatordate"],
+                                  capture_output=True, text=True, timeout=10).stdout.split()
+        except Exception:
+            tags = []
+        # 只核对台账建立之后（v1.17.25 起）的 tag，早期 tag 不在本台账范围
+        recent = [t for t in tags if re.search(r"v0\.4\.(2[3-9]|[3-9]\d)$", t)
+                  or re.search(r"v1\.17\.(2[5-9]|[3-9]\d)$", t)]
+        missing = [t for t in recent if t not in recorded]
+        if missing:
+            problems.append("轮次记录缺少 tag（发过版但没记）：%s" % ", ".join(missing))
 
     # 8. strict：未覆盖率
     rate = (uncovered / total) if total else 0
