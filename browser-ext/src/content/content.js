@@ -156,10 +156,39 @@ import '../lib/pwgen.js';
 
   // ---------- 填充 ----------
 
+  // 字段配对：无 <form> 的同页多表单（SPA 常见）里按文档顺序选离当前字段最近的那个，
+  // 账号优先取上方最近的用户名框，密码/验证码优先取下方最近的密码框（账号在上、密码在下的常见布局）
+  function docOrder(a, b) {
+    if (a === b) return 0;
+    const r = a.compareDocumentPosition(b);
+    if (r & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+    if (r & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+    return 0;
+  }
+
+  function nearestField(list, active, preferBefore) {
+    if (!list || list.length === 0) return null;
+    const self = list.find((f) => f.el === active);
+    if (self) return self.el;
+    if (!active || !active.isConnected) return list[0].el;
+    let before = null;
+    let after = null;
+    for (const f of list) {
+      const rel = docOrder(f.el, active);
+      if (rel < 0) before = f.el;
+      else if (rel > 0 && !after) after = f.el;
+    }
+    return preferBefore ? before || after : after || before;
+  }
+
   // 已存密码只填「普通密码 / 当前密码」框（对齐 Android passwordIds：new / confirm 不参与已存密码填充）
   function pickFillPassword(found, active) {
     const fillable = found.passwords.filter((f) => f.role === 'password' || f.role === 'current');
-    return fillable.find((f) => f.el === active)?.el || fillable[0]?.el || null;
+    return nearestField(fillable, active, false);
+  }
+
+  function pickFillUsername(found, active) {
+    return nearestField(found.usernames, active, true);
   }
 
   function setNativeValue(node, value) {
@@ -180,9 +209,10 @@ import '../lib/pwgen.js';
     const cred = res.credential;
     const scope = formScope(focusEl || document.activeElement);
     const found = findFields(scope);
-    const active = document.activeElement;
-    const userEl =
-      found.usernames.find((f) => f.el === active)?.el || found.usernames[0]?.el || null;
+    const focused = document.activeElement;
+    const active =
+      focused && focused !== document.body && focused !== document.documentElement ? focused : focusEl || focused;
+    const userEl = pickFillUsername(found, active);
     const passEl = pickFillPassword(found, active);
     if (!userEl && !passEl) {
       toast('当前页面没有可填充的登录框');
@@ -203,8 +233,10 @@ import '../lib/pwgen.js';
     }
     const scope = formScope(focusEl || document.activeElement);
     const found = findFields(scope);
-    const active = document.activeElement;
-    const otpEl = found.otps.find((f) => f.el === active)?.el || found.otps[0]?.el || null;
+    const focused = document.activeElement;
+    const active =
+      focused && focused !== document.body && focused !== document.documentElement ? focused : focusEl || focused;
+    const otpEl = nearestField(found.otps, active, false);
     if (!otpEl) {
       toast('当前页面没有验证码输入框');
       return { ok: false };
@@ -719,7 +751,7 @@ import '../lib/pwgen.js';
       state.autoFilled.add(field);
       const scope = formScope(field);
       const found = findFields(scope);
-      const userEl = found.usernames.find((f) => f.el === field)?.el || found.usernames[0]?.el;
+      const userEl = pickFillUsername(found, field);
       const passEl = pickFillPassword(found, field);
       // 同表单里一起被填充的账号/密码框也记为已自动填充：之后再聚焦它们不再弹候选面板
       if (userEl) state.autoFilled.add(userEl);
@@ -795,25 +827,35 @@ import '../lib/pwgen.js';
     root.layer.appendChild(bar);
   }
 
-  function collectLoginFromScope(scope) {
+  function collectLoginFromScope(scope, anchor) {
     const found = findFields(scope);
+    // 无 <form> 的同页多表单（多个登录密码框）：先按提交按钮/输入框选最近的一组，
+    // 不能把另一组空密码当成「两次输入不一致」而整页放弃保存
+    const fillable = found.passwords.filter((f) => f.role === 'password' || f.role === 'current');
+    const hasNewOrConfirm = found.passwords.some((f) => f.role === 'new' || f.role === 'confirm');
+    let passwords = found.passwords;
+    if (anchor && !(scope instanceof HTMLFormElement) && fillable.length > 1 && !hasNewOrConfirm) {
+      const near = nearestField(fillable, anchor, true);
+      const only = fillable.find((f) => f.el === near);
+      if (only) passwords = [only];
+    }
     const map = new Map();
-    found.passwords.forEach((f, i) => map.set(i, f.role || 'password'));
+    passwords.forEach((f, i) => map.set(i, f.role || 'password'));
     const selected = F.selectPasswordFields(map);
     if (selected.length === 0) return null;
-    const passFields = selected.map((i) => found.passwords[i]);
+    const passFields = selected.map((i) => passwords[i]);
     const password = passFields[0].el.value || '';
     if (!password) return null;
     for (const f of passFields.slice(1)) {
       if ((f.el.value || '') !== password) return null;
     }
-    const userEl = found.usernames[0]?.el;
+    const userEl = anchor ? nearestField(found.usernames, passFields[0].el, true) : found.usernames[0]?.el;
     const username = userEl ? (userEl.value || '').trim() : '';
     return { username, password };
   }
 
-  async function onSubmit(scope) {
-    const login = collectLoginFromScope(scope || document);
+  async function onSubmit(scope, anchor) {
+    const login = collectLoginFromScope(scope || document, anchor);
     if (!login) return;
     const origin = F.loginOrigin(location.origin, null, false);
     if (!origin) return;
@@ -928,7 +970,7 @@ import '../lib/pwgen.js';
       if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
         const info = classifyInput(e.target);
         if (info && info.kind === 'password') {
-          setTimeout(() => onSubmit(formScope(e.target)), 0);
+          setTimeout(() => onSubmit(formScope(e.target), e.target), 0);
         }
       }
     },
@@ -952,11 +994,11 @@ import '../lib/pwgen.js';
         if (node instanceof HTMLButtonElement) {
           const type = (node.getAttribute('type') || 'submit').toLowerCase();
           if (type === 'button' || type === 'reset') break;
-          onSubmit(node.form || node.closest('form') || formScope(node));
+          onSubmit(node.form || node.closest('form') || formScope(node), node);
           break;
         }
         if (node instanceof HTMLInputElement && (node.type === 'submit' || node.type === 'image')) {
-          onSubmit(node.form || node.closest('form') || formScope(node));
+          onSubmit(node.form || node.closest('form') || formScope(node), node);
           break;
         }
       }

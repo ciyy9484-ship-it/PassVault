@@ -586,6 +586,92 @@ async function main() {
       );
     }
 
+    console.log('[5c] 无 <form> 的同页多表单（SPA 常见）：只填与当前字段配对的那一组');
+    {
+      const clickAt = async (sel) => {
+        await page.eval(`document.querySelector('${sel}').scrollIntoView({ block: 'center' })`);
+        await sleep(250);
+        const r = JSON.parse(
+          await page.eval(
+            `(() => { const e = document.querySelector('${sel}'); const r = e.getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`,
+          ),
+        );
+        await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+      };
+      // 先点空白处关掉上一个表单的候选浮层（fixed 定位的浮层可能挡住新插入的输入框）
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 2, y: 2, button: 'left', clickCount: 1 });
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 2, y: 2, button: 'left', clickCount: 1 });
+      await sleep(300);
+      await page.eval(`(() => {
+        const wrap = document.createElement('div');
+        wrap.id = 'nf-grp1';
+        wrap.innerHTML = '<input id="nf-u1" name="username" autocomplete="username"><input id="nf-p1" name="password" type="password" autocomplete="current-password"><input id="nf-u2" name="username" autocomplete="username"><input id="nf-p2" name="password" type="password" autocomplete="current-password">';
+        document.body.appendChild(wrap);
+      })()`);
+      await clickAt('#nf-u2');
+      await waitFor(async () => (await page.eval(`document.getElementById('nf-p2').value`)) === 'secret123', 8000, '无 form 第二组账号框填充');
+      const nf1 = await page.eval(
+        `JSON.stringify({ u1: document.getElementById('nf-u1').value, p1: document.getElementById('nf-p1').value, u2: document.getElementById('nf-u2').value, p2: document.getElementById('nf-p2').value })`,
+      );
+      assert(
+        nf1 === JSON.stringify({ u1: '', p1: '', u2: 'alice', p2: 'secret123' }),
+        '点击无 form 第二组账号框只填第二组（不把密码填进第一组）：' + nf1,
+      );
+
+      await page.eval(`(() => {
+        const wrap = document.createElement('div');
+        wrap.id = 'nf-grp2';
+        wrap.innerHTML = '<input id="nf-u3" name="username" autocomplete="username"><input id="nf-p3" name="password" type="password" autocomplete="current-password"><input id="nf-u4" name="username" autocomplete="username"><input id="nf-p4" name="password" type="password" autocomplete="current-password">';
+        document.body.appendChild(wrap);
+      })()`);
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 2, y: 2, button: 'left', clickCount: 1 });
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 2, y: 2, button: 'left', clickCount: 1 });
+      await sleep(300);
+      await clickAt('#nf-p4');
+      await waitFor(async () => (await page.eval(`document.getElementById('nf-u4').value`)) === 'alice', 8000, '无 form 第二组密码框填充');
+      const nf2 = await page.eval(
+        `JSON.stringify({ u3: document.getElementById('nf-u3').value, p3: document.getElementById('nf-p3').value, u4: document.getElementById('nf-u4').value, p4: document.getElementById('nf-p4').value })`,
+      );
+      assert(
+        nf2 === JSON.stringify({ u3: '', p3: '', u4: 'alice', p4: 'secret123' }),
+        '点击无 form 第二组密码框只填第二组（不把账号填进第一组）：' + nf2,
+      );
+
+      // 提交按钮配对：第二组改成 bob/bobpass#9 后点它的提交按钮 → 待保存记录来自第二组
+      await page.eval(`(() => {
+        const btn = document.createElement('button');
+        btn.id = 'nf-btn2';
+        btn.type = 'submit';
+        btn.textContent = '登录第二组';
+        document.getElementById('nf-grp2').appendChild(btn);
+        const set = (id, v) => {
+          const el = document.getElementById(id);
+          const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+          d.set.call(el, v);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        set('nf-u4', 'bob');
+        set('nf-p4', 'bobpass#9');
+        btn.click();
+      })()`);
+      const barText = async () => {
+        const root = await pierceDoc(page);
+        const bar = findNode(root, (n) => hasClass(n, 'pv-savebar'));
+        if (!bar) return '';
+        const resolved = await page.send('DOM.resolveNode', { nodeId: bar.nodeId });
+        const r = await page.send('Runtime.callFunctionOn', {
+          objectId: resolved.object.objectId,
+          functionDeclaration: 'function() { return this.textContent; }',
+          returnByValue: true,
+        });
+        return (r.result && r.result.value) || '';
+      };
+      await waitFor(async () => (await barText()).includes('bob'), 8000, '无 form 第二组提交按钮配对保存');
+      const bobBar = await barText();
+      assert(bobBar.includes('bob') && !bobBar.includes('alice'), '无 form 第二组提交按钮保存的账号来自第二组（bob 而不是第一组 alice）：' + bobBar);
+    }
+
     console.log('[6] 提交新密码 → 跨页面保存提示 → 保存到 WebDAV');
     await page.eval(`(() => {
       const input = document.getElementById('password');
