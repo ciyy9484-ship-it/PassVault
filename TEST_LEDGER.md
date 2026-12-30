@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2026-12-31 02:55 (+08:00)
+更新时间：2026-12-31 02:35 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2026-12-31 02:15–02:35 | 第 14 轮 | E（自选 ⬜）：卸载重装 v1.17.30→首启→创建新库→空库首页→重启解锁。A（自选 ◐）：Bitwarden 真机端到端——mock 8331+adb reverse：登录→新增 3/跳过组织 1/回收站 1→首页 2 项→重新拉取不变 3→编辑推送已更新 1→再拉取不变 3→退出→重启仍未登录。C/F：退出后会话不残留。G（必选）：0.4.31 新 .pvault 844B→Android 解→再导出 878B→扩展解一致 | 0 修复；扩展 825、Android 408；16384 无 FATAL |
 | 2026-12-30 01:45–2026-12-31 02:55 | 第 13 轮（无 bug） | G（必选）：0.4.31 重生成 CrossEndInteropTest 9 项过。H（自选 ⬜）：500 条批量导入（ext 14/32/991ms；A 237/114/570、enc 841ms）。I（自选 ⬜）：16384 深色/字体 1.3/横屏锁定页 0 越界 0 FATAL，冷启动 1220ms。B（⬜）：50MB 压缩炸弹两端不崩（ext 2.4s/A 468ms） | 0 修复；扩展 825、Android 408；v1.17.30 无 FATAL |
 | 2026-12-30 01:09–2026-12-31 02:35 | 第 12 轮 | D（必选）：扩展 WebDAV 无超时，服务器挂起→同步持写锁卡死全部写操作（修 ext-v0.4.31）。G（必选）+B（自选 ⬜）：超长字符串跨端 1MB 标题/693KB 备注/512KB 字段一致（CrossEndLongFieldTest）；Android 解析 trim 丢末尾换行记候选 | 修 1 个（ext-v0.4.31）；扩展 820→825、Android 406→407；16384 v1.17.30 无 FATAL/ANR |
 | 2026-12-30 00:26–2026-12-31 02:25 | 第 11 轮 | G（必选）：CSV 边界 6 条（逗号/引号/换行/公式/emoji/RTL/零宽）扩展→Android→扩展逐字节一致（修 otpauth label）。D（必选）：Android WebDAV 5xx/503/507/断连。E（自选 ⬜）：扩展目录热覆盖 0.4.29→0.4.30 状态不丢。B（自选 ◐）：损坏 KDBX + KDF 极端值（I=10^9 卡死→修） | 修 2 个（ext-v0.4.30、v1.17.30）；扩展 820、Android 406 全绿；16384 实测通过 |
@@ -50,6 +51,8 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2026-12-31 | A/E Bitwarden 真机端到端 | 16384 卸载重装 v1.17.30→首启解锁页→创建新库 pv-test-2026→空库首页；mock 8331+adb reverse：登录→新增 3·跳过组织 1·回收站 1→首页 2 项→重新拉取不变 3→编辑推送已更新 1（mock 收到 PUT c1）→再拉取不变 3→退出→重启仍未登录、本地 2 项保留 | device-evidence.txt；ui-02..26；bw-mock2.log |
+| 2026-12-31 | G .pvault 往返回归 | 0.4.31 重生成 ext-export.pvault 844B→Android CrossEndInteropTest 9 项过→再导出 878B→扩展 pvlt.decrypt 2 条字段一致 | round-20261231-0215/interop/verify-android-pvault.txt |
 | 2026-12-31 | G 导出→导入→再导出回归 | 0.4.31 重生成样本：ext-export.json/csv 与第 1 轮逐字节相同；ext.kdbx 新→Android CrossEndInteropTest 9 项全过（字段/时间戳/受保护字段/保存-重开-再保存幂等） | round-20261231-0145/interop/；CrossEndInteropTest |
 | 2026-12-31 | H 500 条批量导入 + 冷启动/内存 | 扩展 500 条：json 导出 11ms/导入 14ms、csv 13/32ms、kdbx 编码 1417ms/解码 991ms；Android：json 237ms/csv 114ms/kdbx 570ms/encode 841ms/merge 184ms；16384 冷启动 TotalTime 1220ms、PSS 68.7MB | bulk-500-ext.txt；BulkImportTest；device-evidence.txt |
 | 2026-12-31 | I 深色/字体放大/横屏 + B 压缩炸弹 | 16384 锁定页：深色/字体 1.3/横屏各 23 节点 4 文本 0 越界 0 FATAL（ui-01..04）；50MB 重复文本 KDBX 53KB（983x）扩展解码 2.4s/303MB、Android 468ms/170MB 不崩 | ui-analyze.txt；bomb-ext.txt；device-evidence.txt |
@@ -88,7 +91,7 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 13 轮 → 第 14 轮 | A Bitwarden 模拟器端到端 + E 卸载重装/降级/多版本连升 + F 内存残留密钥/TOTP 窗口 | 候选：A ◐ Bitwarden 登录/2FA/拉取/推送/退出 bw_mock_server + 16384 解锁后点测；E ⬜ 卸载重装清数据首启/降级 install -d/旧版多版本连升；F ⬜ 内存残留密钥/TOTP 窗口容错；B ⬜ 压缩炸弹 200MB/重复 UUID；未修：Android 末尾换行 trim（评估升级 kotlin-xml-builder）；必选 G×1+C/D×1 |
+| 第 14 轮 → 第 15 轮 | F 内存残留密钥/TOTP 窗口 + B 200MB 压缩炸弹/重复 UUID + A 2FA 真机 | 候选：A ⬜ Bitwarden 两步验证（邮箱验证码）真机（mock 需 2FA 路由）；F ⬜ 内存残留密钥/TOTP 窗口容错；B ⬜ 200MB 压缩炸弹/重复 UUID；E ⬜ 降级 install -d/旧版多版本连升；H ⬜ UI 卡顿 jank；未修：Android 末尾换行 trim（评估升级 kotlin-xml-builder）；必选 G×1+C/D×1 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -103,7 +106,7 @@
 | A | 搜索排序、密码生成器 | ⬜ | — | 未覆盖 |
 | A | TOTP 生成与倒计时 | ✅ | 第 10 轮 | 126 条跨端样本一致 + 窗口边界（CrossEndTotpTest） |
 | A | 导入导出（KDBX/JSON/CSV） | ✅ | 第 11 轮 | CSV 边界 6 条跨端逐字节一致（CrossEndCsvTest 2 项 + csv-verify.txt）；KDBX/JSON 往返第 1–4 轮 |
-| A | Bitwarden 登录/两步验证/拉取/推送/退出 | ◐ | 第 10 轮 | BwTokenExpiryTest 7 项：2FA 两步/邮箱验证码/令牌过期 401/断网/Argon2/推送 401；模拟器端到端未测 |
+| A | Bitwarden 登录/两步验证/拉取/推送/退出 | ◐ | 第 14 轮 | 真机端到端：登录/拉取/重新拉取/编辑推送/退出/重启未登录（ui-02..26、bw-mock2.log）；BwTokenExpiryTest 2FA/401/断网；2FA 真机未点 |
 | A | 安全体检各项判定 | ✅ | 第 6 轮 | 23 条跨端样本两端逐条一致 |
 | A | 设置项生效与持久化 | ◐ | 第 7 轮 | keepUnlocked 开关 SW 层生效/持久化已测；popup UI 生效未真机点测 |
 | B 畸形与恶意输入 | 畸形 JSON / Bitwarden 导入 | ✅ | 第 2 轮 | bw-malformed.json |
@@ -130,7 +133,7 @@
 | E | 旧配置字段缺失默认值 | ✅ | 第 4 轮 | getConfig/getPrefs 核对 |
 | E | 覆盖安装保留数据（install -r） | ✅ | 第 1 轮 | 1.17.24→1.17.25 |
 | E | 扩展目录原地热覆盖后状态不丢 | ✅ | 第 11 轮 | hot-overwrite-result.txt 7/7：0.4.29→0.4.30 ID/WebDAV 配置/解锁/条目保留 |
-| E | 卸载重装清数据后首启 | ⬜ | — | 未覆盖 |
+| E | 卸载重装清数据后首启 | ✅ | 第 14 轮 | 16384 uninstall+install v1.17.30→首启解锁页→创建新库→空库首页→重启解锁（device-evidence.txt） |
 | E | 降级安装行为 | ⬜ | — | 未覆盖 |
 | E | 旧版数据目录多版本连续升级 | ⬜ | — | 未覆盖 |
 | F 安全与隐私 | 清空数据后会话不复活 | ✅ | 第 2 轮 | service-worker 216 项并发清空用例 |
@@ -147,7 +150,7 @@
 | G | 两端同时改不同条目后合并 | ✅ | 第 8 轮 | diff-items 样本：各取所改 + 双方新增保留，两端一致 |
 | G | 两端同时改同一条目冲突处理 | ✅ | 第 8 轮 | 17 组样本一致；冲突副本 history 对齐 Android（f81bc56） |
 | G | 字节级往返 + 保存-重开-再保存幂等 | ✅ | 第 12 轮 | 超长字符串样本 Android 重编码扩展 decode 摘要一致（verify-long-android.txt）；unicode 第 9 轮 |
-| G | .pvault 扩展↔Android 解密往返 | ✅ | 第 5 轮 | ext-export.pvault + Android 再导出扩展可解 |
+| G | .pvault 扩展↔Android 解密往返 | ✅ | 第 14 轮 | 0.4.31 新样本 844B→Android 解→再导出 878B→扩展解一致（verify-android-pvault.txt） |
 | H 规模与性能 | 2000 条库两端性能基准 | ✅ | 第 3 轮 | 见性能基线 |
 | H | 批量导入 500 条、大附件 | ◐ | 第 13 轮 | 500 条两端计时（BulkImportTest/bulk-500-ext.txt）；大附件未测 |
 | H | APK 冷启动、常驻内存峰值 | ✅ | 第 13 轮 | 16384 冷启动 1220ms、PSS 68.7MB（device-evidence.txt） |
@@ -162,7 +165,7 @@
 | J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 1–7 轮 | 每轮发版必做 |
 | J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 1–7 轮 | 每轮发版必做 |
 
-**覆盖率速查（每轮更新）**：✅ 已验证 43 项 / ◐ 部分 10 项 / ⬜ 未覆盖 9 项（共 62 子项）；未覆盖率 15%，优先补 ⬜。
+**覆盖率速查（每轮更新）**：✅ 已验证 44 项 / ◐ 部分 10 项 / ⬜ 未覆盖 8 项（共 62 子项）；未覆盖率 13%，优先补 ⬜。
 
 ## flaky 用例
 | 用例 | 现象 | 处理 |
@@ -185,6 +188,7 @@
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2026-12-31 | tools/bw_mock_server 加 PUT/DELETE + .pvault 样本刷新（无产品改动） | 无发版 | 无 | 无产品改动不发版；扩展 825 / Android 408 全绿；16384：卸载重装首启建库、Bitwarden 登录/拉取/推送/退出端到端、无 FATAL/ANR；证据 round-20261231-0215/ |
 | 2026-12-31 | 测试样本更新+BulkImportTest（无产品改动） | 无发版 | 无 | 无产品改动不发版；扩展 825 / Android 408 全绿；16384 v1.17.30/108：冷启动 1220ms、PSS 68.7MB、深色/字体 1.3/横屏 0 FATAL/ANR；证据 round-20261231-0145/ |
 | 2026-12-31 | 811cd55(E)+CrossEndLongFieldTest | ext-v0.4.31 | ext run 52800467162 ✓ | ext zip 43d8927c… 一致、manifest 0.4.31、zip 与 dist 17/17、雨见 16/16（备份 0.4.30）；Android 无新包（v1.17.30，16384 v1.17.30/108 无 FATAL/ANR）；扩展 825 / Android 407；证据 round-20261231-0109/ |
 | 2026-12-31 | fdb79d5(E)、1f4168e(A) | ext-v0.4.30、v1.17.30 | ext run 52794168903 ✓；v1.17.30 run 52794600689 ✓ | ext zip c0f958f0… 一致、manifest 0.4.30、zip 与 dist 17/17、雨见 16/16；APK 8ceea96c… 一致、签名 a071dacd…、16384 v1.17.30/108 无 FATAL/ANR；扩展 820 / Android 406；证据 round-20261231-0026/ |
