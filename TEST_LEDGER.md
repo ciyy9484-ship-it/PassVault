@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2026-12-30 23:10 (+08:00)
+更新时间：2026-12-30 23:58 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2026-12-30 23:26–23:58 | 第 9 轮 | F（清遗留）：Android 敏感剪贴板定时清除改 AlarmManager 兜底（进程被杀/休眠仍清除，16384 am kill 46s 后剪贴板已清、前台 46s 已清）。G（必选回归）：Unicode 跨端样本（emoji/零宽/RTL/组合字符）扩展→Android→扩展往返 0 diff + 重开幂等。B（自选 ⬜）：emoji/零宽/RTL/组合字符两端解析一致 | 修 1 个问题（v1.17.29）；两端全绿（扩展 804、Android 389）；16384 实测通过 |
 | 2026-12-30 22:56–23:10 | 第 8 轮 | G（必选）：两端同时改不同/同一条目 17 组共享样本跨端对比（冲突副本 history 不一致→已修）。C（必选）：双端同时改同一条目/标签（同一样本）。D（自选 ⬜）：远端 503/断网/上传 503 同步失败不损坏本地、恢复后 synced | 修 1 个问题（ext-v0.4.28）；两端全绿（扩展 804、Android 384）；Android 无产品改动 |
 | 2026-12-30 22:30–22:46 | 第 7 轮（用户请求专项） | 优化「没一会就要输入主密码」：解锁会话原仅存 storage.session，浏览器/雨见重启或扩展重载即清空。改为默认开启「浏览器重启后保持解锁」（AES-GCM 加密副本存 local，可关闭；锁定/超时/清空/关开关均清除） | 修 1 个问题（ext-v0.4.27）；扩展 768→787、Android 无改动 382；雨见目录已更新 0.4.27 |
 | 2026-12-30 22:18–22:50 | 第 6 轮 | 未找到新 bug（不发版）。C（必选）：解锁中重复提交/锁定并发（扩展 [8.7] 12 项全绿）、Android 进程被杀冷启动（16384 实测 force-stop 后解锁页→缓存解锁→数据在）。F（主攻）：切后台 70 秒回前台自动锁定（lock_min=1 实测）、自动填充锁定检查核对。G/A：安全体检两端 23 条共享样本逐条一致 | 0 修复；两端全绿（扩展 768、Android 382）；测试改动 commit 875b6bf |
@@ -23,6 +24,7 @@
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
 | 历史修复（台账建立前） | 见 RELEASE_NOTES.md（v1.17.22–v1.17.24、ext-v0.4.22 及之前） | — | — |
+| Android 敏感剪贴板定时清除靠主线程 Handler.postDelayed，复制密码/验证码后进程被杀/休眠时 45 秒清除不执行，剪贴板保留明文 | Handler 回调随进程被杀/休眠丢失，无持久定时兜底 | e6266a3 | v1.17.29 |
 | 两端同时改同一条目生成冲突副本时 fields.history 不一致：扩展保留旧版遗留动作/old:null/未知字段，Android 只留「修改密码」 | 扩展 addConflictCopy 未对齐 Android History.stripNonPassword | f81bc56 | ext-v0.4.28 |
 | 扩展「没一会就要输入主密码」：浏览器/雨见重启、扩展重载后即回解锁页需重输主密码（默认 autoLockMin=0，非超时锁定） | 解锁会话仅存 chrome.storage.session（仅浏览器会话内存），重启即清空 | ee45759 | ext-v0.4.27 |
 | Android 解锁失败冷却按墙钟 `Prefs.unlockUntil` 计时，改系统时间往后拨可绕过 30 秒冷却、往前拨会延长冷却 | `unlockUntil` 存 `System.currentTimeMillis()`，`unlockWithPassword` 用墙钟比较 | 1db20e0 | v1.17.28 |
@@ -40,6 +42,7 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2026-12-30 | B/G 字符与跨端往返 | Unicode 样本（emoji ZWJ/旗帜/肤色、零宽 ZWSP/ZWNJ/ZWJ/BOM、RTL RLO/阿拉伯/希伯来、组合字符 e+U+0301）扩展生成 KDBX→Android 解码逐字符一致→重编码重开一致→扩展解 Android 产物 0 diff | CrossEndInteropTest unicode；round-20261230-2326/interop/unicode-compare.txt |
 | 2026-12-30 | G 跨端合并 | 17 组共享样本（改不同/同一条目、本地/远端较新、删除 vs 编辑、双方删、删除传播、无基线取新/同毫秒收敛、笔记 entries、已有副本重试、tags/favorite、空字段）两端 mergeVaults 归一化逐字段一致 | MergeCrossEndTest；round-20261230-2255/interop/compare.txt |
 | 2026-12-30 | F 安全与隐私 | 解锁会话本地加密副本：AES-GCM（密钥由扩展 id PBKDF2 派生），副本不含明文主密码/条目；手动锁定/自动锁定超时/清空本机数据/关闭开关均清除副本；副本损坏回到锁定不崩溃 | service-worker [8.8] 19 项；round-20261230-2240/acceptance.txt |
 | 2026-12-30 | F 安全与隐私 | 自动锁定用单调时钟；AppLog 调用点扫描无密码/密钥/refresh token 明文；3 个 Activity 按 blockCapture 设 FLAG_SECURE；copySensitive 标 IS_SENSITIVE 定时清除、锁库/清空调 clearSensitiveClipboard | 源码核对 Ui.kt/App.kt/AppLog.kt；进程被杀 Handler 清除丢失记候选 |
@@ -58,7 +61,8 @@
 ## 未修候选
 | 日期 | 现象 | 复现脚本 | 状态 |
 |---|---|---|---|
-| 2026-12-30 | Android 剪贴板定时清除靠主线程 Handler.postDelayed：复制密码后进程被杀/设备休眠时 45 秒清除不执行（剪贴板保留明文） | 复制密码后强杀 App 等 45 秒看剪贴板 | 未修：需 AlarmManager/前台服务或锁屏广播，下轮 F/D 候选 |
+| 2026-12-30 | Android 剪贴板定时清除靠主线程 Handler.postDelayed：复制密码后进程被杀/设备休眠时 45 秒清除不执行（剪贴板保留明文） | 复制密码后杀进程等 45 秒看剪贴板 | 已修（v1.17.29，e6266a3）：AlarmManager setAndAllowWhileIdle + ClipboardClearReceiver；16384 am kill 46s 后剪贴板已清 |
+| 2026-12-30 | Android 设置里强行停止（am force-stop）后系统取消应用 alarm 与广播，剪贴板兜底清除不触发（Android stopped state 机制） | 复制→force-stop→等 45s 剪贴板仍在 | 系统机制未修：可下轮考虑启动/解锁时按复制时间兜底清除 |
 | 2026-12-30 | 扩展 `pv:config-save`（切换/修改 WebDAV 配置）不在写锁里，与在途同步/解锁并发时可能以旧配置写回 | 慢 WebDAV 下改配置并同步 | 已修（ext-v0.4.26，6ec6cda）：本地写 handler 全进写锁，并发清空不残留 pvConfig/pvPrefs |
 | 2026-12-30 | Android 解锁失败冷却用墙钟 `Prefs.unlockUntil`，改系统时间可绕过或延长 | 解锁页多次输错后改系统时间 | 已修（v1.17.28，1db20e0）：单调时钟 + 旧墙钟值迁移；16384 实测改时间 ±1h 不绕过/不延长 |
 
@@ -67,7 +71,7 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 8 轮 → 第 9 轮 | F 剪贴板进程被杀清除（AlarmManager）+ I 真机自动填充失效 + B emoji/零宽 | 候选：未修候选「Android 剪贴板 Handler 清除进程被杀丢失」改 AlarmManager/锁屏广播；I 子项 ⬜ 真实 Edge/雨见自动填充（iframe/多表单）与锁定后不填充真机实测；B 子项 ⬜ emoji/零宽/RTL/组合字符两端解析与指纹一致；必选 G×1 + C/D×1 |
+| 第 9 轮 → 第 10 轮 | I 真机自动填充失效 + A Bitwarden 登录/拉取/推送/退出 + 扩展重启持久解锁回归 | 候选：I 子项 ⬜/◐ 真实 Edge/雨见自动填充（iframe/多表单）与锁定后不填充真机实测；A 子项 ⬜ Bitwarden 登录/两步验证/拉取/推送/退出登录；第 7 轮新功能「浏览器重启后保持解锁」回归；force-stop 启动时剪贴板兜底；必选 G×1 + C/D×1 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -89,7 +93,7 @@
 | B | Markdown/图片引用 O(n²) fuzz | ✅ | 第 3 轮 | 修前 7.3s/72s → 1~4ms |
 | B | 损坏/截断 KDBX、KDF 极端值 | ◐ | 第 3 轮 | 源码核对 decode 健壮性；未做实际损坏样本 |
 | B | 压缩炸弹、重复 UUID、超长字符串 | ⬜ | — | 未覆盖 |
-| B | emoji/零宽/RTL/组合字符 | ⬜ | — | 未覆盖 |
+| B | emoji/零宽/RTL/组合字符 | ✅ | 第 9 轮 | unicode-cases.kdbx 跨端往返逐字符一致（emoji/ZWSP/ZWNJ/ZWJ/BOM/RLO/组合字符） |
 | B | 畸形 TOTP secret / base32 填充 | ⬜ | — | 未覆盖 |
 | C 状态与并发 | 慢 WebDAV 同步 × 清空本机数据 | ✅ | 第 4 轮 | service-worker 216 项 |
 | C | 配置/偏好保存 × 清空并发 | ✅ | 第 4 轮 | 6ec6cda |
@@ -113,7 +117,7 @@
 | E | 降级安装行为 | ⬜ | — | 未覆盖 |
 | E | 旧版数据目录多版本连续升级 | ⬜ | — | 未覆盖 |
 | F 安全与隐私 | 清空数据后会话不复活 | ✅ | 第 2 轮 | service-worker 216 项并发清空用例 |
-| F | 剪贴板定时清除 | ◐ | 第 5 轮 | 扩展/Android 实现核对；Android 进程被杀丢失记候选 |
+| F | 剪贴板定时清除 | ✅ | 第 9 轮 | 扩展 label/定时清除核对；Android v1.17.29 AlarmManager 兜底，16384 am kill 46s/前台 46s 剪贴板已清（force-stop 系统机制另记） |
 | F | 切后台/锁屏自动锁定 | ✅ | 第 6 轮 | lock_min=1 后台 70s 回前台自动锁定（16384 实测） |
 | F | 锁定后自动填充立即失效 | ◐ | 第 6 轮 | AutofillService 检查 App.unlocked 源码核对；未真机表单实测 |
 | F | 日志/崩溃不吐明文密钥 | ✅ | 第 5 轮 | AppLog 调用点扫描无明文密钥 |
@@ -125,7 +129,7 @@
 | G | 畸形数据两端解析一致 | ✅ | 第 2 轮 | bw-malformed |
 | G | 两端同时改不同条目后合并 | ✅ | 第 8 轮 | diff-items 样本：各取所改 + 双方新增保留，两端一致 |
 | G | 两端同时改同一条目冲突处理 | ✅ | 第 8 轮 | 17 组样本一致；冲突副本 history 对齐 Android（f81bc56） |
-| G | 字节级往返 + 保存-重开-再保存幂等 | ✅ | 第 1 轮 | CrossEndInteropTest 往返断言 |
+| G | 字节级往返 + 保存-重开-再保存幂等 | ✅ | 第 9 轮 | CrossEndInteropTest 往返断言 + unicode 样本 Android 重编码重开一致、扩展解 0 diff |
 | G | .pvault 扩展↔Android 解密往返 | ✅ | 第 5 轮 | ext-export.pvault + Android 再导出扩展可解 |
 | H 规模与性能 | 2000 条库两端性能基准 | ✅ | 第 3 轮 | 见性能基线 |
 | H | 批量导入 500 条、大附件 | ⬜ | — | 未覆盖 |
@@ -141,7 +145,7 @@
 | J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 1–7 轮 | 每轮发版必做 |
 | J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 1–7 轮 | 每轮发版必做 |
 
-**覆盖率速查（每轮更新）**：✅ 已验证 34 项 / ◐ 部分 7 项 / ⬜ 未覆盖 21 项（共 62 子项）；未覆盖率 34%，优先补 ⬜。
+**覆盖率速查（每轮更新）**：✅ 已验证 36 项 / ◐ 部分 6 项 / ⬜ 未覆盖 20 项（共 62 子项）；未覆盖率 32%，优先补 ⬜。
 
 ## flaky 用例
 | 用例 | 现象 | 处理 |
@@ -156,12 +160,13 @@
 ## 两端测试总数基线
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 384 | 2026-12-30 | v1.17.28 / versionCode 106 |
+| Android 单测 | 389 | 2026-12-30 | v1.17.29 / versionCode 107 |
 | 浏览器扩展 | 804（9 套件：fields 80 / vault-ops 119 / favicon 35 / update 32 / kdbx-roundtrip 67 / webdav 51 / edge-cases 82 / service-worker 264 / browser-e2e 74） | 2026-12-30 | 0.4.28 |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2026-12-30 | e6266a3(A) | v1.17.29 | run 52782237458 ✓ | APK digest 4cbb89a3… 一致、签名 a071dacd…、16384 versionName 1.17.29/107 覆盖安装保留数据（10 项）；Release 同含扩展 zip v0.4.28（digest d10b257e…，解压 17/17 与 dist 一致）；16384 实测：alarm 已注册、am kill 46s 后剪贴板已清、前台 46s 已清、无 FATAL/ANR；证据 round-20261230-2326/ |
 | 2026-12-30 | f81bc56(E)+Android 测试样本 | ext-v0.4.28 | ext run 52776792048 ✓ | ext zip digest 63919031… 一致、manifest 0.4.28、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.27）；Android 无新包（v1.17.28 不变，16384 versionName 1.17.28/106 无 FATAL）；扩展 804 / Android 384 全绿；证据 round-20261230-2255/ |
 | 2026-12-30 | ee45759(E) | ext-v0.4.27 | ext run 52772519828 ✓ | ext zip digest 0bb0e684… 一致、manifest 0.4.27、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.26）；Android 无改动（v1.17.28）；扩展 787 / Android 382 全绿；证据 round-20261230-2240/ |
 | 2026-12-30 | 875b6bf（仅测试） | 无发版 | 无 | 无产品改动不发版；扩展 768 / Android 382 全绿；16384 实测：force-stop 冷启动解锁、lock_min=1 后台 70s 自动锁定、无 FATAL/ANR；证据 round-20261230-2218/ |
