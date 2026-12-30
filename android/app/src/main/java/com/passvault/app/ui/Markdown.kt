@@ -56,9 +56,9 @@ object Md {
                 .replace("`", "")
                 .let { t ->
                     if (!t.contains("](")) return@let t
-                    // 字符类排除 [ 和 ]，避免大量 "[" 时回溯成 O(n²)
-                    t.replace(Regex("!\\[([^\\[\\]]*)\\]\\([^)]*\\)"), "$1")
-                        .replace(Regex("\\[([^\\[\\]]*)\\]\\([^)]*\\)"), "$1")
+                    // 字符类排除 [ 和 ]，URL 部分也排除 [ ]：避免未闭合 `![a](x` 重复时一路扫到串尾（O(n²)）
+                    t.replace(Regex("!\\[([^\\[\\]]*)\\]\\([^)\\[\\]]*\\)"), "$1")
+                        .replace(Regex("\\[([^\\[\\]]*)\\]\\([^)\\[\\]]*\\)"), "$1")
                 }
                 .trim()
                 .ifBlank { null }
@@ -214,8 +214,8 @@ object Md {
         Regex("""\*\*(.+?)\*\*"""),                      // 加粗
         Regex("""~~(.+?)~~"""),                          // 删除线
         Regex("""`([^`]+?)`"""),                         // 行内代码
-        // 字符类排除 [ 和 ]，避免大量 "[" 时回溯成 O(n²)
-        Regex("""\[([^\[\]]+)]\((https?://[^\s)]+)\)"""), // 链接
+        // 字符类排除 [ 和 ]，URL 也排除 [ ]：避免未闭合 `[a](https://x` 重复时一路扫到串尾（O(n²)）
+        Regex("""\[([^\[\]]+)]\((https?://[^\s)\[\]]+)\)"""), // 链接
         Regex("""(?<!\*)\*([^*\s][^*]*?)\*(?!\*)"""),    // 斜体
     )
 }
@@ -238,7 +238,7 @@ fun MdText(markdown: String, modifier: Modifier = Modifier) {
  */
 @Composable
 fun MdRich(markdown: String, modifier: Modifier = Modifier) {
-    val imageLine = Regex("^!\\[[^\\[\\]]*\\]\\(" + Regex.escape(KdbxVault.IMAGE_REF_PREFIX) + "([^\\)\\s]+)\\)\\s*$")
+    val imageLine = Regex("^!\\[[^\\[\\]]*\\]\\(" + Regex.escape(KdbxVault.IMAGE_REF_PREFIX) + "([^\\)\\s\\[\\]]+)\\)\\s*$")
     Column(modifier = modifier) {
         val textBuf = StringBuilder()
         @Composable fun flush() {

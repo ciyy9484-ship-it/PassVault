@@ -67,4 +67,50 @@ class MarkdownTest {
         assertEquals("a ".repeat(3_000).trimEnd(), out!!.text)
         assertTrue("Md.build took ${elapsed}ms", elapsed < 10_000)
     }
+
+    @Test
+    fun `unclosed image and link refs stay linear instead of quadratic`() {
+        // 未闭合的引用重复出现：`[^)\s]+` / `[^)]*` 能越过下一个 `![` / `[` 一直扫到串尾，
+        // 每个起点都扫一遍 → O(n²)（420KB 卡 7 秒；笔记列表预览/保存编码都会被拖死）
+        val img = "![a](monica-image://x".repeat(20_000)
+        var ids: List<String> = emptyList()
+        val t1 = ms { ids = KdbxVault.extractImageIds(img) }
+        assertTrue(ids.isEmpty())
+        assertTrue("extractImageIds took ${t1}ms", t1 < 1000)
+
+        var plainImg = ""
+        val t2 = ms { plainImg = Md.plain(img) }
+        assertEquals(img, plainImg)
+        assertTrue("Md.plain(image) took ${t2}ms", t2 < 1000)
+
+        val link = "[a](https://x".repeat(20_000)
+        var plainLink = ""
+        val t3 = ms { plainLink = Md.plain(link) }
+        assertEquals(link, plainLink)
+        assertTrue("Md.plain(link) took ${t3}ms", t3 < 1000)
+
+        val t4 = ms { Md.build(img, Color.Black, Color.Blue, Color.Gray) }
+        assertTrue("Md.build(image) took ${t4}ms", t4 < 1000)
+
+        val t5 = ms { Md.build(link, Color.Black, Color.Blue, Color.Gray) }
+        assertTrue("Md.build(link) took ${t5}ms", t5 < 1000)
+    }
+
+    @Test
+    fun `note markdown plain and image ids match the extension on shared cases`() {
+        // G 跨端互操作：样本与期望值由扩展端 md.plain / types.extractImageIds 生成
+        // （~/.capy/work/passvault-test-evidence/round-20261230-2039/interop/gen-md-cases.mjs），两端输出必须一致
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/note-markdown-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/note-markdown-cases.json")
+        val arr = kotlinx.serialization.json.Json.parseToJsonElement(raw).let { it as kotlinx.serialization.json.JsonArray }
+        assertTrue(arr.isNotEmpty())
+        for (el in arr) {
+            val o = el as kotlinx.serialization.json.JsonObject
+            val text = (o["text"] as kotlinx.serialization.json.JsonPrimitive).content
+            val plain = (o["plain"] as kotlinx.serialization.json.JsonPrimitive).content
+            val ids = (o["ids"] as kotlinx.serialization.json.JsonArray).map { (it as kotlinx.serialization.json.JsonPrimitive).content }
+            assertEquals("plain for: $text", plain, Md.plain(text))
+            assertEquals("ids for: $text", ids, KdbxVault.extractImageIds(text))
+        }
+    }
 }

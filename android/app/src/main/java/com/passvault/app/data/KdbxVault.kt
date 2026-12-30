@@ -466,8 +466,9 @@ object KdbxVault {
 
     /** 笔记正文里的图片引用 id */
     fun extractImageIds(content: String): List<String> =
-        // 字符类排除 [ 和 ]，避免大量 "![" 时回溯成 O(n²)
-        Regex("!\\[[^\\[\\]]*\\]\\($IMAGE_REF_PREFIX([^\\)\\s]+)\\)").findAll(content)
+        // 字符类排除 [ 和 ]，图片 id 也排除 [ ]：未闭合的 `![a](monica-image://x` 重复出现时，
+        // `[^)\s]+` 能越过下一个 `![` 一路扫到串尾 → O(n²)（420KB 卡 72 秒）；`[` 作为停止符把匹配限制在一段内
+        Regex("!\\[[^\\[\\]]*\\]\\($IMAGE_REF_PREFIX([^\\)\\s\\[\\]]+)\\)").findAll(content)
             .mapNotNull { it.groupValues.getOrNull(1) }
             .map { it.trim() }
             .filter { it.isNotEmpty() }

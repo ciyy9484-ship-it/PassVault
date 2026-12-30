@@ -1,3 +1,18 @@
+# PassVault v1.17.27
+
+Android 端修复笔记 Markdown / 图片引用提取在未闭合引用文本上的 O(n²) 回溯（420KB 笔记卡 72 秒），并为 SAF 导出被系统拒绝（0 字节文件）加系统下载目录兜底。
+
+## 修复
+
+- **未闭合的 `![alt](monica-image://x` / `[a](https://x` 重复文本让保存/同步编码和笔记渲染卡死**：`KdbxVault.extractImageIds`、`Markdown.kt` 的链接正则与 `Md.plain` 去标记正则用 `[^)\s]+` / `[^)]*`，能越过下一个 `![` / `[` 一路扫到串尾 → O(n²)。实测 420KB 的 `![a](monica-image://x` 重复文本 `extractImageIds`（每次保存/同步编码笔记都会调用）卡 72 秒，`Md.plain`（笔记卡片预览）与 `Md.build` 同样受影响。现在图片 id 与链接 URL 都排除 `[ ] )` 与空白（`[` 作为停止符把每次匹配限制在一段内），同样输入降到 88ms 内；非法图片 id 字符的清洗行为不变。
+- **SAF 导出得到 0 字节文件（系统拒绝 URI grant）**：部分 ROM（MuMu 模拟器 Android 15 实测）拒绝给 DocumentsUI 创建的 URI 发 grant，导出时文件已被选择器创建成 0 字节但写入抛 `SecurityException`。现在导出先写 SAF 目标并核对落盘字节数，失败或字节数不符时回退用 `MediaStore.Downloads` 直接写系统下载目录（API 29+ 无需存储权限，文件名 `passvault-<yyyyMMdd-HHmmss>.<ext>`），并 toast 提示已改存下载目录。
+
+## 测试
+
+- Android 单测 365 → 373 项全过：`MarkdownTest` 新增未闭合引用线性耗时回归（修前 72 秒，修后 0.09 秒）与跨端笔记样本一致性（与扩展 `md.plain` / `extractImageIds` 同一份 `interop/note-markdown-cases.json`）；新增 `ExportSinkTest`（6 项：主目标成功 / 短写回退 / 异常回退 / 无兜底抛错 / 兜底失败传播 / 兜底文件名）。
+- 扩展端改动见 ext-v0.4.25 条目（9 套件 739 项全过）。
+- 发版产物验收与真机（MuMu 模拟器）实测见 TEST_LEDGER.md。
+
 # PassVault ext-v0.4.25
 
 浏览器扩展 v0.4.25：修复笔记 Markdown 渲染与图片引用提取在未闭合引用文本上的 O(n²) 回溯（420KB 笔记卡 7 秒+），并在笔记编辑移除图片时用同样的线性正则。

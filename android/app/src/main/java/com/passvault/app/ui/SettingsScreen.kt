@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.passvault.app.App
 import com.passvault.app.R
 import android.content.Context
+import com.passvault.app.data.ExportSink
 import com.passvault.app.data.LauncherIcons
 import com.passvault.app.applyCaptureProtection
 import com.passvault.app.rememberActivity
@@ -200,17 +201,29 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
 
     /**
      * 导出通用流程：内容在主线程从 vault 取（vault 只在主线程改，IO 线程直接遍历会撞上并发修改），
-     * 只有写文件在 IO。
+     * 只有写文件在 IO。SAF 目标写失败或只落下 0 字节文件（部分 ROM 拒绝 URI grant）时回退到系统下载目录。
      */
-    fun runExport(uri: android.net.Uri?, fail: String, done: String, prepare: suspend () -> ByteArray) {
+    fun runExport(uri: android.net.Uri?, fail: String, done: String, kind: ExportSink.Kind, prepare: suspend () -> ByteArray) {
         if (uri == null) return
         App.scope.launch {
             try {
                 val bytes = prepare()
-                withContext(Dispatchers.IO) {
-                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw Exception("无法写入所选位置")
+                val name = ExportSink.fallbackName(kind)
+                val wrotePrimary = withContext(Dispatchers.IO) {
+                    ExportSink.write(
+                        bytes,
+                        primary = {
+                            val out = ctx.contentResolver.openOutputStream(uri, "wt") ?: throw Exception("无法写入所选位置")
+                            out.use { it.write(bytes); it.flush() }
+                            // 落盘后核对大小：有的 ROM 不抛异常但只留下 0 字节文件
+                            ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { it >= 0 }?.toInt() ?: bytes.size
+                        },
+                        fallback = {
+                            if (!writeToDownloads(ctx, kind, name, bytes)) throw Exception("所选位置不可写，回退下载目录也失败")
+                        },
+                    )
                 }
-                App.toast(done)
+                if (wrotePrimary) App.toast(done) else App.toast("$done（所选位置不可写，已改存到下载目录：$name）")
             } catch (e: Exception) {
                 App.toast("$fail：${e.message}")
             }
@@ -221,7 +234,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         // .pvault 是本机缓存原文件：导出的是最近一次落盘的快照
-        runExport(uri, fail = "导出失败", done = "已导出") {
+        runExport(uri, fail = "导出失败", done = "已导出", kind = ExportSink.Kind.PVAULT) {
             withContext(Dispatchers.IO) { App.cacheBytes() } ?: throw Exception("本地缓存不可用，请先解锁并等待保存完成")
         }
     }
@@ -229,21 +242,21 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
         ActivityResultContracts.CreateDocument("application/x-kdbx")
     ) { uri ->
         // exportKdbxBytes 在主线程冻结快照、去 IO 线程编码：期间的编辑不会让导出读到半截数据
-        runExport(uri, fail = "导出失败", done = "KDBX 已导出（KeePass 可直接打开）") {
+        runExport(uri, fail = "导出失败", done = "KDBX 已导出（KeePass 可直接打开）", kind = ExportSink.Kind.KDBX) {
             App.exportKdbxBytes() ?: throw Exception("请先解锁保险库")
         }
     }
     val exportJsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        runExport(uri, fail = "导出失败", done = "Bitwarden JSON 已导出") {
+        runExport(uri, fail = "导出失败", done = "Bitwarden JSON 已导出", kind = ExportSink.Kind.JSON) {
             (App.exportJsonText() ?: throw Exception("没有数据")).toByteArray(Charsets.UTF_8)
         }
     }
     val exportCsvLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
-        runExport(uri, fail = "导出失败", done = "CSV 已导出") {
+        runExport(uri, fail = "导出失败", done = "CSV 已导出", kind = ExportSink.Kind.CSV) {
             (App.exportCsvText() ?: throw Exception("没有数据")).toByteArray(Charsets.UTF_8)
         }
     }
@@ -1542,4 +1555,26 @@ private fun launcherIconRes(id: String): Int = when (id) {
     "puzzle" -> R.mipmap.ic_launcher_puzzle
     "book" -> R.mipmap.ic_launcher_book
     else -> R.mipmap.ic_launcher_cards
+}
+
+/** 回退落盘：直接写系统下载目录（MediaStore.Downloads，API 29+ 无需存储权限） */
+private fun writeToDownloads(ctx: android.content.Context, kind: ExportSink.Kind, name: String, bytes: ByteArray): Boolean {
+    if (android.os.Build.VERSION.SDK_INT < 29) return false
+    val resolver = ctx.contentResolver
+    val values = android.content.ContentValues().apply {
+        put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+        put(android.provider.MediaStore.Downloads.MIME_TYPE, kind.mime)
+        put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+        put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+    }
+    val item = runCatching { resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) }.getOrNull() ?: return false
+    return try {
+        resolver.openOutputStream(item)?.use { it.write(bytes); it.flush() } ?: throw Exception("无法写入下载目录")
+        val done = android.content.ContentValues().apply { put(android.provider.MediaStore.Downloads.IS_PENDING, 0) }
+        resolver.update(item, done, null, null)
+        true
+    } catch (_: Exception) {
+        runCatching { resolver.delete(item, null, null) }
+        false
+    }
 }
