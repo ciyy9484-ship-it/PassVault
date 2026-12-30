@@ -116,7 +116,7 @@ object Md {
                     inline(body, style, base, primary, sub)
                 }
                 trimmed.matches(TASK_RE) -> {
-                    val done = trimmed.contains("[x]", true)
+                    val done = TASK_PREFIX_RE.find(trimmed)?.value?.contains("[x]", true) == true
                     pushStyle(SpanStyle(color = if (done) primary else sub))
                     append(if (done) "☑ " else "☐ ")
                     pop()

@@ -51,6 +51,12 @@ class MarkdownTest {
     }
 
     @Test
+    fun `task checkbox state only looks at the leading marker`() {
+        val rendered = Md.build("- [ ] 看 [x] 文件\n- [x] 完成\n- [X] 大写", Color.Black, Color.Blue, Color.Gray)
+        assertEquals("☐ 看 [x] 文件\n☑ 完成\n☑ 大写", rendered.text)
+    }
+
+    @Test
     fun `build renders inline markers and survives many of them`() {
         val rendered = Md.build("**粗** [链](https://a) `码` ~~删~~", Color.Black, Color.Blue, Color.Gray)
         assertEquals("粗 链 码 删", rendered.text)

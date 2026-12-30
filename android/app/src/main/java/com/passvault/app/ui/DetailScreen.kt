@@ -539,7 +539,7 @@ private fun SheetContent(
                 modifier = Modifier.padding(vertical = 4.dp),
             )
         }
-        if (rows.isEmpty() && !hasTotp && !(item.type == "note" && !item.fields["content"].isNullOrBlank())) {
+        if (rows.isEmpty() && !hasTotp && atts.isEmpty() && !(item.type == "note" && !item.fields["content"].isNullOrBlank())) {
             EmptyView("此条目暂无内容")
         }
         // 最后修改日期
