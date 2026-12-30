@@ -20,3 +20,7 @@ browser-ext/node_modules/
 browser-ext/dist/
 browser-ext/test/tmp/
 browser-ext/*.zip
+
+# Python
+__pycache__/
+*.pyc
