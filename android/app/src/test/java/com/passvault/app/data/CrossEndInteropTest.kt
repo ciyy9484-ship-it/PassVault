@@ -1,5 +1,6 @@
 package com.passvault.app.data
 
+import com.passvault.app.crypto.VaultCrypto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -243,5 +244,44 @@ class CrossEndInteropTest {
         assertEquals("note", note.type)
         assertEquals("只有备注没有密码", note.fields["content"])
         assertEquals("1", note.fields["isMarkdown"])
+    }
+
+    @Test
+    fun `extension pvault backup decrypts and round trips with android vault crypto`() {
+        val bytes = res("ext-export.pvault")
+        val vault = vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt("master-pw-2026", bytes))
+        assertEquals(2, vault.items.size)
+        val login = vault.items.first { it.id == "11111111-2222-4333-8444-555555555555" }
+        assertEquals("password", login.type)
+        assertEquals("跨端 .pvault 登录", login.title)
+        assertTrue(login.favorite)
+        assertEquals(listOf("工作"), login.tags)
+        assertEquals("alice@example.com", login.fields["username"])
+        assertEquals("""p@ss"w:o rd
+line2""", login.fields["password"])
+        assertEquals("https://github.com/login?x=1&y=2", login.fields["url"])
+        assertEquals("备注 第一行\n第二行, \"引号\"", login.fields["notes"])
+        assertEquals("JBSWY3DPEHPK3PXP", login.fields["totpSecret"])
+        assertEquals(listOf(Triple("PIN", "1234", true)), login.entries.map { Triple(it.key, it.value, it.secret) })
+        assertEquals(1735560000000L, login.createdAt)
+        assertEquals(1735560001000L, login.updatedAt)
+        val note = vault.items.first { it.id == "22222222-3333-4444-8555-666666666666" }
+        assertEquals("note", note.type)
+        assertEquals("""# 标题
+正文
+- [ ] todo""", note.fields["content"])
+        assertEquals("1", note.fields["isMarkdown"])
+        assertEquals(listOf("work"), note.tags)
+
+        // Android 再导出 .pvault：扩展 pvlt.js 用同一主密码可解回同一份数据（脚本读 build/tmp 文件验证）
+        val reEnc = VaultCrypto.encrypt("master-pw-2026", vaultJson.encodeToString(Vault.serializer(), vault))
+        val back = vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt("master-pw-2026", reEnc))
+        assertEquals(vault.items.map { it.id to it.title }, back.items.map { it.id to it.title })
+        assertEquals("""p@ss"w:o rd
+line2""", back.items.first { it.id == login.id }.fields["password"])
+        val out = java.io.File("build/tmp/android-pvault-roundtrip.pvault")
+        out.parentFile?.mkdirs()
+        out.writeBytes(reEnc)
+        assertTrue(out.length() > 37)
     }
 }

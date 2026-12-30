@@ -1,3 +1,17 @@
+# PassVault v1.17.28
+
+Android 端修复解锁失败冷却按系统墙钟计时（改系统时间可绕过或延长冷却）的问题，并新增 .pvault 备份跨端互操作回归。
+
+## 修复
+
+- **解锁失败冷却被系统时间调整绕过/延长**：`Prefs.unlockUntil` 存的是 `System.currentTimeMillis()` 墙钟截止时间，把系统时间往后拨会立刻结束 30 秒冷却（可绕过），往前拨会把冷却延长到不可用。现在冷却截止时间改用单调时钟 `SystemClock.elapsedRealtime()`（新增 `UnlockCooldown` 纯函数：`untilAfterFail` / `remaining` / `migrateLegacy`），`App.unlockWithPassword` 与 `registerUnlockFailure` 全部按单调时钟比较；升级前旧版按墙钟存的截止时间在读取时迁移：剩余 1..60 秒的转成单调时钟（升级后冷却仍生效），其余（墙钟被调过/已过期/损坏）丢弃，不会变成超长冷却。
+
+## 测试
+
+- Android 单测 376 → 381 项全过：新增 `UnlockCooldownTest`（4 项：30 秒冷却按单调时钟计数、剩余时长夹紧上限、旧墙钟值迁移（正常/前拨/后拨/过期/损坏）、冷却中墙钟前后拨 1 小时不能绕过或延长；修前 2 项失败）；`CrossEndInteropTest` 新增扩展 `.pvault` 备份解密往返（`ext-export.pvault`：登录+笔记字段/entries/标签/时间戳，Android 再导出 `.pvault` 用扩展 `pvlt.js` 解回一致）。
+- 扩展端无改动（ext-v0.4.26 仍是最新）。
+- 发版产物验收与真机（MuMu 模拟器）实测见 TEST_LEDGER.md。
+
 # PassVault ext-v0.4.26
 
 浏览器扩展 v0.4.26：修复外部 KeePass KDBX 旧库（KDBX 3.1/4.0，无 PV_* 元数据）导入后条目 id 与 Android 不一致（扩展用 base64、Android 用小写 hex UUID），以及保存 WebDAV 配置/偏好与清空本机数据并发时配置残留的问题。

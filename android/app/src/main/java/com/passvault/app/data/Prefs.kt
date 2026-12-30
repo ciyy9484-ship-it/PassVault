@@ -154,10 +154,26 @@ object Prefs {
 
     fun setLockMin(ctx: Context, v: Int) = sp(ctx).edit().putInt(K_LOCK_MIN, v).apply()
 
-    /** 主密码失败计数与冷却截止时间（毫秒），用于阻挡在线暴力尝试 */
+    /** 主密码失败计数与冷却截止时间（单调时钟毫秒），用于阻挡在线暴力尝试 */
     fun unlockFails(ctx: Context) = sp(ctx).getInt(K_UNLOCK_FAILS, 0)
     fun setUnlockFails(ctx: Context, v: Int) = sp(ctx).edit().putInt(K_UNLOCK_FAILS, v).apply()
-    fun unlockUntil(ctx: Context) = sp(ctx).getLong(K_UNLOCK_UNTIL, 0L)
+
+    /**
+     * 冷却截止时间（SystemClock.elapsedRealtime 毫秒）：不受系统墙钟前后调整影响。
+     * 旧版存墙钟截止时间（~1.7e12，远大于单调时钟值）：读取时迁移为单调时钟（只接受剩余 ≤60s），其余丢弃。
+     */
+    fun unlockUntil(ctx: Context): Long {
+        val raw = sp(ctx).getLong(K_UNLOCK_UNTIL, 0L)
+        if (raw <= 0L) return 0L
+        val monoNow = android.os.SystemClock.elapsedRealtime()
+        if (raw > monoNow + UnlockCooldown.MAX_MS) {
+            val migrated = UnlockCooldown.migrateLegacy(raw, System.currentTimeMillis(), monoNow)
+            sp(ctx).edit().putLong(K_UNLOCK_UNTIL, migrated).apply()
+            return migrated
+        }
+        return raw
+    }
+
     fun setUnlockUntil(ctx: Context, v: Long) = sp(ctx).edit().putLong(K_UNLOCK_UNTIL, v).apply()
 
     /** 是否允许向第三方图标服务查询条目域名（默认关闭，避免泄露资产清单） */

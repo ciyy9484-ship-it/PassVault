@@ -25,6 +25,7 @@ import com.passvault.app.data.LauncherIcons
 import com.passvault.app.data.NOTES_TYPES
 import com.passvault.app.data.NoteSort
 import com.passvault.app.data.Prefs
+import com.passvault.app.data.UnlockCooldown
 import com.passvault.app.data.AppLog
 import com.passvault.app.data.Vault
 import com.passvault.app.data.VaultItem
@@ -319,7 +320,7 @@ object App {
         val fails = Prefs.unlockFails(appContext) + 1
         return if (fails >= 5) {
             Prefs.setUnlockFails(appContext, 0)
-            Prefs.setUnlockUntil(appContext, System.currentTimeMillis() + 30_000L)
+            Prefs.setUnlockUntil(appContext, UnlockCooldown.untilAfterFail(android.os.SystemClock.elapsedRealtime()))
             "密码错误次数过多，已冷却 30 秒"
         } else {
             Prefs.setUnlockFails(appContext, fails)
@@ -329,10 +330,10 @@ object App {
 
     /** 返回 null 表示无数据可解锁（应进入创建流程） */
     fun unlockWithPassword(pw: String, onDone: (String?) -> Unit) {
-        val now = System.currentTimeMillis()
+        val now = android.os.SystemClock.elapsedRealtime()
         val until = Prefs.unlockUntil(appContext)
         if (now < until) {
-            onDone("尝试次数过多，请 ${(until - now) / 1000 + 1} 秒后再试")
+            onDone("尝试次数过多，请 ${UnlockCooldown.remaining(until, now) / 1000 + 1} 秒后再试")
             return
         }
         scope.launch {
