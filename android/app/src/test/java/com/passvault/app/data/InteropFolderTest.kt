@@ -140,7 +140,8 @@ class InteropFolderTest {
         val result = Interop.importBitwardenJsonExt(json)
         assertEquals(1, result.items.size)
         assertEquals("好条目", result.items.single().title)
-        assertEquals(1, result.skipped)
+        // 空 name 条目与 123 都是「未导入的畸形条目」，与扩展端 skipped 口径一致
+        assertEquals(2, result.skipped)
     }
 
     @Test
@@ -388,5 +389,57 @@ class InteropFolderTest {
         // CSV 导回来这些字段也在
         val back = Interop.importCsv(csv).single()
         assertTrue(back.entries.any { it.key == "cardNumber" && it.value == "6225 8888 0000 0000" })
+    }
+
+    private fun resource(name: String): String =
+        javaClass.classLoader!!.getResourceAsStream(name)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            ?: error("missing resource $name")
+
+    @Test
+    fun `malformed item field types are tolerated like the browser extension`() {
+        // 与扩展端 test/fixtures/bw-malformed.json 同一份样本：单条里某个字段类型不对只忽略该字段，
+        // 不能把整条丢掉（扩展端保留 m1..m7、m9、m10；只有 name 不是原始值的 m8 算畸形跳过）
+        val result = Interop.importBitwardenJsonExt(resource("interop/bw-malformed.json"))
+        assertEquals(1, result.skipped)
+        assertEquals(
+            listOf("UrisNull", "UrisString", "LoginString", "CardString", "IdentityArray", "FieldsObject", "FieldsMixed", "FavObject", "FolderNum"),
+            result.items.map { it.title },
+        )
+        val byTitle = result.items.associateBy { it.title }
+        assertEquals("u1", byTitle.getValue("UrisNull").fields["username"])
+        assertNull(byTitle.getValue("UrisNull").fields["url"])
+        assertNull(byTitle.getValue("UrisString").fields["url"])
+        assertEquals("n3", byTitle.getValue("LoginString").fields["notes"])
+        assertNull(byTitle.getValue("LoginString").fields["username"])
+        assertEquals("password", byTitle.getValue("LoginString").type)
+        assertEquals("custom", byTitle.getValue("CardString").type)
+        assertEquals("n4", byTitle.getValue("CardString").fields["notes"])
+        assertTrue(byTitle.getValue("CardString").entries.isEmpty())
+        assertEquals("custom", byTitle.getValue("IdentityArray").type)
+        assertTrue(byTitle.getValue("IdentityArray").entries.isEmpty())
+        assertEquals("u6", byTitle.getValue("FieldsObject").fields["username"])
+        assertEquals(listOf("k" to "v"), byTitle.getValue("FieldsMixed").entries.map { it.key to it.value })
+        assertFalse(byTitle.getValue("FavObject").favorite)
+        assertTrue(byTitle.getValue("FolderNum").tags.isEmpty())
+    }
+
+    @Test
+    fun `malformed root containers do not abort the whole json import`() {
+        val empty = Interop.importBitwardenJsonExt("""{"encrypted":{},"folders":{},"items":{}}""")
+        assertTrue(empty.items.isEmpty())
+        assertEquals(0, empty.skipped)
+        val one = Interop.importBitwardenJsonExt(
+            """{"encrypted":false,"folders":"x","items":[{"id":"a","type":1,"name":"A","login":{"username":"u","password":"p"}}]}"""
+        )
+        assertEquals(listOf("A"), one.items.map { it.title })
+        assertEquals("p", one.items.single().fields["password"])
+        for (bad in listOf("[]", "\"x\"", "null")) {
+            try {
+                Interop.importBitwardenJsonExt(bad)
+                throw IllegalStateException("非对象根必须被拒绝：$bad")
+            } catch (e: IllegalArgumentException) {
+                assertTrue(e.message!!.contains("不是有效的 Bitwarden JSON"))
+            }
+        }
     }
 }

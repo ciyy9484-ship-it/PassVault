@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -132,23 +133,28 @@ object Interop {
     fun importBitwardenJson(text: String): List<VaultItem> = importBitwardenJsonExt(text).items
 
     fun importBitwardenJsonExt(text: String): BwJsonImport {
-        val root = json.parseToJsonElement(text.removePrefix("﻿")).jsonObject
+        // 根必须是 JSON 对象（数组/字符串/null 与扩展端同样拒绝）；对象里的畸形容器则按空处理
+        val root = json.parseToJsonElement(text.removePrefix("﻿")) as? JsonObject
+            ?: throw IllegalArgumentException("不是有效的 Bitwarden JSON")
         // 密码保护的官方导出结构是 {"encrypted":true,"data":...}：当成明文解析会产出整批乱码条目
-        if (root["encrypted"]?.jsonPrimitive?.content == "true") {
+        if (root.opt("encrypted") == "true") {
             throw IllegalArgumentException("这是 Bitwarden 加密导出（encrypted=true），请改为导出明文 JSON 再导入")
         }
-        val itemsEl = root["items"]?.takeIf { it !is JsonNull }?.jsonArray ?: return BwJsonImport(emptyList())
-        val folderNames = root["folders"]?.takeIf { it !is JsonNull }?.jsonArray?.mapNotNull { f ->
+        val itemsEl = root["items"] as? JsonArray ?: return BwJsonImport(emptyList())
+        val folderNames = (root["folders"] as? JsonArray)?.mapNotNull { f ->
             val obj = f as? JsonObject ?: return@mapNotNull null
-            val id = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
-            val name = obj["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            val id = obj.opt("id")
+            val name = obj.opt("name")
+            if (id.isBlank() || name.isBlank()) return@mapNotNull null
             id to name
         }?.toMap().orEmpty()
         val out = mutableListOf<VaultItem>()
         var skipped = 0
         for (el in itemsEl) {
             try {
-                parseBwJsonItem(el.jsonObject, folderNames)?.let { out += it }
+                val obj = el as? JsonObject ?: throw IllegalArgumentException("条目不是对象")
+                val parsed = parseBwJsonItem(obj, folderNames)
+                if (parsed != null) out += parsed else skipped++
             } catch (_: Exception) {
                 // 单条畸形（缺字段/类型错）只跳过这一条，不再让整个导入失败
                 skipped++
@@ -159,8 +165,9 @@ object Interop {
 
     private fun JsonObject.opt(key: String): String {
         val el = get(key) ?: return ""
-        if (el is JsonNull) return "" // "notes": null 这类字段：JsonNull.content 是字符串 "null"，不能当值
-        return el.jsonPrimitive.content
+        // null / 对象 / 数组都不是文本字段：与扩展端一致按空值忽略，不能因一个字段类型不对把整条丢掉
+        if (el is JsonNull || el !is JsonPrimitive) return ""
+        return el.content
     }
 
     private fun parseBwJsonItem(obj: JsonObject, folderNames: Map<String, String>): VaultItem? {
@@ -184,7 +191,7 @@ object Interop {
             "3" -> {
                 // 银行卡 → 自定义条目（与 API 拉取的类型映射一致，不再静默丢数据）
                 item.type = "custom"
-                val card = obj["card"]?.takeIf { it !is JsonNull }?.jsonObject
+                val card = obj["card"] as? JsonObject
                 fun cardField(key: String) = card?.opt(key).orEmpty()
                 addImportEntry(item, "持卡人", cardField("cardholderName"), false)
                 addImportEntry(item, "卡组织", cardField("brand"), false)
@@ -197,7 +204,7 @@ object Interop {
             "4" -> {
                 // 身份信息 → 自定义条目
                 item.type = "custom"
-                val idn = obj["identity"]?.takeIf { it !is JsonNull }?.jsonObject
+                val idn = obj["identity"] as? JsonObject
                 fun idField(key: String) = idn?.opt(key).orEmpty()
                 addImportEntry(item, "姓名", (idField("firstName") + " " + idField("lastName")).trim(), false)
                 addImportEntry(item, "邮箱", idField("email"), false)
@@ -213,21 +220,21 @@ object Interop {
             }
             else -> {
                 item.type = "password"
-                val login = obj["login"]?.takeIf { it !is JsonNull }?.jsonObject
+                val login = obj["login"] as? JsonObject
                 if (login != null) {
                     item.fields["username"] = login.opt("username")
                     item.fields["password"] = login.opt("password")
                     val totp = login.opt("totp")
                     if (totp.isNotBlank()) item.fields["totpSecret"] = KdbxVault.otpauthToSecret(totp)
-                    val uris = login["uris"]?.takeIf { it !is JsonNull }?.jsonArray
+                    val uris = login["uris"] as? JsonArray
                     if (uris != null && uris.isNotEmpty()) {
-                        item.fields["url"] = uris.first().jsonObject.opt("uri")
+                        item.fields["url"] = (uris.first() as? JsonObject)?.opt("uri").orEmpty()
                     }
                 }
                 if (notes.isNotBlank()) item.fields["notes"] = notes
             }
         }
-        obj["fields"]?.takeIf { it !is JsonNull }?.jsonArray?.forEach { f ->
+        (obj["fields"] as? JsonArray)?.forEach { f ->
             val o = f as? JsonObject ?: return@forEach
             // Bitwarden 官方 JSON 用 name；兼容旧版 PassVault 导出的 key
             val key = o.opt("name").ifBlank { o.opt("key") }

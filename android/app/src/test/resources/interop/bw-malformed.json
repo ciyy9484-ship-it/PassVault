@@ -1,0 +1,16 @@
+{
+  "encrypted": false,
+  "folders": [],
+  "items": [
+    {"id":"m1","type":1,"name":"UrisNull","login":{"username":"u1","password":"p1","uris":[null]}},
+    {"id":"m2","type":1,"name":"UrisString","login":{"username":"u2","password":"p2","uris":["https://example.com"]}},
+    {"id":"m3","type":1,"name":"LoginString","login":"oops","notes":"n3"},
+    {"id":"m4","type":3,"name":"CardString","card":"oops","notes":"n4"},
+    {"id":"m5","type":4,"name":"IdentityArray","identity":[]},
+    {"id":"m6","type":1,"name":"FieldsObject","login":{"username":"u6","password":"p6"},"fields":{}},
+    {"id":"m7","type":1,"name":"FieldsMixed","login":{"username":"u7","password":"p7"},"fields":[null,"x",{"name":"k","value":"v","type":0}]},
+    {"id":"m8","type":1,"name":{"nested":true},"login":{"username":"u8","password":"p8"}},
+    {"id":"m9","type":1,"name":"FavObject","favorite":{"x":1},"login":{"username":"u9","password":"p9"}},
+    {"id":"m10","type":1,"name":"FolderNum","folderId":123,"login":{"username":"u10","password":"p10"}}
+  ]
+}

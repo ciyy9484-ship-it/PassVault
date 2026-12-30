@@ -101,6 +101,21 @@ class TotpSteamTest {
     }
 
     @Test
+    fun `otpauth uri fragment and percent-encoded label or issuer match the extension`() {
+        val plain = Totp.code("JBSWY3DPEHPK3PXP", 1700000000L)
+        // 扩展端 new URL(...).searchParams 会丢弃 #fragment：secret 不能把 #frag 的字母并进密钥
+        assertEquals("JBSWY3DPEHPK3PXP", Totp.normalizeSecret("otpauth://totp/Site?secret=JBSWY3DPEHPK3PXP#frag"))
+        assertEquals(plain, Totp.code("otpauth://totp/Site?secret=JBSWY3DPEHPK3PXP#frag", 1700000000L))
+        // 百分号编码的 label / issuer：扩展端 decodeURIComponent 后仍识别为 Steam 令牌
+        assertEquals("steam://JBSWY3DPEHPK3PXP", Totp.normalizeSecret("otpauth://totp/%53team%3Auser?secret=JBSWY3DPEHPK3PXP"))
+        assertEquals("steam://JBSWY3DPEHPK3PXP", Totp.normalizeSecret("otpauth://totp/user?secret=JBSWY3DPEHPK3PXP&issuer=%53team"))
+        // 编码的非 Steam issuer 仍按普通 TOTP
+        assertEquals("JBSWY3DPEHPK3PXP", Totp.normalizeSecret("otpauth://totp/user?secret=JBSWY3DPEHPK3PXP&issuer=Steam%20Guard"))
+        // 非法的百分号序列不能抛异常：保留原始 label
+        assertEquals("JBSWY3DPEHPK3PXP", Totp.normalizeSecret("otpauth://totp/100%ZZ:user?secret=JBSWY3DPEHPK3PXP"))
+    }
+
+    @Test
     fun `standard totp path unaffected by steam support`() {
         // 同一密钥：普通 6 位数字码与 steam 5 位字母码并存
         val six = Totp.code("JBSWY3DPEHPK3PXP", 42L)

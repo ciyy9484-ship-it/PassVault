@@ -40,7 +40,8 @@ object Totp {
         if (t.startsWith(STEAM_PREFIX, true)) return t.replace(" ", "")
         if (t.startsWith("otpauth://", true)) {
             // 不用 java.net.URI：label / issuer 带空格或未编码字符时它直接抛异常，会把整串 URI 当密钥解出垃圾码
-            val query = t.substringAfter('?', "")
+            // fragment 不属于查询参数：`?secret=ABC#x` 里的 #x 不能并进密钥（扩展端 new URL().searchParams 同样丢弃）
+            val query = t.substringAfter('?', "").substringBefore('#')
             val params = query.split("&").mapNotNull {
                 val i = it.indexOf('=')
                 if (i <= 0) return@mapNotNull null
@@ -52,7 +53,9 @@ object Totp {
             val secret = (params["secret"] ?: return "").replace(Regex("\\s+"), "")
             if (secret.isEmpty()) return ""
             val issuer = params["issuer"].orEmpty()
-            val label = t.substringBefore('?').drop(10).substringAfter('/', "")
+            val rawLabel = t.substringBefore('?').substringBefore('#').drop(10).substringAfter('/', "")
+            // label 与参数一样做 URL 解码（扩展端 decodeURIComponent）：`%53team:user` 也是 Steam 令牌；非法编码保留原文
+            val label = runCatching { java.net.URLDecoder.decode(rawLabel, "UTF-8") }.getOrDefault(rawLabel)
             // issuer=Steam 的 otpauth 码同样按 Steam 令牌处理
             if (issuer.equals("Steam", true) || label.contains("Steam", true)) {
                 return STEAM_PREFIX + secret

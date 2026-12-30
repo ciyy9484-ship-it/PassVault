@@ -1,3 +1,18 @@
+# PassVault v1.17.26
+
+Android 端修复 Bitwarden JSON 导入对畸形字段过于严格（整条被丢或整个导入失败）与 otpauth TOTP URI 的 `#fragment` / 百分号编码 label 处理错误，两处都与扩展端对齐。
+
+## 修复
+
+- **Bitwarden JSON 导入：单个字段类型不对会丢掉整条甚至整个导入失败**：`Interop.parseBwJsonItem` 对 `login`/`card`/`identity`/`fields`/`uris` 直接取 `jsonObject`/`jsonArray`，类型不对就抛异常整条跳过（扩展端只忽略该字段、保留条目）；根级 `encrypted`/`folders`/`items` 类型不对会抛异常让整个导入失败（扩展端照常导入）。例如 `"uris": [null]`、`"login": "oops"`、`"card": "oops"`、`"fields": {}`、`"folders": {}` 在 Android 上都会丢数据。现在与扩展端一致：非对象/非数组字段按空值忽略、单条照常保留，根级畸形容器按空处理；`skipped` 口径也统一为「所有未导入条目都计数」（空 `name` 条目与扩展端一样计入 skipped）。`opt()` 对 null/对象/数组返回空串。
+- **otpauth TOTP URI 的 `#fragment` 被并进密钥 / 编码的 Steam label 识别不了**：`Totp.normalizeSecret` 直接取 `?` 之后整段当查询串，`otpauth://totp/Site?secret=JBSWY3DPEHPK3PXP#frag` 的 `#frag` 字母会变成密钥一部分，算出的动态码错误（扩展端 `new URL().searchParams` 会丢弃 fragment）；label 也未做 URL 解码，`%53team%3Auser` 这类编码的 Steam 标签识别不成 steam://（扩展端 `decodeURIComponent` 后能识别）。现在查询串先截断 `#`、label 做 URL 解码（非法编码保留原文），与扩展端 `otpauthToSecret` 一致。
+
+## 测试
+
+- Android 单测 362 → 365 项全过：`InteropFolderTest` 新增畸形 Bitwarden JSON 容错回归（与扩展 `test/fixtures/bw-malformed.json` 同一份样本，+2 项；既有 skipped 断言按统一口径 1 → 2）、`TotpSteamTest` 新增 fragment / 百分号编码 label 与 issuer 回归（+1 项）。
+- 扩展端改动见 ext-v0.4.24 条目（9 套件 733 项全过）。
+- 发版产物验收与真机（MuMu 模拟器）实测见 TEST_LEDGER.md。
+
 # PassVault ext-v0.4.24
 
 浏览器扩展 v0.4.24：修复「清空本机数据」与进行中的同步/保存/解锁并发时数据被写回（会话与缓存复活）的竞态，并让 Bitwarden JSON 导入的畸形字段容错与 skipped 口径和 Android 端一致。
