@@ -407,7 +407,87 @@
 
   // ---------- KDBX → Vault ----------
 
+  // ---------- KDF 参数安全上限（防恶意 KDBX 卡死/吃满内存） ----------
+  // 正常库：Argon2d/id M=64MB=67108864 字节(I=2~10)、KeePass PBKDF2 R=600000；攻击样本 Argon2 I=10^9 实测打开 >6s 不返回
+  const KDF_LIMITS = { argon2Iterations: 200, argon2MemoryBytes: 512 * 1024 * 1024, argon2Parallelism: 16, rounds: 10_000_000 };
+
+  function assertSafeKdf(input) {
+    const bytes = input instanceof Uint8Array ? input : new Uint8Array(input || 0);
+    if (bytes.length < 12) return;
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (dv.getUint32(0, true) !== 0x9aa2d903) return;
+    const sig2 = dv.getUint32(4, true);
+    const major = dv.getUint16(10, true);
+    if (sig2 === 0xb54bfb67 && major >= 4) {
+      let pos = 12;
+      while (pos + 5 <= bytes.length) {
+        const id = bytes[pos];
+        const size = dv.getUint32(pos + 1, true);
+        const start = pos + 5;
+        const end = start + size;
+        if (end > bytes.length) return;
+        if (id === 11) {
+          checkVariantDict(bytes, dv, start, end);
+          return;
+        }
+        if (id === 0) return;
+        pos = end;
+      }
+      return;
+    }
+    if ((sig2 === 0xb54bfb66 || sig2 === 0xb54bfb65) && major >= 2) {
+      let pos = 12;
+      while (pos + 3 <= bytes.length) {
+        const id = bytes[pos];
+        const size = dv.getUint16(pos + 1, true);
+        const start = pos + 3;
+        const end = start + size;
+        if (end > bytes.length) return;
+        if (id === 5 && size >= 8) {
+          const rounds = Number(dv.getBigUint64(start, true));
+          if (rounds > KDF_LIMITS.rounds) {
+            throw new Error('KDBX 的 KDF 参数超出安全上限（TransformRounds=' + rounds + '），已拒绝打开');
+          }
+          return;
+        }
+        if (id === 0) return;
+        pos = end;
+      }
+    }
+  }
+
+  function checkVariantDict(bytes, dv, start, end) {
+    let p = start + 2;
+    while (p + 1 <= end) {
+      const type = bytes[p];
+      p += 1;
+      if (type === 0) break;
+      if (p + 4 > end) break;
+      const keyLen = dv.getUint32(p, true);
+      p += 4;
+      const key = new TextDecoder().decode(bytes.subarray(p, p + keyLen));
+      p += keyLen;
+      if (p + 4 > end) break;
+      const valLen = dv.getUint32(p, true);
+      p += 4;
+      const valStart = p;
+      p += valLen;
+      if (p > end) break;
+      if (valLen === 8 && type === 5) {
+        const v = Number(dv.getBigUint64(valStart, true));
+        if (key === 'I' && v > KDF_LIMITS.argon2Iterations) throw new Error('KDBX 的 KDF 参数超出安全上限（Argon2 迭代 ' + v + '），已拒绝打开');
+        if (key === 'M' && v > KDF_LIMITS.argon2MemoryBytes) throw new Error('KDBX 的 KDF 参数超出安全上限（Argon2 内存 ' + v + ' 字节），已拒绝打开');
+        if (key === 'R' && v > KDF_LIMITS.rounds) throw new Error('KDBX 的 KDF 参数超出安全上限（PBKDF2 迭代 ' + v + '），已拒绝打开');
+      }
+      if (valLen === 4 && type === 4 && key === 'P') {
+        const v = dv.getUint32(valStart, true);
+        if (v > KDF_LIMITS.argon2Parallelism) throw new Error('KDBX 的 KDF 参数超出安全上限（Argon2 并行度 ' + v + '），已拒绝打开');
+      }
+    }
+  }
+
   async function decode(bytes, password, binariesOut) {
+    assertSafeKdf(bytes);
     ensureArgon2();
     const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(password));
     const db = await kdbxweb.Kdbx.load(bytes, creds);

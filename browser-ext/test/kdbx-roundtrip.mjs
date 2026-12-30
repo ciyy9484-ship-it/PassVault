@@ -506,6 +506,63 @@ async function step8_legacy_external_kdbx() {
   }
 }
 
+async function step9_kdf_limits() {
+  console.log('[9] KDF 极端参数（防恶意 KDBX 卡死/OOM）');
+  const crypto = await import('node:crypto');
+  const vault = { items: [{ id: 'dddd0001-0000-4000-8000-000000000001', type: 'password', title: 'KDF 限制', favorite: false, tags: [], deleted: false, createdAt: 1, updatedAt: 2, fields: { username: 'u', password: 'p' }, entries: [] }] };
+  const good = Buffer.from(await kdbx.encode(vault, PASSWORD));
+  function patchKdfAndRehash(key, value) {
+    const b = Buffer.from(good);
+    let pos = 12;
+    let headerEnd = -1;
+    let target = -1;
+    let targetSize = 0;
+    while (pos + 5 <= b.length) {
+      const id = b[pos];
+      const size = b.readUInt32LE(pos + 1);
+      const start = pos + 5;
+      const end = start + size;
+      if (id === 11) {
+        let p = start + 2;
+        while (p + 1 <= end) {
+          const type = b[p]; p += 1;
+          if (type === 0) break;
+          const keyLen = b.readUInt32LE(p); p += 4;
+          const k = b.slice(p, p + keyLen).toString('utf8'); p += keyLen;
+          const valLen = b.readUInt32LE(p); p += 4;
+          if (k === key && (valLen === 8 || valLen === 4)) { target = p; targetSize = valLen; }
+          p += valLen;
+        }
+      }
+      pos = end;
+      if (id === 0) { headerEnd = pos; break; }
+    }
+    assert(target > 0 && headerEnd > 0, '找到 KDF 参数 ' + key + ' 与 header 结尾');
+    if (targetSize === 8) b.writeBigUInt64LE(BigInt(value), target);
+    else b.writeUInt32LE(Number(value), target);
+    crypto.createHash('sha256').update(b.slice(0, headerEnd)).digest().copy(b, headerEnd);
+    return b;
+  }
+  async function rejects(bytes, label) {
+    const t0 = Date.now();
+    let rejected = false;
+    try {
+      await kdbx.decode(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), PASSWORD);
+    } catch (e) {
+      rejected = true;
+      const msg = String((e && e.message) || e);
+      assert(msg.includes('KDF 参数超出安全上限'), label + ' 被拒绝：' + msg.slice(0, 70));
+    }
+    assert(rejected, label + ' 必须被拒绝');
+    assert(Date.now() - t0 < 2000, label + ' 快速拒绝（' + (Date.now() - t0) + 'ms）');
+  }
+  await rejects(patchKdfAndRehash('I', 1000000000n), 'Argon2 迭代 10^9');
+  await rejects(patchKdfAndRehash('M', 1073741824n), 'Argon2 内存 1TB');
+  await rejects(patchKdfAndRehash('P', 1000n), 'Argon2 并行度 1000');
+  const back = await kdbx.decode(good.buffer.slice(good.byteOffset, good.byteOffset + good.byteLength), PASSWORD);
+  assert(back.items.length === 1 && back.items[0].title === 'KDF 限制', '正常 KDF 参数的库仍可打开');
+}
+
 async function main() {
   const fs = await import('node:fs');
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -517,6 +574,7 @@ async function main() {
   await step6_normalize_roundtrip();
   await step7_protected_conflict_and_rekey();
   await step8_legacy_external_kdbx();
+  await step9_kdf_limits();
   console.log('\n全部交叉验证通过 ✅');
 }
 

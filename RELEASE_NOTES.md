@@ -1,3 +1,17 @@
+# PassVault ext-v0.4.30
+
+浏览器扩展 v0.4.30：修复 KDBX 的 KDF 参数没有上限——恶意/损坏的 KDBX 把 Argon2 迭代设成 10^9 时打开会卡死（实测 >6 秒不返回），现在解码前校验 KDF 参数并在超限时立即拒绝。
+
+## 修复
+
+- **KDBX 极端 KDF 参数导致打开卡死/OOM**：`decode` 直接交给 kdbxweb 按文件头里的 KDF 参数计算，Argon2 `I=10^9` 实测 >6 秒不返回（子进程超时被杀），`M=1GB` 耗时 2.5 秒。现在新增 `assertSafeKdf`：KDBX4 解析 header 的 KdfParameters（VariantDictionary），Argon2 限制 I≤200、M≤512MB（字节）、P≤16，PBKDF2/AES-KDF 限制 R≤10,000,000；KDBX3/2 限制 TransformRounds≤10,000,000；超限直接抛「KDBX 的 KDF 参数超出安全上限（…），已拒绝打开」，正常库（Argon2 64MB/I=2~10、PBKDF2 600000）不受影响。Android 端 `KdbxVault.assertSafeKdf` 同步实现（v1.17.30）。
+
+## 测试
+
+- 扩展 9 套件 807 → 820 项全过：`kdbx-roundtrip` 67 → 80（新增 [9] 13 项：Argon2 迭代 10^9 / 内存 1GB / 并行度 1000 均在 2 秒内被拒绝且提示 KDF 上限、正常 KDF 库仍可打开；修前 I=10^9 实测 >6s 超时、M=1GB 2.5s）。
+- 损坏/截断 KDBX 回归（证据 `round-20261231-0026/interop/corrupt-result.txt`）：空文件/随机字节/坏魔数/截断 10B·100B·一半·尾部去 32B/正文翻转/坏版本 均 8–49ms 报错不崩溃；KDF I/M/P=0 快速报错。
+- Android 端同步修复并新增 `CorruptKdbxTest`（12 个样本全部快速拒绝）。
+
 # PassVault ext-v0.4.29
 
 浏览器扩展 v0.4.29：修复无 `<form>` 的同页多表单（SPA 常见）自动填充字段配对错误——点第二组的账号框/密码框会把已存密码或账号误填进第一组输入框，提交按钮保存也会配对到第一组；并补充同源 iframe / 动态渲染 / 锁定后不填充真机实测。
