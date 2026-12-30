@@ -1,0 +1,382 @@
+{
+ "now": 1735689600000,
+ "items": [
+  {
+   "id": "weak-short",
+   "type": "password",
+   "title": "weak-short",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1734825600000,
+   "updatedAt": 1734825600000,
+   "fields": {
+    "password": "1234",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "weak-oneclass",
+   "type": "password",
+   "title": "weak-oneclass",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "abcdefgh",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "long-lower",
+   "type": "password",
+   "title": "long-lower",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "abcdefghijkl",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "weak-unique2",
+   "type": "password",
+   "title": "weak-unique2",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735603200000,
+   "updatedAt": 1735603200000,
+   "fields": {
+    "password": "aaaaaaa1",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "weak-common",
+   "type": "password",
+   "title": "weak-common",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "Password1",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "weak-chinese",
+   "type": "password",
+   "title": "weak-chinese",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "密码密码密码ab",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "strong1",
+   "type": "password",
+   "title": "strong1",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "Tr0ub4dor&3",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "reuse-a",
+   "type": "password",
+   "title": "reuse-a",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "Str0ng!Passw0rd",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "reuse-b",
+   "type": "password",
+   "title": "reuse-b",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "Str0ng!Passw0rd",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "stale-181",
+   "type": "password",
+   "title": "stale-181",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1720051200000,
+   "updatedAt": 1720051200000,
+   "fields": {
+    "password": "An0ther!Str0ng#Pw",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "stale-180-exact",
+   "type": "password",
+   "title": "stale-180-exact",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1720137600000,
+   "updatedAt": 1720137600000,
+   "fields": {
+    "password": "B0undary!Str0ng#Pw",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "stale-179",
+   "type": "password",
+   "title": "stale-179",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1720224000000,
+   "updatedAt": 1720224000000,
+   "fields": {
+    "password": "N0tStale!Pw#2026",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "no2fa-empty",
+   "type": "password",
+   "title": "no2fa-empty",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "Y3tAn0ther!Strong",
+    "totpSecret": ""
+   },
+   "entries": []
+  },
+  {
+   "id": "no2fa-blank",
+   "type": "password",
+   "title": "no2fa-blank",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "Z3tAn0ther!Strong",
+    "totpSecret": "   "
+   },
+   "entries": []
+  },
+  {
+   "id": "empty-pw-stale",
+   "type": "password",
+   "title": "empty-pw-stale",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1718409600000,
+   "updatedAt": 1718409600000,
+   "fields": {
+    "password": "",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "blank-pw",
+   "type": "password",
+   "title": "blank-pw",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735257600000,
+   "updatedAt": 1735257600000,
+   "fields": {
+    "password": "   ",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "deleted-item",
+   "type": "password",
+   "title": "deleted-item",
+   "favorite": false,
+   "tags": [],
+   "deleted": true,
+   "createdAt": 1718409600000,
+   "updatedAt": 1718409600000,
+   "fields": {
+    "password": "123",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "note-item",
+   "type": "note",
+   "title": "note-item",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1718409600000,
+   "updatedAt": 1718409600000,
+   "fields": {
+    "password": "123"
+   },
+   "entries": []
+  },
+  {
+   "id": "arabic-digits",
+   "type": "password",
+   "title": "arabic-digits",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "١٢٣٤٥٦٧٨",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "emoji",
+   "type": "password",
+   "title": "emoji",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "😀😀😀😀😀😀😀😀",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "reuse-c1",
+   "type": "password",
+   "title": "reuse-c1",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "C0mplex!Reused#Pw",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "reuse-c2",
+   "type": "password",
+   "title": "reuse-c2",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "C0mplex!Reused#Pw",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "reuse-c3",
+   "type": "password",
+   "title": "reuse-c3",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "C0mplex!Reused#Pw",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  }
+ ],
+ "expected": {
+  "total": 21,
+  "weak": [
+   "weak-short",
+   "weak-oneclass",
+   "weak-unique2",
+   "weak-common",
+   "weak-chinese",
+   "blank-pw",
+   "arabic-digits",
+   "emoji"
+  ],
+  "reused": [
+   [
+    "reuse-c1",
+    "reuse-c2",
+    "reuse-c3"
+   ],
+   [
+    "reuse-a",
+    "reuse-b"
+   ]
+  ],
+  "stale": [
+   "stale-181",
+   "empty-pw-stale"
+  ],
+  "no2fa": [
+   "no2fa-empty",
+   "no2fa-blank"
+  ],
+  "todoCount": 12
+ }
+}

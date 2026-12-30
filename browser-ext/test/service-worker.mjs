@@ -936,6 +936,51 @@ async function main() {
       assert(!store.local.has('pvPrefs'), '并发清空后不残留 pvPrefs：' + JSON.stringify([...store.local.keys()]));
     }
 
+    console.log('[8.7] 解锁中重复提交与解锁/锁定并发');
+    {
+      // 重新配置并解锁（上一段清空了本机数据）
+      const cfg = await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' } });
+      assert(cfg.ok && cfg.configured === true, '并发解锁测试前重新配置 WebDAV');
+      const [u1, u2] = await Promise.all([
+        sendToSw({ type: 'pv:unlock', password: PASSWORD }),
+        sendToSw({ type: 'pv:unlock', password: PASSWORD }),
+      ]);
+      assert(u1.ok === true && u2.ok === true, '并发两次相同密码解锁都成功：' + JSON.stringify([u1.ok, u2.ok]));
+      assert(!!store.session.get('pvSession'), '并发解锁后会话存在');
+      // 并发：错误密码 + 正确密码 → 错误密码那次失败，最终会话是正确密码那次写入的
+      await sendToSw({ type: 'pv:lock' });
+      const [badU, goodU] = await Promise.all([
+        sendToSw({ type: 'pv:unlock', password: 'wrong-password-2' }),
+        sendToSw({ type: 'pv:unlock', password: PASSWORD }),
+      ]);
+      assert(badU.ok === false, '并发解锁中错误密码那次失败');
+      assert(goodU.ok === true, '并发解锁中正确密码那次成功');
+      const sess = store.session.get('pvSession');
+      assert(!!sess && sess.password === PASSWORD, '并发解锁后会话是正确密码那次写入的（错误密码不覆盖）');
+      // 并发：锁定 + 解锁（锁定先入队 → 解锁后执行 → 最终已解锁）
+      await sendToSw({ type: 'pv:lock' });
+      const [lockRes, unlockAfter] = await Promise.all([
+        sendToSw({ type: 'pv:lock' }),
+        sendToSw({ type: 'pv:unlock', password: PASSWORD }),
+      ]);
+      assert(lockRes.ok === true && unlockAfter.ok === true, '锁定与解锁并发都返回成功');
+      assert(!!store.session.get('pvSession'), '锁定先入队、解锁后入队 → 最终保持已解锁');
+      // 并发：解锁 + 锁定（解锁先入队 → 锁定后执行 → 最终锁定）
+      const [unlockFirst, lockSecond] = await Promise.all([
+        sendToSw({ type: 'pv:unlock', password: PASSWORD }),
+        sendToSw({ type: 'pv:lock' }),
+      ]);
+      assert(unlockFirst.ok === true && lockSecond.ok === true, '解锁与锁定并发都返回成功');
+      assert(!store.session.get('pvSession'), '解锁先入队、锁定后入队 → 最终锁定（会话被清）');
+      // 解锁中并发保存条目：要么提示锁定，要么成功，不崩溃且最终已解锁
+      const [saveDuring, unlockDuring] = await Promise.all([
+        sendToSw({ type: 'pv:item-save', isNew: true, item: { id: 'e0000001-0000-4000-8000-000000000001', type: 'password', title: '解锁中保存', fields: { password: 'x' }, entries: [], tags: [] } }),
+        sendToSw({ type: 'pv:unlock', password: PASSWORD }),
+      ]);
+      assert(unlockDuring.ok === true, '解锁中并发保存时解锁成功');
+      assert(saveDuring && (saveDuring.ok === true || saveDuring.locked === true || /锁定/.test(String(saveDuring.error || ''))), '解锁中并发保存有明确结果（成功或提示锁定）：' + JSON.stringify(saveDuring));
+    }
+
     console.log('[9] 清空本机数据');
     {
       const cleared = await sendToSw({ type: 'pv:clear-local' });

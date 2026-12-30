@@ -1,5 +1,10 @@
 package com.passvault.app.data
 
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -67,5 +72,25 @@ class SecurityAuditTest {
         val r = SecurityAudit.audit(emptyList())
         assertEquals(0, r.total)
         assertEquals(0, r.todoCount)
+    }
+
+    @Test
+    fun `audit matches extension on shared cross-end sample`() {
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/audit-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/audit-cases.json")
+        val root = Json.parseToJsonElement(raw).jsonObject
+        val now = root.getValue("now").jsonPrimitive.content.toLong()
+        val items = vaultJson.decodeFromString<List<VaultItem>>(root.getValue("items").toString())
+        val exp = root.getValue("expected").jsonObject
+        val r = SecurityAudit.audit(items, now)
+        assertEquals(exp.getValue("total").jsonPrimitive.content.toInt(), r.total)
+        assertEquals(exp.getValue("weak").jsonArray.map { it.jsonPrimitive.content }, r.weak.map { it.id })
+        assertEquals(
+            exp.getValue("reused").jsonArray.map { g -> g.jsonArray.map { it.jsonPrimitive.content } },
+            r.reused.map { g -> g.map { it.id } },
+        )
+        assertEquals(exp.getValue("stale").jsonArray.map { it.jsonPrimitive.content }, r.stale.map { it.id })
+        assertEquals(exp.getValue("no2fa").jsonArray.map { it.jsonPrimitive.content }, r.no2fa.map { it.id })
+        assertEquals(exp.getValue("todoCount").jsonPrimitive.content.toInt(), r.todoCount)
     }
 }
