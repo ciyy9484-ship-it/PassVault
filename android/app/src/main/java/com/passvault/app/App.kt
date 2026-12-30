@@ -63,6 +63,10 @@ internal fun bwResponseMayUpdateVault(requestGeneration: Long, currentGeneration
 internal fun bwShouldPersistRefreshToken(saveSession: Boolean, refreshToken: String?): Boolean =
     saveSession && !refreshToken.isNullOrBlank()
 
+/** 退出 Bitwarden 后，在途请求不得再把会话写回或合并结果（与锁库的 authGeneration 区分） */
+internal fun bwSessionMayBeWritten(requestEpoch: Long, currentEpoch: Long): Boolean =
+    requestEpoch == currentEpoch
+
 /** 全局状态与业务逻辑（同步/合并/持久化） */
 object App {
 
@@ -949,6 +953,7 @@ object App {
             return
         }
         val session = authGeneration
+        val epoch = bwSessionEpoch
         bwPushing = true
         scope.launch {
             var err: String? = null
@@ -966,7 +971,11 @@ object App {
                     val res = withContext(Dispatchers.IO) {
                         com.passvault.app.bitwarden.BwImport.deleteCiphers(server, deviceId, refresh, deleteIds)
                     }
-                    res.newRefresh?.let { refresh = it; Prefs.setBwRefresh(appContext, it) }
+                    res.newRefresh?.let { refresh = it; if (bwSessionMayBeWritten(epoch, bwSessionEpoch)) Prefs.setBwRefresh(appContext, it) }
+                    if (!bwSessionMayBeWritten(epoch, bwSessionEpoch)) {
+                        err = "已退出 Bitwarden，推送结果未写回本地"
+                        return@launch
+                    }
                     if (session != authGeneration) {
                         err = "已锁定，推送结果未写回本地"
                         bwStatus = err
@@ -988,7 +997,11 @@ object App {
                     val res = withContext(Dispatchers.IO) {
                         com.passvault.app.bitwarden.BwImport.restoreCiphers(server, deviceId, refresh, restoreIds)
                     }
-                    res.newRefresh?.let { refresh = it; Prefs.setBwRefresh(appContext, it) }
+                    res.newRefresh?.let { refresh = it; if (bwSessionMayBeWritten(epoch, bwSessionEpoch)) Prefs.setBwRefresh(appContext, it) }
+                    if (!bwSessionMayBeWritten(epoch, bwSessionEpoch)) {
+                        err = "已退出 Bitwarden，推送结果未写回本地"
+                        return@launch
+                    }
                     if (session != authGeneration) {
                         err = "已锁定，推送结果未写回本地"
                         bwStatus = err
@@ -1012,7 +1025,11 @@ object App {
                     val res = withContext(Dispatchers.IO) {
                         com.passvault.app.bitwarden.BwImport.updateCiphers(server, deviceId, key, refresh, updateItems)
                     }
-                    res.newRefresh?.let { refresh = it; Prefs.setBwRefresh(appContext, it) }
+                    res.newRefresh?.let { refresh = it; if (bwSessionMayBeWritten(epoch, bwSessionEpoch)) Prefs.setBwRefresh(appContext, it) }
+                    if (!bwSessionMayBeWritten(epoch, bwSessionEpoch)) {
+                        err = "已退出 Bitwarden，推送结果未写回本地"
+                        return@launch
+                    }
                     if (session != authGeneration) {
                         err = "已锁定，推送结果未写回本地"
                         bwStatus = err
@@ -1036,7 +1053,11 @@ object App {
                             com.passvault.app.bitwarden.BwImport.pushNew(server, deviceId, key, refresh, newItems)
                         }
                         // 刷新令牌已在服务端轮换：先落盘，再判会话。锁屏也不能丢，否则旧 token 已失效。
-                        result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
+                        result.newRefresh?.let { if (bwSessionMayBeWritten(epoch, bwSessionEpoch)) Prefs.setBwRefresh(appContext, it) }
+                        if (!bwSessionMayBeWritten(epoch, bwSessionEpoch)) {
+                            err = "已退出 Bitwarden，推送结果未写回本地"
+                            return@launch
+                        }
                         // 推送期间锁屏：远端已经写入，但本地不应再修改内存/状态；下次拉取会按内容认领
                         if (session != authGeneration) {
                             err = "已锁定，推送结果未写回本地"
@@ -1051,7 +1072,11 @@ object App {
                         if (result.pushedIds.isNotEmpty()) doneParts += "已推送 ${result.pushedIds.size} 条"
                     } catch (e: com.passvault.app.bitwarden.BwImport.PartialPushException) {
                         // 刷新令牌已在服务端轮换：先落盘，再判会话
-                        e.result.newRefresh?.let { Prefs.setBwRefresh(appContext, it) }
+                        e.result.newRefresh?.let { if (bwSessionMayBeWritten(epoch, bwSessionEpoch)) Prefs.setBwRefresh(appContext, it) }
+                        if (!bwSessionMayBeWritten(epoch, bwSessionEpoch)) {
+                            err = "已退出 Bitwarden，推送结果未写回本地"
+                            return@launch
+                        }
                         if (session != authGeneration) {
                             err = "已锁定，推送结果未写回本地"
                             bwStatus = err
@@ -1861,6 +1886,9 @@ object App {
      */
     @Volatile private var bwSessionCache: Boolean? = null
 
+    /** Bitwarden 退出代次：bwLogout 递增，在途请求完成后不得把会话写回（锁库仍允许保存轮换后的 refresh token） */
+    @Volatile private var bwSessionEpoch = 0L
+
     /** 是否有可用的已保存会话（可免主密码重新拉取） */
     fun bwHasSession(): Boolean {
         bwSessionCache?.let { return it }
@@ -1892,6 +1920,7 @@ object App {
             return
         }
         val session = authGeneration
+        val epoch = bwSessionEpoch
         scope.launch {
             var err: String? = null
             var locked = false
@@ -1922,13 +1951,20 @@ object App {
                     // 无 2FA：直接拉取
                     val sync = withContext(Dispatchers.IO) { client.sync(token) }
                     val userKey = com.passvault.app.bitwarden.BwImport.unwrapUserKey(sync.profile.key, mk)
-                    applyBwPull(sync, userKey, refresh, saveSession = true, session = session)
-                    if (bwResponseMayUpdateVault(session, authGeneration)) Prefs.setBwAccount(ctx, server, email)
+                    applyBwPull(sync, userKey, refresh, saveSession = true, session = session, epoch = epoch)
+                    if (bwResponseMayUpdateVault(session, authGeneration) && bwSessionMayBeWritten(epoch, bwSessionEpoch)) {
+                        Prefs.setBwAccount(ctx, server, email)
+                    }
                 } catch (e: com.passvault.app.bitwarden.BwClient.BwTwoFactorRequired) {
                     // 网络期间已锁屏：不能把主密钥重新挂回内存
                     if (session != authGeneration) {
                         mk.fill(0)
                         err = "已锁定，操作已取消"
+                        return@launch
+                    }
+                    if (!bwSessionMayBeWritten(epoch, bwSessionEpoch)) {
+                        mk.fill(0)
+                        err = "已退出 Bitwarden，操作已取消"
                         return@launch
                     }
                     // 服务器接受主密码 → 进入两步验证状态（Monica 流程，masterKey 暂存内存）
@@ -2008,6 +2044,7 @@ object App {
         if (BwLogin.pendingTwoFactor == null) { onDone("请先登录"); return }
         if (code.isBlank()) { onDone("请输入验证码"); return }
         val session = authGeneration
+        val epoch = bwSessionEpoch
         scope.launch {
             var err: String? = null
             var locked = false
@@ -2035,12 +2072,12 @@ object App {
                 // 因此提交验证码时要求调用方保留 masterKey：由 BwLogin 暂存
                 val sync = withContext(Dispatchers.IO) { client.sync(token) }
                 val userKey = com.passvault.app.bitwarden.BwImport.unwrapUserKey(sync.profile.key, pending.masterKey)
-                applyBwPull(sync, userKey, refresh, saveSession = true, session = session)
-                if (bwResponseMayUpdateVault(session, authGeneration)) {
+                applyBwPull(sync, userKey, refresh, saveSession = true, session = session, epoch = epoch)
+                if (bwResponseMayUpdateVault(session, authGeneration) && bwSessionMayBeWritten(epoch, bwSessionEpoch)) {
                     Prefs.setBwAccount(appContext, pending.server, pending.email)
                 }
                 pending.masterKey.fill(0)
-                BwLogin.pendingTwoFactor = null
+                if (BwLogin.pendingTwoFactor === pending) BwLogin.pendingTwoFactor = null
             } catch (e: CancellationException) {
                 err = e.message ?: "操作已取消"
                 throw e
@@ -2068,6 +2105,7 @@ object App {
             return
         }
         val session = authGeneration
+        val epoch = bwSessionEpoch
         scope.launch {
             var err: String? = null
             var locked = false
@@ -2093,8 +2131,10 @@ object App {
                     BwImport.refreshPull(currentServer, deviceId, currentKey, currentRefresh)
                 }
                 // 刷新令牌已在服务端轮换：先落盘，再判会话（锁屏时 applyBwResult 会丢弃合并结果，但 token 不能丢）
-                result.refreshToken?.let { Prefs.setBwRefresh(ctx, it) }
-                applyBwResult(result, saveSession = true, session = session)
+                result.refreshToken?.let {
+                    if (bwSessionMayBeWritten(epoch, bwSessionEpoch)) Prefs.setBwRefresh(ctx, it)
+                }
+                applyBwResult(result, saveSession = true, session = session, epoch = epoch)
             } catch (e: CancellationException) {
                 err = e.message ?: "操作已取消"
                 throw e
@@ -2116,6 +2156,9 @@ object App {
     }
 
     fun bwLogout() {
+        bwSessionEpoch++
+        bwPushPending = false
+        BwLogin.pendingTwoFactor?.masterKey?.fill(0)
         Prefs.clearBw(appContext)
         bwSessionCache = false
         BwLogin.pendingTwoFactor = null
@@ -2131,13 +2174,19 @@ object App {
         refresh: String?,
         saveSession: Boolean,
         session: Long,
+        epoch: Long,
     ) {
         val mapped = com.passvault.app.bitwarden.BwImport.mapSync(sync, userKey, refresh)
-        applyBwResult(mapped, saveSession, session)
+        applyBwResult(mapped, saveSession, session, epoch)
     }
 
     /** 把拉取结果合并进保险库：规则见 [com.passvault.app.bitwarden.BwMerge]；这里只负责会话、界面和落盘 */
-    private fun applyBwResult(result: com.passvault.app.bitwarden.BwImport.BwPullResult, saveSession: Boolean, session: Long) {
+    private fun applyBwResult(result: com.passvault.app.bitwarden.BwImport.BwPullResult, saveSession: Boolean, session: Long, epoch: Long) {
+        // 退出 Bitwarden 后：在途请求不得写回任何会话材料，也不得合并条目
+        if (!bwSessionMayBeWritten(epoch, bwSessionEpoch)) {
+            AppLog.log("bw", "请求完成前已退出 Bitwarden，丢弃结果")
+            return
+        }
         // 服务端已经把 refresh token 轮换掉了：哪怕这轮已锁屏，也必须把新 token 落盘。
         // 否则本地还留着已作废的旧 token，下次拉取只会 invalid_grant，被误报成「会话已失效，请重新登录」。
         if (bwShouldPersistRefreshToken(saveSession, result.refreshToken)) {

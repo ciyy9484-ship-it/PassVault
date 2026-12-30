@@ -1,3 +1,18 @@
+# PassVault v1.17.23
+
+Android 端修复 Bitwarden 退出登录的竞态：在途的拉取 / 登录 / 推送请求完成后不会再把会话写回或合并条目；退出时清零两步验证暂存的主密钥。
+
+## 修复
+
+- **退出 Bitwarden 登录后在途请求把会话写回**：点「退出 Bitwarden 登录」时只清除了本地会话，正在进行的 `bwPullAgain` / `bwLogin` / `bwSubmitTwoFactor` / `bwPushChanges` 完成后仍会写回 refresh token / userKey 并合并条目，设置页又变回已登录状态（退出后还会继续把条目推到 Bitwarden 账户）。现新增 Bitwarden 退出代次 `bwSessionEpoch`（`bwLogout` 递增，纯函数 `bwSessionMayBeWritten` 判定）：在途请求完成后若代次已变，不再写回 refresh token / userKey / 账号，也不合并拉取结果；推送各步中止并回报「已退出 Bitwarden，推送结果未写回本地」；两步验证待验证状态在退出后不再被挂回（不会留下可提交的 `pendingTwoFactor`）。`bwSubmitTwoFactor` 成功时只清空自己捕获的那份 `pendingTwoFactor`，避免把退出后重新登录产生的新状态清掉。
+- **退出登录未清零两步验证暂存的主密钥**：`bwLogout` 直接把 `BwLogin.pendingTwoFactor` 置空，没有像 `lock()` 那样先 `masterKey.fill(0)`；现补上清零，并清掉待补推标记 `bwPushPending`。
+
+## 测试
+
+- Android 单测 356 → 357 项全过（新增 `AppSyncTest`：`bwSessionMayBeWritten` 同代次允许、退出后代次递增则拒绝）。
+- 扩展端本轮无改动（0.4.22，9 套件 712 项全过）。
+- 真机（MuMu 模拟器）实测安装 1.17.23 正式包并验证。
+
 # PassVault v1.17.22
 
 Android 端两处小修复：笔记任务行 `- [ ]` 的完成状态不再被正文里的 `[x]` 误判；笔记只有附件没有正文时不再误显示「此条目暂无内容」。

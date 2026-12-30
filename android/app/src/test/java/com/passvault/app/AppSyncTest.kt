@@ -59,6 +59,14 @@ class AppSyncTest {
     }
 
     @Test
+    fun `late bitwarden response cannot restore a logged out session`() {
+        assertEquals(true, bwSessionMayBeWritten(3, 3))
+        // logout advances the epoch: a late login/pull/push response must not write session back
+        assertEquals(false, bwSessionMayBeWritten(3, 4))
+        assertEquals(false, bwSessionMayBeWritten(0, 1))
+    }
+
+    @Test
     fun `equal timestamps converge regardless of merge direction`() {
         val local = Vault(items = mutableListOf(VaultItem(id = "x", title = "A", updatedAt = 100)))
         val remote = Vault(items = mutableListOf(VaultItem(id = "x", title = "B", updatedAt = 100)))
