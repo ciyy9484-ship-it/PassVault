@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -303,9 +305,13 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
 
     if (settingsSub == null) {
         // ---------- 根菜单：分组入口 ----------
+        Box(
+            modifier = Modifier.fillMaxSize().background(vaultPalette().background),
+            contentAlignment = Alignment.TopCenter,
+        ) {
         Column(
             modifier = Modifier
-                .fillMaxSize().background(vaultPalette().background)
+                .widthIn(max = 760.dp).fillMaxWidth().fillMaxHeight()
                 .padding(padding).consumeWindowInsets(padding).statusBarsPadding().imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
@@ -383,11 +389,16 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                 )
             }
         }
+        }
     } else {
         // ---------- 二级页 ----------
+        Box(
+            modifier = Modifier.fillMaxSize().background(vaultPalette().background),
+            contentAlignment = Alignment.TopCenter,
+        ) {
         Column(
             modifier = Modifier
-                .fillMaxSize().background(vaultPalette().background)
+                .widthIn(max = 760.dp).fillMaxWidth().fillMaxHeight()
                 .padding(padding).consumeWindowInsets(padding).statusBarsPadding().imePadding()
         ) {
             // 二级页头部固定不动（不随内容滚动）；嵌套 Scaffold 的 TopAppBar 在 miuix 里不渲染，所以手写
@@ -1112,6 +1123,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     }
                 }
             }
+        }
         }
     }
 

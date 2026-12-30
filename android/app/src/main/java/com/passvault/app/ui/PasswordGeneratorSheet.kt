@@ -1,6 +1,7 @@
 package com.passvault.app.ui
 
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.activity.compose.BackHandler
@@ -118,7 +119,7 @@ fun PasswordGeneratorSheet(
             visible = shown,
             enter = slideInVertically(initialOffsetY = { it }),
             exit = slideOutVertically(targetOffsetY = { it }),
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp),
         ) {
             Column(
                 modifier = Modifier

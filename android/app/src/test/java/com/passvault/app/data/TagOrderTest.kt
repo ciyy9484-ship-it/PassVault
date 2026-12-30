@@ -24,4 +24,14 @@ class TagOrderTest {
         assertEquals(listOf("a", "b"), TagOrder.ordered(listOf("a", " ", "b", "a"), emptyList()))
         assertEquals(listOf("a", "b"), TagOrder.ordered(listOf("a", "b"), listOf("a", "a", " ")))
     }
+
+    @Test
+    fun `parseInput splits separators and trims`() {
+        assertEquals(listOf("工作", "游戏"), TagOrder.parseInput(" 工作 , 游戏 "))
+        assertEquals(listOf("a", "b", "c"), TagOrder.parseInput("a，b；c"))
+        assertEquals(listOf("x"), TagOrder.parseInput("x,, ,x"))
+        assertEquals(emptyList<String>(), TagOrder.parseInput("   "))
+        assertEquals(listOf("ab"), TagOrder.parseInput("a\u0000b"))
+        assertEquals(listOf("标签"), TagOrder.parseInput("标签:标签"))
+    }
 }

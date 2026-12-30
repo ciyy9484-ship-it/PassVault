@@ -17,4 +17,13 @@ internal object TagOrder {
         val rest = all.filter { it !in known }.sortedWith(Comparator { a, b -> collator.compare(a, b) })
         return known + rest
     }
+
+    /** 新标签输入清洗：按逗号/分号/冒号拆分（KDBX 标签分隔符），去控制字符、trim、去重 */
+    fun parseInput(raw: String): List<String> {
+        val sep = Regex("[,，;；:：]")
+        return sanitizeXmlText(raw).split(sep)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
 }

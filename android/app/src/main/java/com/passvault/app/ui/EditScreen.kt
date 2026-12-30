@@ -7,12 +7,16 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -121,6 +125,7 @@ private val typeFields: Map<String, List<FieldDef>> = mapOf(
     ),
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditScreen() {
     val item: VaultItem = App.editingItem ?: run {
@@ -159,6 +164,7 @@ fun EditScreen() {
     var showGen by remember { mutableStateOf(false) }
     var genTarget by remember { mutableStateOf<String?>(null) }
     var typePickerExpanded by remember { mutableStateOf(false) }
+    var showTagSheet by remember { mutableStateOf(false) }
 
     // 扫码返回：并入草稿，用户点保存才写入条目
     LaunchedEffect(Unit) {
@@ -325,9 +331,13 @@ fun EditScreen() {
             }
         },
     ) { padding ->
+        Box(
+            modifier = Modifier.fillMaxSize().background(vaultPalette().background),
+            contentAlignment = Alignment.TopCenter,
+        ) {
         Column(
             modifier = Modifier
-                .fillMaxSize().background(vaultPalette().background)
+                .widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -621,17 +631,51 @@ fun EditScreen() {
                 modifier = Modifier.padding(vertical = 4.dp),
             )
 
-            Text("标签（逗号分隔）", fontSize = 13.sp, color = vaultPalette().muted, modifier = Modifier.padding(top = 12.dp))
-            VaultTextField(
-                value = tags,
-                onValueChange = { App.markActivity(); tags = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 10.dp),
-                label = "标签1, 标签2",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
-            )
+            val currentTags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            Text("标签", fontSize = 13.sp, color = vaultPalette().muted, modifier = Modifier.padding(top = 12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (currentTags.isEmpty()) {
+                    Text(
+                        "未添加标签",
+                        fontSize = 14.sp,
+                        color = vaultPalette().muted,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    FlowRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        currentTags.forEach { tag ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(vaultPalette().soft)
+                                    .clickable(role = Role.Button) { showTagSheet = true }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    tag,
+                                    fontSize = 13.sp,
+                                    color = vaultPalette().accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                VaultButton(
+                    text = if (currentTags.isEmpty()) "选择标签" else "编辑",
+                    onClick = { showTagSheet = true },
+                )
+            }
+        }
         }
     }
 
@@ -644,5 +688,15 @@ fun EditScreen() {
             showGen = false
         },
     )
+    if (showTagSheet) {
+        TagPickerSheet(
+            initial = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+            onDismiss = { showTagSheet = false },
+            onSave = { picked ->
+                tags = picked.joinToString(", ")
+                showTagSheet = false
+            },
+        )
+    }
     }
 }

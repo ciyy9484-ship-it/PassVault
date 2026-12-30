@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -150,18 +151,38 @@ val CAT_LABEL = mapOf("all" to "全部", "panel" to "面板", "vps" to "VPS", "d
 fun MainScreen() {
     val tab = App.tab
     var showGenerator by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize()) {
-        Scaffold(
-            bottomBar = {
-                if (tab == 2 || WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
-                    BottomNav(current = tab, onSelect = { App.tab = it })
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 600.dp
+        if (wide) {
+            // 平板 / 折叠屏展开：左侧固定导航栏 + 内容区居中限宽，列表和表单不被拉满整屏
+            Row(Modifier.fillMaxSize().background(homePalette().background)) {
+                SideNav(current = tab, onSelect = { App.tab = it })
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight().navigationBarsPadding(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Box(Modifier.widthIn(max = 820.dp).fillMaxSize()) {
+                        when (tab) {
+                            0 -> PasswordsTab(PaddingValues(0.dp), onOpenGenerator = { showGenerator = true })
+                            1 -> NotesTab(PaddingValues(0.dp))
+                            else -> SettingsContent(PaddingValues(0.dp))
+                        }
+                    }
                 }
-            },
-        ) { padding ->
-            when (tab) {
-                0 -> PasswordsTab(padding, onOpenGenerator = { showGenerator = true })
-                1 -> NotesTab(padding)
-                else -> SettingsContent(padding)
+            }
+        } else {
+            Scaffold(
+                bottomBar = {
+                    if (tab == 2 || WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
+                        BottomNav(current = tab, onSelect = { App.tab = it })
+                    }
+                },
+            ) { padding ->
+                when (tab) {
+                    0 -> PasswordsTab(padding, onOpenGenerator = { showGenerator = true })
+                    1 -> NotesTab(padding)
+                    else -> SettingsContent(padding)
+                }
             }
         }
         // 底部弹层详情（照账号本子）：压暗列表，圆角面板从底部滑出
@@ -172,6 +193,54 @@ fun MainScreen() {
             show = showGenerator,
             onDismiss = { showGenerator = false },
         )
+    }
+}
+
+/** 宽屏（平板 / 折叠屏展开）左侧导航栏：品牌标记 + 三个竖排 tab */
+@Composable
+private fun SideNav(current: Int, onSelect: (Int) -> Unit) {
+    val colors = homePalette()
+    Column(
+        modifier = Modifier
+            .width(88.dp)
+            .fillMaxHeight()
+            .background(colors.card)
+            .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Vertical))
+            .navigationBarsPadding()
+            .padding(vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier.size(40.dp).background(colors.soft, RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("P", fontSize = 20.sp, color = colors.accent, fontWeight = FontWeight.Bold)
+        }
+        Box(Modifier.height(6.dp))
+        NAV_ITEMS.forEachIndexed { index, (icon, label) ->
+            val selected = index == current
+            val tint = if (selected) colors.accent else colors.muted
+            Column(
+                Modifier
+                    .width(72.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (selected) colors.soft else Color.Transparent)
+                    .selectable(selected, role = Role.Tab) { onSelect(index) }
+                    .heightIn(min = 64.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+            ) {
+                HomeGlyph(icon, tint, Modifier.size(24.dp))
+                Text(
+                    label,
+                    fontSize = 12.sp,
+                    color = tint,
+                    maxLines = 1,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                )
+            }
+        }
     }
 }
 

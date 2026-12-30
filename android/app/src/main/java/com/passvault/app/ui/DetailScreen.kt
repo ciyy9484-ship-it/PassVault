@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -114,12 +115,12 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
                     }) { close() },
             )
         }
-        // 底部圆角面板
+        // 底部圆角面板（宽屏限宽居中，平板上不拉满整屏）
         AnimatedVisibility(
             visible = shown,
             enter = slideInVertically(initialOffsetY = { it }),
             exit = slideOutVertically(targetOffsetY = { it }),
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp),
         ) {
             if (item != null) {
                 SheetContent(
