@@ -1,3 +1,17 @@
+# PassVault v1.17.24
+
+Android 端修复「清空数据」后在途 Bitwarden 请求仍把凭据写回已清空 Prefs 的问题（复用 1.17.23 的退出代次机制）。
+
+## 修复
+
+- **清空数据后在途 Bitwarden 请求把 refresh token / userKey 写回**：`wipeLocal()`（设置 → 安全 → 清空数据）只推进了 `stateGeneration` 并清空 Prefs / Keystore，没有作废在途的 Bitwarden 请求；1.17.23 新增的 `bwSessionEpoch` 只在 `bwLogout` 递增。清空数据时若有进行中的登录 / 重新拉取 / 推送，完成后 `applyBwResult` 仍会把轮换后的 refresh token 与 userKey 写回 Prefs（锁库失效分支保留 token 的逻辑），在已清空的本机留下 Bitwarden 会话材料。现在 `wipeLocal()` 与 `bwLogout()` 一样递增 `bwSessionEpoch`，在途请求完成后直接丢弃，不写 Prefs、不合并、不挂回 2FA 暂存。
+
+## 测试
+
+- Android 单测 357 项全过（`AppSyncTest` 的 `bwSessionMayBeWritten` 用例覆盖代次判定；wipeLocal 只是推进代次）。
+- 扩展端本轮无改动（0.4.22，9 套件 712 项全过）。
+- 真机（MuMu 模拟器）实测安装 1.17.24 正式包并验证。
+
 # PassVault v1.17.23
 
 Android 端修复 Bitwarden 退出登录的竞态：在途的拉取 / 登录 / 推送请求完成后不会再把会话写回或合并条目；退出时清零两步验证暂存的主密钥。

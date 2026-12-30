@@ -1824,6 +1824,8 @@ object App {
     fun wipeLocal() {
         // 让在途 writeCache 的代次立即失效，避免清空后旧快照被写回
         stateGeneration++
+        // 清空数据同样作废在途 Bitwarden 请求：完成后不能再把 refresh token / userKey 写回已清空的 Prefs
+        bwSessionEpoch++
         VaultStore.clearCache(appContext)
         Prefs.wipe(appContext)
         bwSessionCache = null
