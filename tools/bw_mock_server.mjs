@@ -124,13 +124,13 @@ const FOLDER_NAME = "生产环境";
 
 /** 客户端推送上来的条目（POST /api/ciphers 存进来，下次 sync 返回） */
 export const pushedCiphers = [];
+/** 客户端 PUT /api/ciphers/:id 更新过的内置条目 / DELETE 删除过的条目 id */
+export const cipherOverrides = new Map();
+export const deletedCipherIds = new Set();
 
 /** /api/sync 响应体 */
 export function buildSyncBody() {
-  return {
-    profile: { key: USER_KEY_CIPHER },
-    folders: [{ id: "f1", name: encryptCS(userKey, FOLDER_NAME) }],
-    ciphers: [
+  const baseCiphers = [
       {
         id: "c1",
         organizationId: null,
@@ -215,8 +215,15 @@ export function buildSyncBody() {
         identity: null,
         fields: [],
       },
-      ...pushedCiphers,
-    ],
+      ];
+  const ciphers = baseCiphers
+    .filter((c) => !deletedCipherIds.has(c.id))
+    .map((c) => cipherOverrides.get(c.id) || c)
+    .concat(pushedCiphers.filter((c) => !deletedCipherIds.has(c.id)));
+  return {
+    profile: { key: USER_KEY_CIPHER },
+    folders: [{ id: "f1", name: encryptCS(userKey, FOLDER_NAME) }],
+    ciphers,
   };
 }
 
@@ -286,7 +293,7 @@ function json(res, code, body) {
   res.writeHead(code, {
     "Content-Type": "application/json",
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Authorization, Content-Type",
   });
   res.end(JSON.stringify(body));
@@ -377,6 +384,63 @@ function serve(port) {
         };
         pushedCiphers.push(cipher);
         return json(res, 200, cipher);
+      }
+      const cipherIdMatch = /^\/api\/ciphers\/([^/]+)$/.exec(url.pathname);
+      if (cipherIdMatch && (req.method === "PUT" || req.method === "DELETE")) {
+        const auth = req.headers.authorization || "";
+        if (!["Bearer mock-token-abc", "Bearer mock-token-refreshed"].includes(auth)) {
+          return json(res, 401, { error: "unauthorized" });
+        }
+        const id = decodeURIComponent(cipherIdMatch[1]);
+        if (req.method === "DELETE") {
+          deletedCipherIds.add(id);
+          console.log(`[bw-mock] deleted cipher id=${id}`);
+          return json(res, 200, {});
+        }
+        const body = JSON.parse(await readBody(req));
+        const dec = (cs) => {
+          try { return decryptCS(userKey, cs); } catch { return null; }
+        };
+        const name = dec(body.name);
+        if (name === null) return json(res, 400, { error: "bad cipher (decrypt failed)" });
+        const existing = pushedCiphers.find((c) => c.id === id);
+        const known = existing || cipherOverrides.has(id) || ["c1", "c2", "c3", "c4", "c5"].includes(id);
+        if (!known) return json(res, 404, { error: "not found" });
+        const updated = {
+          id,
+          organizationId: null,
+          folderId: existing ? existing.folderId ?? null : null,
+          type: body.type ?? 1,
+          name: body.name,
+          notes: body.notes ?? null,
+          key: null,
+          favorite: body.favorite ?? false,
+          reprompt: body.reprompt ?? 0,
+          deletedDate: null,
+          login: body.login
+            ? {
+                uri: null,
+                uris: body.login.uris ?? null,
+                username: body.login.username ?? null,
+                password: body.login.password ?? null,
+                totp: body.login.totp ?? null,
+              }
+            : null,
+          card: null,
+          identity: null,
+          fields: body.fields ?? [],
+          secureNote: body.secureNote ?? null,
+          collectionIds: null,
+          edit: true,
+          viewPassword: true,
+          object: "cipherDetails",
+        };
+        if (existing) pushedCiphers[pushedCiphers.indexOf(existing)] = updated;
+        else cipherOverrides.set(id, updated);
+        console.log(
+          `[bw-mock] updated cipher id=${id} name="${name}" notes="${dec(body.notes) ?? "-"}" fields=${(body.fields ?? []).length}`,
+        );
+        return json(res, 200, updated);
       }
       if (req.method === "GET" && url.pathname === "/api/sync") {
         const auth = req.headers.authorization || "";
