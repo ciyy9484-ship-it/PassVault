@@ -66,6 +66,22 @@
   .link-btn { color: #3482ff; font-size: 14px; font-weight: 600; text-decoration: none; padding: 11px 6px; }
   .link-btn:hover { text-decoration: underline; }
   .link-btn[hidden] { display: none; }
+  /* 平板 / 宽屏：页面加宽居中，表单与按钮放大 */
+  @media (min-width: 760px) {
+    body { padding: 40px 24px 72px; font-size: 15px; }
+    .page { max-width: 720px; }
+    h1 { font-size: 34px; }
+    .sub { font-size: 14px; margin-bottom: 26px; }
+    .card { padding: 22px 22px 20px; border-radius: 28px; margin-bottom: 20px; }
+    .card h2 { font-size: 14px; margin-bottom: 14px; }
+    .field label { font-size: 13px; }
+    .field input { padding: 13px 16px; font-size: 16px; border-radius: 20px; }
+    button { padding: 12px 22px; font-size: 15px; border-radius: 20px; }
+    .link-btn { font-size: 15px; }
+    .status-line { font-size: 15px; }
+    .hint { font-size: 13px; }
+    .msg { font-size: 14px; }
+  }
 </style>
 </head>
 <body>

@@ -1169,13 +1169,14 @@ async function uploadVaultWithRetry(dav, buildVault, password, binaryOps) {
     const enc = await encodeKdbx(built.vault, password, remote ? toBase64(remote.bytes) : null, binaryOps);
     if (!enc.ok) return enc;
     try {
-      await dav.putKdbx(fromBase64(enc.kdbx), {
+      const putMeta = await dav.putKdbx(fromBase64(enc.kdbx), {
         ifMatch: remote ? remote.etag : null,
         ifUnmodifiedSince: remote && !remote.etag ? remote.lastModified : null,
         createOnly: !remote,
         expectedSha256: remote ? remote.sha256 || null : null,
       });
-      const meta = await dav.metaOf(dav.kdbxUrl());
+      // 上传后校验的 GET 响应头已带 ETag/Last-Modified，拿不到时才再 PROPFIND 一次
+      const meta = putMeta && (putMeta.etag || putMeta.lastModified) ? putMeta : await dav.metaOf(dav.kdbxUrl());
       return {
         ok: true,
         changed: true,
@@ -1500,6 +1501,29 @@ async function listVaultItems(msg) {
   if (!session) return { ok: true, locked: true, items: [], tags: [], counts: {}, hasManualOrder: false };
   const res = pv().vaultops.listItems(session.vault, msg || {});
   return { ok: true, locked: false, ...res };
+}
+
+/** 全库未删除条目的标签（去重，中文排序），供编辑页「关联标签」面板点选（对齐 Android TagPickerSheet） */
+async function listAllTags() {
+  const session = await getSession();
+  if (!session) return { ok: false, locked: true, tags: [] };
+  const out = [];
+  const seen = new Set();
+  for (const it of (session.vault && session.vault.items) || []) {
+    if (!it || it.deleted) continue;
+    for (const t of Array.isArray(it.tags) ? it.tags : []) {
+      const tag = String(t == null ? '' : t).trim();
+      if (tag && !seen.has(tag)) {
+        seen.add(tag);
+        out.push(tag);
+      }
+    }
+  }
+  try {
+    const collator = new Intl.Collator('zh-CN');
+    out.sort((a, b) => collator.compare(a, b));
+  } catch (_) {}
+  return { ok: true, tags: out };
 }
 
 async function getItemDetail(msg) {
@@ -1919,6 +1943,7 @@ const HANDLERS = {
   'pv:import-local': (msg) => importLocal(msg),
   'pv:check-update': () => checkForUpdate(),
   'pv:list': (msg) => listVaultItems(msg),
+  'pv:tags': () => listAllTags(),
   'pv:item-get': (msg) => getItemDetail(msg),
   'pv:item-binaries': (msg) => getItemBinaries(msg),
   'pv:item-save': (msg) => saveItem(msg),

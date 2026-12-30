@@ -1321,6 +1321,36 @@ async function main() {
       );
       await sendToSw({ type: 'pv:config-save', config: { davUrl: '', davUser: '', davDir: 'passvault' } });
     }
+
+    console.log('[16] 全库标签（pv:tags，供编辑页关联标签面板）');
+    {
+      const tagNote = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: {
+          id: 'bbbbbbbb-cccc-4ddd-8eee-000000000016',
+          type: 'note',
+          title: '标签测试笔记',
+          favorite: false,
+          tags: ['笔记标签', '工作'],
+          fields: { content: 'x' },
+          entries: [],
+        },
+      });
+      assert(tagNote.ok === true, '新建带标签笔记成功');
+      const tagsRes = await sendToSw({ type: 'pv:tags' });
+      assert(tagsRes.ok === true && Array.isArray(tagsRes.tags), 'pv:tags 返回标签数组：' + JSON.stringify(tagsRes.tags));
+      assert(tagsRes.tags.includes('工作') && tagsRes.tags.includes('笔记标签'), 'pv:tags 含密码与笔记条目的标签');
+      assert(new Set(tagsRes.tags).size === tagsRes.tags.length, 'pv:tags 去重');
+      const sorted = tagsRes.tags.slice().sort(new Intl.Collator('zh-CN').compare);
+      assert(JSON.stringify(tagsRes.tags) === JSON.stringify(sorted), 'pv:tags 按中文排序');
+      const delRes = await sendToSw({ type: 'pv:item-delete', id: 'bbbbbbbb-cccc-4ddd-8eee-000000000016' });
+      const tagsRes2 = await sendToSw({ type: 'pv:tags' });
+      assert(
+        delRes.ok === true && !tagsRes2.tags.includes('笔记标签') && !tagsRes2.tags.includes('工作') && tagsRes2.tags.includes('dev'),
+        '已删除条目的标签不出现在 pv:tags：' + JSON.stringify({ del: delRes.ok, changed: delRes.changed, tags: tagsRes2.tags.slice(-6) }),
+      );
+    }
   } finally {
     srv.kill();
   }

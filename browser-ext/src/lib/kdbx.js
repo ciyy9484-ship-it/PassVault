@@ -176,11 +176,16 @@
    * 否则扩展保存一次登录就会把其他设备上的图片/附件二进制抹掉。
    */
   async function collectBinaries(bytes, password) {
-    const map = new Map();
-    if (!bytes) return map;
+    if (!bytes) return new Map();
     const srcCreds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(password));
     const srcDb = await kdbxweb.Kdbx.load(bytes, srcCreds);
-    const root = srcDb.groups && srcDb.groups[0];
+    return collectBinariesFromDb(srcDb);
+  }
+
+  /** 从已解密的 KDBX 数据库对象收集各条目的二进制（decode 时顺手收集，供随后的 encode 复用，避免再次解密） */
+  function collectBinariesFromDb(srcDb) {
+    const map = new Map();
+    const root = srcDb && srcDb.groups && srcDb.groups[0];
     if (!root) return map;
     const walk = (group) => {
       for (const entry of group.entries || []) {
@@ -198,10 +203,10 @@
     return map;
   }
 
-  async function encode(vault, password, baseKdbx, binaryOps, basePassword) {
+  async function encode(vault, password, baseKdbx, binaryOps, basePassword, prebuiltBinaries) {
     ensureArgon2();
-    let sourceBinaries = null;
-    if (baseKdbx) {
+    let sourceBinaries = prebuiltBinaries || null;
+    if (baseKdbx && !sourceBinaries) {
       try {
         // 改主密码时 baseKdbx 仍是旧密码加密的，必须用旧密码解密才能取回其中的二进制
         sourceBinaries = await collectBinaries(baseKdbx, basePassword || password);
@@ -402,10 +407,15 @@
 
   // ---------- KDBX → Vault ----------
 
-  async function decode(bytes, password) {
+  async function decode(bytes, password, binariesOut) {
     ensureArgon2();
     const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(password));
     const db = await kdbxweb.Kdbx.load(bytes, creds);
+    if (binariesOut instanceof Map) {
+      try {
+        for (const [id, bins] of collectBinariesFromDb(db)) binariesOut.set(id, bins);
+      } catch (_) {}
+    }
 
     const meta = db.meta || {};
     const trashUuid = meta.recycleBinEnabled !== false && meta.recycleBinUuid

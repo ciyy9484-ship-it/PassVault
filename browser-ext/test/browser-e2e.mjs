@@ -632,11 +632,38 @@ async function main() {
         document.getElementById('ef-username').value = 'e2euser';
         document.getElementById('ef-password').value = 'e2epass#2026';
         document.getElementById('ef-url').value = 'https://e2e.example.com';
-        document.getElementById('edit-tags').value = 'e2e, 测试';
-        document.getElementById('btn-edit-save').click();
+        document.querySelector('.tag-edit-btn').click();
       })()`);
+      await waitFor(async () => (await p.eval(`!!document.querySelector('.tag-sheet-overlay')`)), 3000, '关联标签面板打开');
+      assert((await p.eval(`document.querySelector('.tag-sheet-title').textContent`)) === '关联标签', '编辑页打开「关联标签」底部面板');
+      await p.eval(`document.querySelector('.tag-sheet-add').click()`);
+      await waitFor(async () => (await p.eval(`!document.querySelector('.tag-sheet-addrow').hidden`)), 3000, '添加输入行展开');
+      await p.eval(`(() => {
+        const input = document.querySelector('.tag-sheet-addrow input');
+        input.value = 'e2e, 测试';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        document.querySelector('.tag-sheet-ok').click();
+      })()`);
+      await waitFor(
+        async () =>
+          await p.eval(
+            `[...document.querySelectorAll('.tag-option')].some((b) => b.textContent === 'e2e') && document.querySelectorAll('.tag-option.on').length === 2`,
+          ),
+        3000,
+        '新标签按分隔符拆分并自动选中',
+      );
+      await p.eval(`document.querySelector('.tag-sheet-save').click()`);
+      await waitFor(
+        async () =>
+          await p.eval(
+            `!document.querySelector('.tag-sheet-overlay') && !!document.querySelector('.tag-edit-chips') && document.querySelector('.tag-edit-chips').textContent.includes('e2e')`,
+          ),
+        3000,
+        '面板保存回写编辑页 chips',
+      );
+      await p.eval(`document.getElementById('btn-edit-save').click()`);
       await waitFor(async () => (await p.eval(`document.getElementById('list').textContent.includes('E2E 新站点')`)), 8000, '新条目出现在列表');
-      assert(true, '新建密码条目后列表出现 E2E 新站点');
+      assert(true, '新建密码条目（面板选标签）后列表出现 E2E 新站点');
 
       await p.eval(`(() => { for (const b of document.querySelectorAll('#list .item-head')) { if (b.textContent.includes('E2E 新站点')) { b.click(); break; } } })()`);
       await waitFor(async () => (await p.eval(`!!document.querySelector('#subpage .sub-header') && document.getElementById('subpage').textContent.includes('e2euser')`)), 8000, '详情页显示');

@@ -266,6 +266,39 @@ async function main() {
     }
   }
 
+  console.log('\n[13] 保存提速：上传校验返回元数据、MKCOL 缓存、readPrefix');
+  {
+    const p = 18328;
+    const s = await startServer(p, {});
+    await waitReachable(p);
+    const realFetch = globalThis.fetch;
+    const calls = [];
+    globalThis.fetch = (url, init) => {
+      calls.push(String((init && init.method) || 'GET').toUpperCase());
+      return realFetch(url, init);
+    };
+    try {
+      const c = new WebDavClient({ url: 'http://127.0.0.1:' + p, dir: 'passvault-fast' });
+      const m1 = await c.putKdbx(fakeKdbx('f1'), { createOnly: true });
+      const g1 = await c.getKdbx();
+      assert(!!m1 && !!m1.etag && sameEtag(m1.etag, g1.etag), 'createOnly 上传返回校验 GET 的 ETag：' + JSON.stringify(m1));
+      const mkcolBefore = calls.filter((m) => m === 'MKCOL').length;
+      const m2 = await c.putKdbx(fakeKdbx('f2'), { ifMatch: g1.etag });
+      const g2 = await c.getKdbx();
+      assert(!!m2 && !!m2.etag && sameEtag(m2.etag, g2.etag), '条件上传返回新 ETag：' + JSON.stringify(m2));
+      assert(new TextDecoder().decode(g2.bytes.slice(16, 18)) === 'f2', '条件上传后内容为 f2');
+      const mkcolAfter = calls.filter((m) => m === 'MKCOL').length;
+      assert(mkcolBefore >= 1 && mkcolAfter === mkcolBefore, '已确认存在的目录不再重复 MKCOL：' + mkcolBefore + ' → ' + mkcolAfter);
+      assert(calls.includes('COPY') && calls.includes('PUT') && calls.includes('MOVE'), '仍保留 COPY 备份 / PUT 临时文件 / MOVE 覆盖流程');
+      const resp = await realFetch('http://127.0.0.1:' + p + '/passvault-fast/passvault.kdbx');
+      const head = await c.readPrefix(resp, 8);
+      assert(head.length === 8 && head[0] === 0x03 && head[1] === 0xd9, 'readPrefix 只读取文件头字节');
+    } finally {
+      globalThis.fetch = realFetch;
+      s.kill();
+    }
+  }
+
   console.log('\n全部 WebDAV 测试通过 ✅');
 }
 

@@ -23,6 +23,8 @@
 
   const KDBX_MAGIC = [0x03, 0xd9, 0xa2, 0x9a];
   const GZIP_MAGIC = [0x1f, 0x8b];
+  // 已确认存在（MKCOL 成功或已存在）的同步目录缓存：避免每次保存都重复 MKCOL 每个目录段
+  const dirReady = new Set();
 
   function isKdbx(bytes) {
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -192,6 +194,38 @@
       return new Uint8Array(buf);
     }
 
+    /** 只读取响应体开头 n 字节（读够就取消下载），用于上传后校验文件头，避免每次保存回读整个 KDBX */
+    async readPrefix(resp, n) {
+      const reader = resp.body && typeof resp.body.getReader === 'function' ? resp.body.getReader() : null;
+      if (!reader) {
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        return buf.subarray(0, n);
+      }
+      const chunks = [];
+      let total = 0;
+      try {
+        while (total < n) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength) {
+            chunks.push(value);
+            total += value.byteLength;
+          }
+        }
+      } finally {
+        try { await reader.cancel(); } catch (_) {}
+      }
+      const out = new Uint8Array(Math.min(total, n));
+      let off = 0;
+      for (const c of chunks) {
+        if (off >= out.length) break;
+        const take = Math.min(c.byteLength, out.length - off);
+        out.set(c.subarray(0, take), off);
+        off += take;
+      }
+      return out;
+    }
+
     /** 跟随 3xx，最多 3 跳；同源保留认证，跨源剥离 */
     async follow(resp, action) {
       let current = resp;
@@ -276,22 +310,32 @@
       };
     }
 
-    /** 创建目录（支持多级 dir）；已存在等情况忽略 */
+    dirKey() {
+      return this.base() + '|' + this.cfg.dir + '|' + (this.cfg.user || '');
+    }
+
+    /** 创建目录（支持多级 dir）；已存在等情况忽略。确认存在后记住，后续保存跳过 MKCOL */
     async ensureDir() {
+      const key = this.dirKey();
+      if (dirReady.has(key)) return;
       const segments = this.cfg.dir.split('/').filter(Boolean);
       let acc = this.base();
+      let confirmed = true;
       for (const seg of segments) {
         acc += '/' + seg;
         try {
           const resp = await this.request(acc, 'MKCOL');
           if (!resp.ok && resp.status !== 405 && resp.status !== 301 && resp.status !== 302) {
-            // 忽略，由后续上传报错
+            // 忽略，由后续上传报错；但别记住「目录已确认」，下次保存还要再试
+            confirmed = false;
           }
           await resp.arrayBuffer().catch(() => {});
         } catch (_) {
           // 创建目录失败继续尝试上传
+          confirmed = false;
         }
       }
+      if (confirmed) dirReady.add(key);
     }
 
     async putBytes(url, bytes, headers, action) {
@@ -315,17 +359,33 @@
 
     async verifyUploaded(rollback) {
       let ok = false;
+      let meta = null;
       try {
         let resp = await this.request(this.kdbxUrl(), 'GET', null, { Accept: 'application/x-kdbx' });
         resp = await this.follow(resp, '校验上传');
         if (resp.ok) {
-          const bytes = await this.readBody(resp);
+          // 只读文件头校验（isKdbx 只需要开头几字节），不把整个 KDBX 再下载一遍
+          const bytes = await this.readPrefix(resp, 64);
           ok = isKdbx(bytes);
+          if (ok) {
+            const target = new URL(this.kdbxUrl());
+            const finalUrl = new URL(resp.url || this.kdbxUrl());
+            const sameOrigin =
+              finalUrl.protocol === target.protocol &&
+              finalUrl.hostname === target.hostname &&
+              finalUrl.port === target.port;
+            meta = {
+              etag: sameOrigin ? strongEtag(resp.headers.get('ETag')) : null,
+              lastModified: sameOrigin ? resp.headers.get('Last-Modified') : null,
+            };
+          }
+        } else {
+          await resp.arrayBuffer().catch(() => {});
         }
       } catch (_) {
         ok = false;
       }
-      if (ok) return;
+      if (ok) return meta || { etag: null, lastModified: null };
       const rolledBack = rollback ? await rollback().catch(() => false) : false;
       throw new Error(
         rolledBack
@@ -338,6 +398,7 @@
      * 上传 KDBX。
      * @param {Uint8Array|ArrayBuffer} bytes
      * @param {{ifMatch?:string|null, ifUnmodifiedSince?:string|null, createOnly?:boolean, expectedSha256?:string|null}} opts
+     * @returns {Promise<{etag:string|null, lastModified:string|null}>} 上传后正式文件的元数据（取自校验 GET 响应头，可能为 null）
      */
     async putKdbx(bytes, opts) {
       const b = toUint8(bytes);
@@ -354,20 +415,29 @@
         if (resp.status === 412) throw new DavError(412, '文件已被其他设备创建（412），本次未覆盖；请重新同步合并');
         if (!resp.ok) throw new DavError(resp.status, friendly(resp.status, '上传'));
         await resp.arrayBuffer().catch(() => {});
-        await this.verifyUploaded(async () => this.deleteQuiet(this.kdbxUrl()));
-        return;
+        return await this.verifyUploaded(async () => this.deleteQuiet(this.kdbxUrl()));
       }
-
-      // 1) 尽力留一份服务端备份；只有本次真的做成了才允许校验失败时回滚（不能拿旧的 .bak 覆盖远端）
-      const backupMade = await this.backupBestEffort();
-      const rollback = backupMade ? async () => this.restoreFromBackup() : null;
 
       const tmp = this.tmpUrl();
       try {
-        // 2) 上传临时文件
-        await this.putBytes(tmp, b, null, '上传临时文件');
+        // 1) 尽力留一份服务端备份（COPY）；与上传临时文件互不依赖，并行省一个往返
+        let backupMade = false;
+        try {
+          [backupMade] = await Promise.all([this.backupBestEffort(), this.putBytes(tmp, b, null, '上传临时文件')]);
+        } catch (e) {
+          // 「目录已存在」缓存可能过期（目录被外部删了）：清掉缓存重试一次
+          if (e instanceof DavError && (e.code === 404 || e.code === 409)) {
+            dirReady.delete(this.dirKey());
+            await this.ensureDir();
+            [backupMade] = await Promise.all([this.backupBestEffort(), this.putBytes(tmp, b, null, '上传临时文件')]);
+          } else {
+            throw e;
+          }
+        }
+        // 只有本次真的做成了备份才允许校验失败时回滚（不能拿旧的 .bak 覆盖远端）
+        const rollback = backupMade ? async () => this.restoreFromBackup() : null;
 
-        // 3) MOVE 前用 PROPFIND 复核正式文件没被别人改过
+        // 2) MOVE 前用 PROPFIND 复核正式文件没被别人改过
         const meta = await this.metaOf(this.kdbxUrl());
         const etagMismatch = ifMatch != null && meta && meta.etag != null && !sameEtag(meta.etag, ifMatch);
         const timeMismatch =
@@ -389,12 +459,12 @@
           if (!hadValidators && expectedSha256 != null) {
             await this.requireUnchangedContent(expectedSha256);
           }
-          // 4) MOVE 覆盖；不支持（405/501/500 等）时回退直接条件 PUT
+          // 3) MOVE 覆盖；不支持（405/501/500 等）时回退直接条件 PUT
           if (!(await this.safeMove(tmp))) {
             await this.putDirect(b, meta, ifMatch, ifUnmodifiedSince);
           }
         }
-        await this.verifyUploaded(rollback);
+        return await this.verifyUploaded(rollback);
       } catch (e) {
         await this.deleteQuiet(tmp);
         throw e;

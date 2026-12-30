@@ -45,15 +45,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
+// 最近一次 decode 的二进制缓存：保存流程是 decode(远端字节) 后紧接 encode(vault, …, baseKdbx=同一份远端字节)，
+// 命中时直接复用 decode 时收集的二进制，避免 encode 为收集二进制再把 baseKdbx 解密一遍（Argon2 很贵）
+let lastDecodeBinaries = null;
+
 async function handle(msg) {
   switch (msg.type) {
     case 'offscreen:decode-kdbx': {
-      const vault = await kdbx.decode(toArrayBuffer(fromBase64(msg.kdbx)), msg.password);
+      const binaries = new Map();
+      const vault = await kdbx.decode(toArrayBuffer(fromBase64(msg.kdbx)), msg.password, binaries);
+      lastDecodeBinaries = { key: msg.kdbx, password: msg.password, binaries };
       return { ok: true, vault };
     }
     case 'offscreen:encode-kdbx': {
       const base = msg.baseKdbx ? toArrayBuffer(fromBase64(msg.baseKdbx)) : null;
-      const out = await kdbx.encode(msg.vault, msg.password, base, msg.binaryOps || null, msg.basePassword || null);
+      const basePassword = msg.basePassword || msg.password;
+      const cached =
+        msg.baseKdbx && lastDecodeBinaries && lastDecodeBinaries.key === msg.baseKdbx && lastDecodeBinaries.password === basePassword
+          ? lastDecodeBinaries.binaries
+          : null;
+      const out = await kdbx.encode(msg.vault, msg.password, base, msg.binaryOps || null, basePassword, cached);
       return { ok: true, kdbx: toBase64(new Uint8Array(out)) };
     }
     case 'offscreen:read-binaries': {

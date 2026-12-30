@@ -440,6 +440,29 @@ async function step7_protected_conflict_and_rekey() {
   const val = kept && typeof kept === 'object' && 'value' in kept ? kept.value : kept;
   const arr = val ? (val instanceof Uint8Array ? Array.from(val) : Array.from(new Uint8Array(val))) : [];
   assert(JSON.stringify(arr) === JSON.stringify(Array.from(imgBytes)), '改主密码后旧库的图片二进制仍保留在新密码 KDBX 中');
+
+  // decode 时顺手收集二进制（第 3 参数），encode 直接复用（第 6 参数）：不再为收集二进制二次解密 baseKdbx
+  const bins = new Map();
+  await kdbx.decode(oldBytes, OLD, bins);
+  assert(bins.has('note-rekey-1') && bins.get('note-rekey-1').has('pvimg-rekey'), 'decode 第 3 参数收集到条目二进制');
+  const newBytes2 = await kdbx.encode(oldVault, NEW, oldBytes, null, 'wrong-base-password', bins);
+  const newDb2 = await kdbxweb.Kdbx.load(
+    newBytes2,
+    new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(NEW)),
+  );
+  let rekeyNote2 = null;
+  const walk4 = (g) => {
+    for (const en of g.entries || []) if (String(en.fields.get('Title')) === '改密码前带图笔记') rekeyNote2 = en;
+    for (const c of g.groups || []) walk4(c);
+  };
+  walk4(newDb2.groups[0]);
+  const kept2 = rekeyNote2 && rekeyNote2.binaries.get('pvimg-rekey');
+  const val2 = kept2 && typeof kept2 === 'object' && 'value' in kept2 ? kept2.value : kept2;
+  const arr2 = val2 ? (val2 instanceof Uint8Array ? Array.from(val2) : Array.from(new Uint8Array(val2))) : [];
+  assert(
+    JSON.stringify(arr2) === JSON.stringify(Array.from(imgBytes)),
+    'encode 传入预收集二进制时不再解密 baseKdbx，二进制直接写入新库',
+  );
 }
 
 async function main() {

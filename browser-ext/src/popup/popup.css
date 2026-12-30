@@ -486,3 +486,92 @@ nav#bottom-nav {
 }
 .confirm-actions { display: flex; gap: 8px; margin-top: 14px; }
 .confirm-actions button { flex: 1; padding: 9px 12px; font-size: 13px; }
+
+/* 编辑页标签区（对齐 Android 编辑页：已选 chips + 选择标签/编辑 按钮） */
+.tag-edit-row { display: flex; align-items: center; gap: 8px; }
+.tag-edit-empty { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+.tag-edit-chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; max-height: 96px; overflow-y: auto; }
+.tag-edit-chips .tag-chip { margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-edit-btn { flex: none; }
+
+/* 关联标签底部面板（对齐 Android TagPickerSheet） */
+.tag-sheet-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.36);
+  display: flex;
+  align-items: flex-end;
+}
+.tag-sheet {
+  width: 100%;
+  max-height: 82%;
+  background: var(--card);
+  border-radius: 22px 22px 0 0;
+  padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.18);
+}
+.tag-sheet-head { position: relative; display: flex; align-items: center; justify-content: center; min-height: 32px; flex: none; }
+.tag-sheet-title { font-size: 16px; font-weight: 700; color: var(--text); }
+.tag-sheet-add {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 14px;
+  font-family: inherit;
+  padding: 6px 4px;
+  cursor: pointer;
+}
+.tag-sheet-addrow { display: flex; align-items: center; gap: 8px; flex: none; }
+.tag-sheet-addrow input { flex: 1; min-width: 0; padding: 10px 13px; font-size: 14px; }
+.tag-sheet-ok { flex: none; padding: 10px 14px; }
+.tag-sheet-hint { font-size: 12px; color: var(--danger); flex: none; margin-top: -4px; }
+.tag-sheet-list { flex: 1; min-height: 44px; max-height: 190px; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; padding: 2px 0; }
+.tag-sheet-empty { font-size: 13px; color: var(--muted); padding: 12px 2px; }
+.tag-option {
+  border: none;
+  background: var(--chip);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 9px 15px;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag-option.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.tag-sheet-save { width: 100%; padding: 13px 16px; font-size: 15px; flex: none; }
+
+/* 平板 / 大屏（屏幕短边 ≥ 600px）：弹窗加宽到 440×600，放大列表与触控目标 */
+html.tablet body { width: 440px; height: 600px; }
+html.tablet #app { height: 600px; }
+html.tablet .title { font-size: 23px; }
+html.tablet .icon-btn { width: 36px; height: 36px; border-radius: 18px; font-size: 16px; }
+html.tablet .pill-btn { padding: 8px 13px; font-size: 14px; }
+html.tablet .item-head { padding: 10px 10px; gap: 12px; }
+html.tablet .item-icon { width: 42px; height: 42px; border-radius: 13px; font-size: 20px; }
+html.tablet .item-title { font-size: 15px; }
+html.tablet .item-sub { font-size: 13px; }
+html.tablet .cat { padding: 7px 13px; font-size: 13px; }
+html.tablet .note-grid { gap: 10px; }
+html.tablet .note-card { padding: 13px; min-height: 100px; }
+html.tablet .nc-title { font-size: 14px; }
+html.tablet .nc-lines { font-size: 12px; }
+html.tablet .set-row { padding: 13px 10px; }
+html.tablet .set-title { font-size: 15px; }
+html.tablet .nav-item { padding: 7px 0; font-size: 12px; }
+html.tablet .nav-item .nav-icon { font-size: 20px; }
+html.tablet .tag-option { padding: 10px 16px; font-size: 15px; }
+html.tablet .tag-sheet { padding: 16px 18px calc(16px + env(safe-area-inset-bottom, 0px)); }
+html.tablet .tag-sheet-list { max-height: 220px; }
+html.tablet .sub-header .sub-title { font-size: 18px; }

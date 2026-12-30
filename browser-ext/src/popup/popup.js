@@ -1064,10 +1064,163 @@ import '../lib/types.js';
         if (key) e.entries.push({ key, value, secret });
       }
     }
-    const tagsEl = $('edit-tags');
-    if (tagsEl) e.tagsText = tagsEl.value;
     const favEl = $('edit-fav');
     if (favEl) e.favorite = favEl.checked;
+  }
+
+  // ---------- 关联标签面板（对齐 Android TagPickerSheet） ----------
+
+  /** 标签输入清洗：按逗号/分号/冒号（中英文）拆分，去控制字符、trim、去重（对齐 Android TagOrder.parseInput） */
+  function parseTagInput(raw) {
+    const out = [];
+    const clean = String(raw == null ? '' : raw).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
+    for (const part of clean.split(/[,，;；:：]/)) {
+      const tag = part.trim();
+      if (tag && !out.includes(tag)) out.push(tag);
+    }
+    return out;
+  }
+
+  function parseTags(text) {
+    return parseTagInput(text);
+  }
+
+  function openTagSheet() {
+    const e = state.edit;
+    const app = $('app');
+    if (!e || !app) return;
+    const selected = parseTags(e.tagsText);
+    const options = [];
+    const addOption = (tag) => {
+      if (tag && !options.includes(tag)) options.push(tag);
+    };
+    for (const t of selected) addOption(t);
+    let adding = false;
+    let closed = false;
+
+    const overlay = el('div', 'tag-sheet-overlay');
+    const sheet = el('div', 'tag-sheet');
+    overlay.appendChild(sheet);
+
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      overlay.remove();
+    };
+    overlay.addEventListener('mousedown', (ev) => {
+      if (ev.target === overlay) close();
+    });
+
+    const head = el('div', 'tag-sheet-head');
+    head.appendChild(el('span', 'tag-sheet-title', '关联标签'));
+    const addBtn = el('button', 'tag-sheet-add', '添加');
+    addBtn.type = 'button';
+    head.appendChild(addBtn);
+    sheet.appendChild(head);
+
+    const addRow = el('div', 'tag-sheet-addrow');
+    addRow.hidden = true;
+    const input = el('input');
+    input.type = 'text';
+    input.placeholder = '新标签名（多个用逗号分隔）';
+    input.setAttribute('aria-label', '新标签名');
+    const okBtn = el('button', 'ghost tag-sheet-ok', '确定');
+    okBtn.type = 'button';
+    addRow.appendChild(input);
+    addRow.appendChild(okBtn);
+    sheet.appendChild(addRow);
+    const hint = el('div', 'tag-sheet-hint', '');
+    hint.hidden = true;
+    sheet.appendChild(hint);
+
+    const list = el('div', 'tag-sheet-list');
+    sheet.appendChild(list);
+
+    const saveBtn = el('button', 'primary tag-sheet-save', '保存');
+    saveBtn.type = 'button';
+    sheet.appendChild(saveBtn);
+
+    function renderOptions() {
+      list.textContent = '';
+      if (options.length === 0) {
+        list.appendChild(el('div', 'tag-sheet-empty', '还没有标签，点右上角「添加」新建一个'));
+        return;
+      }
+      for (const tag of options) {
+        const on = selected.includes(tag);
+        const chip = el('button', 'tag-option' + (on ? ' on' : ''), tag);
+        chip.type = 'button';
+        chip.setAttribute('role', 'checkbox');
+        chip.setAttribute('aria-checked', on ? 'true' : 'false');
+        chip.title = tag;
+        chip.addEventListener('click', () => {
+          const idx = selected.indexOf(tag);
+          if (idx >= 0) selected.splice(idx, 1);
+          else selected.push(tag);
+          renderOptions();
+        });
+        list.appendChild(chip);
+      }
+    }
+
+    function setAdding(on) {
+      adding = on;
+      addRow.hidden = !on;
+      hint.hidden = true;
+      addBtn.textContent = on ? '取消' : '添加';
+      if (on) {
+        input.value = '';
+        input.focus();
+      }
+    }
+
+    function confirmAdd() {
+      const parts = parseTagInput(input.value);
+      if (parts.length === 0) {
+        hint.textContent = '请输入标签名';
+        hint.hidden = false;
+        input.focus();
+        return;
+      }
+      hint.hidden = true;
+      for (const tag of parts) {
+        addOption(tag);
+        if (!selected.includes(tag)) selected.push(tag);
+      }
+      input.value = '';
+      setAdding(false);
+      renderOptions();
+    }
+
+    addBtn.addEventListener('click', () => setAdding(!adding));
+    okBtn.addEventListener('click', confirmAdd);
+    input.addEventListener('input', () => {
+      hint.hidden = true;
+    });
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        confirmAdd();
+      }
+    });
+    saveBtn.addEventListener('click', () => {
+      e.tagsText = selected.join(', ');
+      close();
+      captureEditForm();
+      renderEdit();
+    });
+
+    renderOptions();
+    app.appendChild(overlay);
+    // 全库未删除条目的标签（含笔记等所有类型，中文排序），对齐 Android 面板的可选范围
+    send({ type: 'pv:tags' }).then((res) => {
+      if (closed) return;
+      const all = res && res.ok && Array.isArray(res.tags) ? res.tags.slice() : [];
+      for (const t of selected) if (!all.includes(t)) all.push(t);
+      options.length = 0;
+      for (const t of all) addOption(t);
+      renderOptions();
+    });
   }
 
   function renderEdit() {
@@ -1213,15 +1366,30 @@ import '../lib/types.js';
       ef.appendChild(addEntry);
       body.appendChild(ef);
 
-      // 标签
+      // 标签：已选 chips + 按钮，点开「关联标签」面板点选已有标签 / 添加新标签
       const tagField = el('div', 'edit-field');
-      tagField.appendChild(el('label', null, '标签（逗号分隔）'));
-      const tagsInput = el('input');
-      tagsInput.id = 'edit-tags';
-      tagsInput.type = 'text';
-      tagsInput.placeholder = '标签1, 标签2';
-      tagsInput.value = e.tagsText;
-      tagField.appendChild(tagsInput);
+      tagField.appendChild(el('label', null, '标签'));
+      const curTags = parseTags(e.tagsText);
+      const tagRow = el('div', 'tag-edit-row');
+      if (curTags.length === 0) {
+        tagRow.appendChild(el('span', 'tag-edit-empty', '未添加标签'));
+      } else {
+        const chips = el('div', 'tag-edit-chips');
+        for (const t of curTags) {
+          const chip = el('span', 'tag-chip', t);
+          chip.title = t;
+          chips.appendChild(chip);
+        }
+        tagRow.appendChild(chips);
+      }
+      const tagBtn = el('button', 'ghost tag-edit-btn', curTags.length ? '编辑' : '选择标签');
+      tagBtn.type = 'button';
+      tagBtn.addEventListener('click', () => {
+        captureEditForm();
+        openTagSheet();
+      });
+      tagRow.appendChild(tagBtn);
+      tagField.appendChild(tagRow);
       body.appendChild(tagField);
 
       // 收藏
@@ -1415,10 +1583,7 @@ import '../lib/types.js';
     for (const k of Object.keys(fields)) {
       if (fields[k] == null || String(fields[k]) === '') delete fields[k];
     }
-    const tags = String(e.tagsText || '')
-      .split(/[,，]/)
-      .map((x) => x.trim())
-      .filter(Boolean);
+    const tags = parseTags(e.tagsText);
     const item = {
       id: e.id,
       type: e.type,
@@ -1429,14 +1594,20 @@ import '../lib/types.js';
       entries: e.entries.filter((x) => x.key && String(x.key).trim()),
     };
     const btn = $('btn-edit-save');
-    if (btn) btn.disabled = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '保存中…';
+    }
     const res = await send({
       type: 'pv:item-save',
       isNew: e.isNew,
       item,
       binaries: e.pendingBinaries.length ? { add: e.pendingBinaries } : null,
     });
-    if (btn) btn.disabled = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '保存';
+    }
     if (!res || !res.ok) {
       toast((res && res.error) || '保存失败', 'error');
       return;
