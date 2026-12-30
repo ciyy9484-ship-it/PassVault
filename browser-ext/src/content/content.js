@@ -156,6 +156,12 @@ import '../lib/pwgen.js';
 
   // ---------- 填充 ----------
 
+  // 已存密码只填「普通密码 / 当前密码」框（对齐 Android passwordIds：new / confirm 不参与已存密码填充）
+  function pickFillPassword(found, active) {
+    const fillable = found.passwords.filter((f) => f.role === 'password' || f.role === 'current');
+    return fillable.find((f) => f.el === active)?.el || fillable[0]?.el || null;
+  }
+
   function setNativeValue(node, value) {
     const proto = node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const desc = Object.getOwnPropertyDescriptor(proto, 'value');
@@ -177,11 +183,7 @@ import '../lib/pwgen.js';
     const active = document.activeElement;
     const userEl =
       found.usernames.find((f) => f.el === active)?.el || found.usernames[0]?.el || null;
-    const passEl =
-      found.passwords.find((f) => f.el === active)?.el ||
-      found.passwords.find((f) => f.role === 'password' || f.role === 'current')?.el ||
-      found.passwords[0]?.el ||
-      null;
+    const passEl = pickFillPassword(found, active);
     if (!userEl && !passEl) {
       toast('当前页面没有可填充的登录框');
       return { ok: false };
@@ -706,21 +708,19 @@ import '../lib/pwgen.js';
     // 唯一精确匹配 + 用户手势激活时才自动填充（每个字段只自动填一次）：
     // 页面脚本无手势 focus() 不会触发自动填充，避免恶意页面诱导读取密码
     const gestureActive = !!(navigator.userActivation && navigator.userActivation.isActive);
+    const roleFillable = info.kind === 'password' && (info.role === 'password' || info.role === 'current');
     if (
       state.matches.length === 1 &&
       state.matches[0].score >= 100 &&
       gestureActive &&
-      (info.kind === 'password' || info.kind === 'username') &&
+      (info.kind === 'username' || roleFillable) &&
       !state.autoFilled.has(field)
     ) {
       state.autoFilled.add(field);
       const scope = formScope(field);
       const found = findFields(scope);
       const userEl = found.usernames.find((f) => f.el === field)?.el || found.usernames[0]?.el;
-      const passEl =
-        found.passwords.find((f) => f.el === field)?.el ||
-        found.passwords.find((f) => f.role === 'password' || f.role === 'current')?.el ||
-        found.passwords[0]?.el;
+      const passEl = pickFillPassword(found, field);
       // 同表单里一起被填充的账号/密码框也记为已自动填充：之后再聚焦它们不再弹候选面板
       if (userEl) state.autoFilled.add(userEl);
       if (passEl) state.autoFilled.add(passEl);

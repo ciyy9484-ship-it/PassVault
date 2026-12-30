@@ -495,10 +495,36 @@ async function main() {
       await page.eval(`(() => {
         const form = document.createElement('form');
         form.id = 'signup-form';
-        form.innerHTML = '<input type="text" name="username" autocomplete="username"><input id="new-password" type="password" name="new_password" autocomplete="new-password"><input id="confirm-password" type="password" name="confirm_password"><button type="submit">注册</button>';
+        form.innerHTML = '<input type="text" id="signup-username" name="username" autocomplete="username"><input id="new-password" type="password" name="new_password" autocomplete="new-password"><input id="confirm-password" type="password" name="confirm_password"><button type="submit">注册</button>';
         document.body.appendChild(form);
-        document.getElementById('new-password').focus();
       })()`);
+      const realClick = async (sel) => {
+        await page.eval(`document.querySelector('${sel}').scrollIntoView({ block: 'center' })`);
+        await sleep(200);
+        const r = JSON.parse(
+          await page.eval(
+            `(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`,
+          ),
+        );
+        await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+      };
+      const signupVals = async () =>
+        page.eval(
+          `JSON.stringify({ u: document.getElementById('signup-username').value, n: document.getElementById('new-password').value, c: document.getElementById('confirm-password').value })`,
+        );
+      // 真实点击（用户手势）确认密码框 / 新密码框：已存登录密码不应被自动填进去（对齐 Android passwordRole）
+      await realClick('#confirm-password');
+      await sleep(900);
+      const afterConfirm = await signupVals();
+      assert(afterConfirm === JSON.stringify({ u: '', n: '', c: '' }), '点击确认密码框不自动填充已存登录密码：' + afterConfirm);
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 2, y: 2, button: 'left', clickCount: 1 });
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 2, y: 2, button: 'left', clickCount: 1 });
+      await sleep(300);
+      await realClick('#new-password');
+      await sleep(900);
+      const afterNew = await signupVals();
+      assert(afterNew === JSON.stringify({ u: '', n: '', c: '' }), '点击新密码框不自动填充已存登录密码：' + afterNew);
       await waitFor(
         async () => {
           const root = await pierceDoc(page);
@@ -538,6 +564,26 @@ async function main() {
       await sleep(400);
       const rootS5 = await pierceDoc(page);
       assert(!findNode(rootS5, (n) => hasClass(n, 'pv-strength')), '登录密码框不弹强度浮层');
+
+      // 改密表单：当前密码框仍自动填充，新密码 / 确认密码框不填
+      await page.eval(`(() => {
+        const form = document.createElement('form');
+        form.id = 'change-form';
+        form.innerHTML = '<input type="text" id="change-username" name="username" autocomplete="username"><input id="current-password" type="password" name="current_password" autocomplete="current-password"><input id="change-new" type="password" name="new_password" autocomplete="new-password"><input id="change-confirm" type="password" name="confirm_password"><button type="submit">改密</button>';
+        document.body.appendChild(form);
+      })()`);
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 2, y: 2, button: 'left', clickCount: 1 });
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 2, y: 2, button: 'left', clickCount: 1 });
+      await sleep(300);
+      await realClick('#current-password');
+      await sleep(900);
+      const chVals = await page.eval(
+        `JSON.stringify({ u: document.getElementById('change-username').value, cur: document.getElementById('current-password').value, n: document.getElementById('change-new').value, c: document.getElementById('change-confirm').value })`,
+      );
+      assert(
+        chVals === JSON.stringify({ u: 'alice', cur: 'secret123', n: '', c: '' }),
+        '改密页当前密码框自动填充，新密码/确认密码框不填：' + chVals,
+      );
     }
 
     console.log('[6] 提交新密码 → 跨页面保存提示 → 保存到 WebDAV');

@@ -1,3 +1,16 @@
+# PassVault ext-v0.4.15
+
+浏览器扩展 v0.4.15：修复注册/改密页的「确认密码 / 新密码」框被自动填充或手动填充进已存登录密码的问题，与 Android 端 passwordRole 行为对齐（new / confirm 不参与已存密码填充）。
+
+## 修复
+
+- **确认密码 / 新密码框被填入已存登录密码**：`content.js` 的 `onFieldFocus` 自动填充（唯一精确匹配 + 用户手势）与 `fillFromItem`（popup「填充当前页」/浮层点选条目）只按 DOM 顺序取密码框，没有区分 `fields.passwordRole` 的 `new` / `confirm` 角色：真实点击注册页的确认密码框会同时把账号和已存登录密码填进去，改密页聚焦新密码 / 确认密码框同理（与 Android 端「CONFIRM 不参与已存密码填充」不一致）。现在新增 `pickFillPassword`：已存密码只填 `password` / `current` 角色的密码框，自动填充也只在聚焦 `password` / `current` 密码框或账号框时触发；新密码强度浮层的「生成强密码」同步填确认密码框保持不变。
+
+## 测试
+
+- 扩展端 `browser-e2e` 套件 66 → 69 项（新增：真实点击注册页确认密码框不自动填充、点击新密码框不自动填充、改密页当前密码框自动填充而新密码 / 确认密码框不填），9 套件共 645 项全部通过（fields 80、vault-ops 97、favicon 35、update 32、kdbx-roundtrip 45、webdav 22、edge-cases 78、service-worker 187、browser-e2e 69）。
+- Android 端本轮无改动（1.17.17），单元测试 350 项全过。
+
 # PassVault ext-v0.4.14
 
 浏览器扩展 v0.4.14：修复本地未同步修改（离线保存的条目）在恢复在线后被 `save-login` 或无变化操作覆盖丢失的问题，以及离线时保存登录失败却谎报「已保存到本地缓存」。
