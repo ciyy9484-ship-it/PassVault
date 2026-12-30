@@ -1,0 +1,99 @@
+{
+ "password": "long-pw-2026",
+ "items": [
+  {
+   "id": "10000001-0000-4000-8000-000000000001",
+   "title": {
+    "len": 1048576,
+    "sha256": "ce2442b8b1c15414ca16f054e5331fc8019d24fd50813f43cc9881f7f19d765c"
+   },
+   "tags": [
+    "超长"
+   ],
+   "favorite": false,
+   "fields": {
+    "username": {
+     "len": 9,
+     "sha256": "e6146d951922a7af9649145cc286e25596dc3716479fff050ff78a3271adaec6"
+    },
+    "password": {
+     "len": 9,
+     "sha256": "3953c9ce69898e4c819c81b6c63cd05f5deeffbb9e27f077fa5287020119b982"
+    },
+    "url": {
+     "len": 2025,
+     "sha256": "84343eb494030fce664469135f49e715c6f11b34081a049bd0cbe5d6421ca78a"
+    },
+    "notes": {
+     "len": 1,
+     "sha256": "1b16b1df538ba12dc3f97edbb85caa7050d46c148134290feba80f8236c83db9"
+    }
+   },
+   "entries": []
+  },
+  {
+   "id": "10000001-0000-4000-8000-000000000002",
+   "title": {
+    "len": 7,
+    "sha256": "b677d47f0fb9cba5f0f25b8ea91e9eafa294304eb9704788487be30aaacdd8a2"
+   },
+   "tags": [
+    "超长",
+    "笔记"
+   ],
+   "favorite": true,
+   "fields": {
+    "username": {
+     "len": 2,
+     "sha256": "6ca202c88e549dff68c09bfafbfc60b2fac074debc1e6777e9ba4b6c703ed114"
+    },
+    "password": {
+     "len": 2,
+     "sha256": "3946ca64ff78d93ca61090a437cbb6b3d2ca0d488f5f9ccf3059608368b27693"
+    },
+    "notes": {
+     "len": 693003,
+     "sha256": "59d3ad6b0a4c0ac9ff01e5db226e604b8b53abbce9fee6e541e472c32b02a2bf"
+    }
+   },
+   "entries": [
+    {
+     "key": "bigField",
+     "len": 524288,
+     "sha256": "0d57ce7e6f299b77f1aa75b8b0198aaaa910b6fd2ea09bfc4a5fcc4d2023f5d2",
+     "secret": false
+    },
+    {
+     "key": "small",
+     "len": 1,
+     "sha256": "4c94485e0c21ae6c41ce1dfe7b6bfaceea5ab68e40a2476f50208e526f506080",
+     "secret": false
+    }
+   ]
+  },
+  {
+   "id": "10000001-0000-4000-8000-000000000003",
+   "title": {
+    "len": 4,
+    "sha256": "1394dcb343329c136d38a3decb7ece48817562ddfe7212f9294c4bb679fdeed3"
+   },
+   "tags": [],
+   "favorite": false,
+   "fields": {
+    "username": {
+     "len": 6,
+     "sha256": "317b32c143692b9939c197f6a5df54f9698df9a4882fe8bf19608968662be4fa"
+    },
+    "password": {
+     "len": 2,
+     "sha256": "30c952fab122c3f9759f02a6d95c3758b246b4fee239957b2d4fee46e26170c4"
+    },
+    "totpSecret": {
+     "len": 16,
+     "sha256": "8be5d113c0871ce1a122d68a7dff940ab7b09ad8dfcfd9a85aa5c1acc026279e"
+    }
+   },
+   "entries": []
+  }
+ ]
+}
