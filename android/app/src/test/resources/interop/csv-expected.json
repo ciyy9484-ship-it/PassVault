@@ -1,0 +1,119 @@
+[
+ {
+  "title": "+86 手机号站点",
+  "type": "password",
+  "favorite": false,
+  "tags": [],
+  "fields": {
+   "notes": "-开头备注",
+   "password": "@pass",
+   "url": "-dash.example.com",
+   "username": "+8613800000000"
+  },
+  "entries": []
+ },
+ {
+  "title": "RTL 与零宽 ‮abc‬​",
+  "type": "password",
+  "favorite": true,
+  "tags": [
+   "x"
+  ],
+  "fields": {
+   "notes": "áë",
+   "password": "p‌wd﻿",
+   "url": "https://x.example.com",
+   "username": "u​ser"
+  },
+  "entries": []
+ },
+ {
+  "title": "空字段站点",
+  "type": "password",
+  "favorite": false,
+  "tags": [],
+  "fields": {
+   "url": "https://empty.example.com"
+  },
+  "entries": []
+ },
+ {
+  "title": "站点, 主站 \"A\"",
+  "type": "password",
+  "favorite": true,
+  "tags": [
+   "工作"
+  ],
+  "fields": {
+   "notes": "第一行\n第二行, \"引号\"\n=SUM(A1:A2)",
+   "password": "p\"w,ord\nline2",
+   "totpSecret": "JBSWY3DPEHPK3PXP",
+   "url": "https://example.com/?a=1,2&b=\"x\"",
+   "username": "a,b"
+  },
+  "entries": [
+   {
+    "key": "含,逗号",
+    "value": "v\"1",
+    "secret": false
+   },
+   {
+    "key": "=公式键",
+    "value": "=1+2",
+    "secret": false
+   },
+   {
+    "key": "多行",
+    "value": "a\nb: c",
+    "secret": false
+   },
+   {
+    "key": "普通",
+    "value": "简单值",
+    "secret": false
+   },
+   {
+    "key": "~PVCSV1~标记",
+    "value": "v",
+    "secret": false
+   }
+  ]
+ },
+ {
+  "title": "笔记, \"标题\" 🎉",
+  "type": "note",
+  "favorite": false,
+  "tags": [
+   "笔记"
+  ],
+  "fields": {
+   "content": "# 标题\n- [ ] 待办, \"引号\"\n+86 13800000000\n@user",
+   "isMarkdown": "1"
+  },
+  "entries": [
+   {
+    "key": "来源",
+    "value": "手动",
+    "secret": false
+   }
+  ]
+ },
+ {
+  "title": "银行卡（custom）",
+  "type": "password",
+  "favorite": false,
+  "tags": [
+   "银行"
+  ],
+  "fields": {
+   "notes": "卡备注"
+  },
+  "entries": [
+   {
+    "key": "cardNumber",
+    "value": "6225888800001234",
+    "secret": false
+   }
+  ]
+ }
+]

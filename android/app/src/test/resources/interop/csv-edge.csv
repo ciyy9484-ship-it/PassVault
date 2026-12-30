@@ -1,0 +1,17 @@
+folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp
+工作,1,login,"站点, 主站 ""A""","第一行
+第二行, ""引号""
+=SUM(A1:A2)","含,逗号: v""1
+=公式键: =1+2
+~PVCSV1~MjrlpJrooYxhCmI6IGM
+普通: 简单值
+~PVCSV1~MTA6flBWQ1NWMX7moIforrB2",0,"https://example.com/?a=1,2&b=""x""","a,b","p""w,ord
+line2",otpauth://totp/%E7%AB%99%E7%82%B9%2C%20%E4%B8%BB%E7%AB%99%20%22A%22?secret=JBSWY3DPEHPK3PXP
+笔记,0,note,"笔记, ""标题"" 🎉","# 标题
+- [ ] 待办, ""引号""
++86 13800000000
+@user",来源: 手动,0,,,,
+,0,login,空字段站点,,,0,https://empty.example.com,,,
+,0,login,'+86 手机号站点,'-开头备注,,0,'-dash.example.com,'+8613800000000,'@pass,
+x,1,login,RTL 与零宽 ‮abc‬​,áë,,0,https://x.example.com,u​ser,p‌wd﻿,
+银行,0,login,银行卡（custom）,卡备注,cardNumber: 6225888800001234,0,,,,

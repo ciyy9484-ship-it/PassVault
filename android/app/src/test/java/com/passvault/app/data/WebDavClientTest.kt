@@ -797,4 +797,84 @@ class WebDavClientTest {
         val direct = d.seen.single { it.method == "PUT" && it.path == "/dav/passvault.kdbx" }
         assertEquals(bare, direct.getHeader("If-Match"))
     }
+
+    @Test
+    fun `server 500 is retried once then surfaces friendly server error`() {
+        val seen = java.util.concurrent.atomic.AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                seen.incrementAndGet()
+                return MockResponse().setResponseCode(500)
+            }
+        }
+        try {
+            client().get()
+            fail("500 应当抛出")
+        } catch (e: DavException) {
+            assertEquals(500, e.code)
+            assertTrue(e.message.contains("服务器错误（500）"))
+        }
+        assertEquals("5xx 应重试一次（共 2 次请求）", 2, seen.get())
+    }
+
+    @Test
+    fun `transient 503 succeeds on retry`() {
+        val seen = java.util.concurrent.atomic.AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (seen.incrementAndGet() == 1) MockResponse().setResponseCode(503)
+                else MockResponse().setResponseCode(200).setBody("recovered")
+        }
+        assertEquals("recovered", String(client().get()!!))
+        assertEquals(2, seen.get())
+    }
+
+    @Test
+    fun `storage full 507 surfaces friendly message without retry`() {
+        val seen = java.util.concurrent.atomic.AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                seen.incrementAndGet()
+                return MockResponse().setResponseCode(507)
+            }
+        }
+        try {
+            client().put(ByteArray(10))
+            fail("507 应当抛出")
+        } catch (e: DavException) {
+            assertEquals(507, e.code)
+            assertTrue(e.message.contains("网盘空间不足（507）"))
+        }
+        assertEquals("旧格式 PUT 不重试", 1, seen.get())
+    }
+
+    @Test
+    fun `connection drop is retried once then succeeds`() {
+        val seen = java.util.concurrent.atomic.AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (seen.incrementAndGet() == 1) MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                else MockResponse().setResponseCode(200).setBody("ok")
+        }
+        assertEquals("ok", String(client().get()!!))
+        assertEquals(2, seen.get())
+    }
+
+    @Test
+    fun `persistent connection drop surfaces network error after retry`() {
+        val seen = java.util.concurrent.atomic.AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                seen.incrementAndGet()
+                return MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            }
+        }
+        try {
+            client().get()
+            fail("持续断连应当抛出")
+        } catch (e: Exception) {
+            assertTrue("消息应含网络错误：${e.message}", (e.message ?: "").contains("网络错误"))
+        }
+        assertEquals(2, seen.get())
+    }
 }

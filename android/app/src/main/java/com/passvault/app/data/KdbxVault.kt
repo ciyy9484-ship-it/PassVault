@@ -257,12 +257,101 @@ object KdbxVault {
 
     // ---------- 导入：KDBX → Vault ----------
 
+    /** KDF 参数安全上限：防恶意 KDBX 用极端参数让打开者卡死/吃满内存（Argon2 I=10^9 实测扩展 >6s 不返回） */
+    internal object KdfLimits {
+        const val ARGON2_ITERATIONS = 200L
+        const val ARGON2_MEMORY_BYTES = 512L * 1024 * 1024
+        const val ARGON2_PARALLELISM = 16L
+        const val ROUNDS = 10_000_000L
+    }
+
+    internal fun assertSafeKdf(bytes: ByteArray) {
+        if (bytes.size < 12) return
+        val bb = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        if (bb.getInt(0) != 0x9aa2d903.toInt()) return
+        val sig2 = bb.getInt(4)
+        val major = bb.getShort(10).toInt() and 0xffff
+        if (sig2 == 0xb54bfb67.toInt() && major >= 4) {
+            var pos = 12
+            while (pos + 5 <= bytes.size) {
+                val id = bytes[pos].toInt() and 0xff
+                val size = bb.getInt(pos + 1)
+                if (size < 0) return
+                val start = pos + 5
+                val endL = start.toLong() + size
+                if (endL > bytes.size) return
+                if (id == 11) {
+                    checkVariantDict(bytes, bb, start, endL.toInt())
+                    return
+                }
+                if (id == 0) return
+                pos = endL.toInt()
+            }
+            return
+        }
+        if ((sig2 == 0xb54bfb66.toInt() || sig2 == 0xb54bfb65.toInt()) && major >= 2) {
+            var pos = 12
+            while (pos + 3 <= bytes.size) {
+                val id = bytes[pos].toInt() and 0xff
+                val size = bb.getShort(pos + 1).toInt() and 0xffff
+                val start = pos + 3
+                val end = start + size
+                if (end > bytes.size) return
+                if (id == 5 && size >= 8) {
+                    val rounds = bb.getLong(start)
+                    if (rounds < 0 || rounds > KdfLimits.ROUNDS) {
+                        throw KdbxException("KDBX 的 KDF 参数超出安全上限（TransformRounds=$rounds），已拒绝打开")
+                    }
+                    return
+                }
+                if (id == 0) return
+                pos = end
+            }
+        }
+    }
+
+    private fun checkVariantDict(bytes: ByteArray, bb: java.nio.ByteBuffer, start: Int, end: Int) {
+        var p = start + 2
+        while (p + 1 <= end) {
+            val type = bytes[p].toInt() and 0xff
+            p += 1
+            if (type == 0) break
+            if (p + 4 > end) break
+            val keyLen = bb.getInt(p)
+            p += 4
+            if (keyLen < 0 || p + keyLen > end) break
+            val key = String(bytes, p, keyLen, Charsets.UTF_8)
+            p += keyLen
+            if (p + 4 > end) break
+            val valLen = bb.getInt(p)
+            p += 4
+            if (valLen < 0 || p + valLen > end) break
+            val valStart = p
+            p += valLen
+            if (valLen == 8 && type == 5) {
+                val v = bb.getLong(valStart)
+                if (v < 0) throw KdbxException("KDBX 的 KDF 参数超出安全上限（$key=$v），已拒绝打开")
+                when (key) {
+                    "I" -> if (v > KdfLimits.ARGON2_ITERATIONS) throw KdbxException("KDBX 的 KDF 参数超出安全上限（Argon2 迭代 $v），已拒绝打开")
+                    "M" -> if (v > KdfLimits.ARGON2_MEMORY_BYTES) throw KdbxException("KDBX 的 KDF 参数超出安全上限（Argon2 内存 $v 字节），已拒绝打开")
+                    "R" -> if (v > KdfLimits.ROUNDS) throw KdbxException("KDBX 的 KDF 参数超出安全上限（PBKDF2 迭代 $v），已拒绝打开")
+                }
+            }
+            if (valLen == 4 && type == 4 && key == "P") {
+                val v = bb.getInt(valStart).toLong() and 0xffffffffL
+                if (v > KdfLimits.ARGON2_PARALLELISM) throw KdbxException("KDBX 的 KDF 参数超出安全上限（Argon2 并行度 $v），已拒绝打开")
+            }
+        }
+    }
+
+
     /** decode 的结果：条目列表 + 因损坏/落盘失败被跳过的条目 id（对同步而言这些 id 未知，绝不能当「远端已删除」） */
     class DecodeResult(val vault: Vault, val skippedIds: Set<String>)
 
     fun decode(bytes: ByteArray, password: String): Vault = decodeResult(bytes, password).vault
 
     fun decodeResult(bytes: ByteArray, password: String): DecodeResult {
+        assertSafeKdf(bytes)
         val db = try {
             KeePassDatabase.decode(ByteArrayInputStream(bytes), Credentials.from(EncryptedValue.fromString(password)))
         } catch (e: Exception) {
@@ -448,7 +537,15 @@ object KdbxVault {
 
     fun totpToOtpauth(secret: String, title: String): String {
         if (secret.startsWith("otpauth://", true) || secret.startsWith("steam://", true)) return secret
+        // label 编码与扩展端 encodeURIComponent（Bitwarden 官方 JS 实现）逐字节一致：
+        // URLEncoder 是表单编码（空格→+、! ' ( ) ~ 被编码），其他客户端按 URI 解码会看到字面 + 或过度编码
         val label = java.net.URLEncoder.encode(title.ifBlank { "PassVault" }, "UTF-8")
+            .replace("+", "%20")
+            .replace("%21", "!")
+            .replace("%27", "'")
+            .replace("%28", "(")
+            .replace("%29", ")")
+            .replace("%7E", "~")
         return "otpauth://totp/$label?secret=${secret.replace(" ", "").uppercase(Locale.ROOT)}"
     }
 

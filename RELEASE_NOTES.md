@@ -1,3 +1,17 @@
+# PassVault v1.17.30
+
+Android 端修复两处跨端/健壮性问题：TOTP 的 otpauth label 编码改用与扩展（Bitwarden 官方 JS 实现）一致的 encodeURIComponent 规则（空格→%20 而非 +，不再过度编码 ! ' ( ) ~），CSV/KDBX/Bitwarden 推送的 otpauth URI 两端逐字节一致；KDBX 解码前校验 KDF 参数上限，拒绝 Argon2 迭代 10^9 / 内存 1GB 等极端参数（恶意库会卡死/OOM）。
+
+## 修复
+
+- **otpauth label 编码两端不一致**：`KdbxVault.totpToOtpauth` 用 `URLEncoder`（表单编码：空格→`+`、`! ' ( ) ~` 被编码），扩展 `encodeURIComponent` 输出 `%20` 且保留 `! ' ( ) ~`；同一 title 含空格时 Android 导出的 CSV/KDBX/推送 URI 与扩展不同（实测 CSV：`...%2C+%E4%B8%BB...` vs `...%2C%20%E4%B8%BB...`）。现在 label 编码后把 `+`→`%20`、`%21`→`!`、`%27`→`'`、`%28`→`(`、`%29`→`)`、`%7E`→`~`，与扩展逐字节一致。
+- **KDBX 极端 KDF 参数导致打开卡死/OOM**：`decodeResult` 直接交给 kotpass 按 header 参数计算 KDF；新增 `assertSafeKdf`（KDBX4 VariantDictionary：Argon2 I≤200、M≤512MB、P≤16、R≤10,000,000；KDBX3/2 TransformRounds≤10,000,000），超限立即抛「KDBX 的 KDF 参数超出安全上限（…）」，正常库不受影响。
+
+## 测试
+
+- Android 单测 398 → 406 项全过：新增 `CrossEndCsvTest` 2 项（G/A/B：扩展生成的 CSV 边界样本含逗号/引号/换行/公式前缀/自定义字段 ~PVCSV1~/emoji/RTL/零宽/空字段/已删除条目不导出 → Android 导入逐字段一致，再导出与扩展导出逐字节一致 890 字节；修前 `%20` vs `+` 失败）、`CorruptKdbxTest` 1 项（9 个损坏/截断样本 + 3 个 KDF 极端样本全部 2 秒内拒绝）、`WebDavClientTest` +5 项（D：5xx 重试一次后报「服务器错误（500）」、503 后重试成功、507 报「网盘空间不足（507）」不重试、断连重试一次后成功、持续断连报「网络错误」）。
+- 扩展端同步修复并发布 ext-v0.4.30（820 项全过）。
+
 # PassVault ext-v0.4.30
 
 浏览器扩展 v0.4.30：修复 KDBX 的 KDF 参数没有上限——恶意/损坏的 KDBX 把 Argon2 迭代设成 10^9 时打开会卡死（实测 >6 秒不返回），现在解码前校验 KDF 参数并在超限时立即拒绝。
