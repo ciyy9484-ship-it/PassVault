@@ -510,4 +510,31 @@ class AutofillLogicTest {
             AutofillParser.classifyField(autofillHints = emptyList(), signals = listOf("mobileNumber")),
         )
     }
+
+    @Test
+    fun matcher_tieBreaksByTitleCodepointOrderLikeExtension() {
+        // 同分/同收藏/同更新时间时按标题 UTF-16 码点序（小写后）；扩展 0.4.37 matchByDomain 已对齐（不再用依赖运行环境的 localeCompare）
+        val items = listOf(
+            item("1", "测试", url = "https://example.com"),
+            item("2", "中文", url = "https://example.com"),
+            item("3", "Apple", url = "https://example.com"),
+            item("4", "apple", url = "https://example.com"),
+            item("5", "香蕉", url = "https://example.com"),
+            item("6", "Zebra", url = "https://example.com"),
+        )
+        val titles = AutofillMatcher.match(items, packageName = "com.android.chrome", webDomain = "example.com").map { it.displayTitle }
+        assertEquals(listOf("Apple", "apple", "Zebra", "中文", "测试", "香蕉"), titles)
+    }
+
+    @Test
+    fun displayTitleAndSubtitleFallBackLikeExtension() {
+        val blankTitle = item("b", "   ", username = "   ", password = "p", url = "https://example.com/login")
+        assertEquals("https://example.com/login", MatchedCredential(blankTitle, 100).displayTitle)
+        assertEquals("example.com", MatchedCredential(blankTitle, 100).displaySubtitle)
+        val allBlank = item("e", "  ", username = " ", password = "p")
+        assertEquals("PassVault", MatchedCredential(allBlank, 100).displayTitle)
+        val blankWithUser = item("u", "  ", username = " bob ", password = "p")
+        assertEquals(" bob ", MatchedCredential(blankWithUser, 100).displayTitle)
+        assertEquals(" bob ", MatchedCredential(blankWithUser, 100).displaySubtitle)
+    }
 }
