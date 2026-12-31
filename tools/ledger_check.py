@@ -52,7 +52,7 @@ MATRIX = {
           "FLAG_SECURE 生效", "内存残留密钥、TOTP 窗口容错", "解锁会话持久化副本安全（加密/清除）"],
     "G": ["导出→导入→再导出字段一致", "畸形数据两端解析一致",
           "两端同时改不同条目后合并", "两端同时改同一条目冲突处理",
-          "字节级往返 + 保存-重开-再保存幂等"],
+          "字节级往返 + 保存-重开-再保存幂等", ".pvault 扩展↔Android 解密往返"],
     "H": ["2000 条库两端性能基准", "批量导入 500 条、大附件",
           "APK 冷启动、常驻内存峰值", "UI 卡顿（jank）观察"],
     "I": ["Android 自动填充服务识别", "真实 Edge/Chrome/雨见自动填充（iframe/多表单/动态渲染）",
@@ -158,6 +158,19 @@ def main():
                 uncovered += 1
             elif hit[0] == "⬜":
                 uncovered += 1
+
+    # 3b. 反向检查：台账索引里不许出现 MATRIX 没有的子项（防止「自己发明测试项」绕过矩阵）
+    # 任何无法在对应维度 MATRIX 里匹配到的新名字都算多余，包括字母都不在 MATRIX 里的。
+    for dim, sub, state, rnd, ev in rows:
+        key = (dim or "")[:1]
+        if not key or not key.isalpha():
+            continue
+        cands = MATRIX.get(key)
+        if cands is None:
+            problems.append("索引维度不在 MATRIX（先加进 MATRIX）：%s | %s" % (dim, sub))
+            continue
+        if not any(sub == x or sub in x or x in sub for x in cands):
+            problems.append("索引里有矩阵没有的子项（先加进 MATRIX 再写索引）：%s | %s" % (dim, sub))
 
     # 7. 覆盖率速查一致性
     m = re.search(r"覆盖率速查[^\n]*?✅[^\d\n]*(\d+)\s*项\s*/\s*◐[^\d\n]*(\d+)\s*项\s*/\s*⬜[^\d\n]*(\d+)\s*项", text)
