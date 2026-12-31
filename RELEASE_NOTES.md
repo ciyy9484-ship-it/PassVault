@@ -1,3 +1,16 @@
+# PassVault v1.17.37
+
+笔记图片/附件 id 含点、空格等字符（外部 KDBX / 其他客户端写入，如 `img-img.1`、`att-file.1:doc.pdf`）时，保存或同步触发的媒体回收不再把它们误当孤儿删掉。
+
+## 修复
+
+- **笔记媒体回收误删 id 含特殊字符的图片/附件**：落盘文件名把 id 中非 `[A-Za-z0-9_-]` 字符替换成 `_`（`img.1` → `img_1.png`、`file.1` → `att-file_1`），但 `orphanNoteFiles` 拿清洗后的文件名和未清洗的原始 id 比较，导致仍被笔记引用的媒体被判为孤儿，保存/同步后被删除（图片坏图、附件打不开）。现在 `NoteFiles.safeId` 统一清洗规则，`NoteImages.fileFor` 与 `orphanNoteFiles` 的引用集（含草稿）都按同一规则清洗后再比。
+
+## 测试
+
+- Android 单测 420 → 421 项全过：`NoteMediaGcTest` 新增 1 项（图片 id `img.1`/`img.2`、附件 id `file.1`/`att 2` 的媒体保留，仅真正孤儿 `orphan.png`/`att-orphan` 删除）。修前红：`expected:<[orphan.png, att-orphan]> but was:<[img_1.png, img_2.png, att-file_1, att-att_2, orphan.png, att-orphan]>`。
+- 16384 实测：导入含 `img-img.1` / `att-file.1:doc.pdf` 的 KDBX（v1.17.36 未修复：导入保存后 `notes/` 下 `img_1.png`、`att-file_1` 被删）→ 装 v1.17.37 重新导入：文件保留。
+
 # PassVault v0.4.34
 
 设置里「浏览器重启后保持解锁」在解锁状态下关掉再打开后立即生效：重新开启时立刻把当前会话写回本地加密副本，不必再手动解锁一次。

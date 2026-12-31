@@ -854,11 +854,12 @@ object App {
         val images = HashSet<String>()
         val atts = HashSet<String>()
         v.items.filter { it.type == "note" }.forEach { item ->
-            images += KdbxVault.extractImageIds(item.fields["content"].orEmpty())
-            com.passvault.app.data.NoteAtts.parse(item.fields["atts"]).forEach { atts += it.id }
+            // 文件名里的 id 段经过 safeId 清洗（外部 KDBX 的 id 可含点/空格），引用集同样清洗后再比
+            KdbxVault.extractImageIds(item.fields["content"].orEmpty()).forEach { images += com.passvault.app.data.NoteFiles.safeId(it) }
+            com.passvault.app.data.NoteAtts.parse(item.fields["atts"]).forEach { atts += com.passvault.app.data.NoteFiles.safeId(it.id) }
         }
-        atts += draftAttachments
-        images += draftImages
+        draftAttachments.forEach { atts += com.passvault.app.data.NoteFiles.safeId(it) }
+        draftImages.forEach { images += com.passvault.app.data.NoteFiles.safeId(it) }
         return fileNames.filter { name ->
             when {
                 name.startsWith("att-") -> name.removePrefix("att-") !in atts

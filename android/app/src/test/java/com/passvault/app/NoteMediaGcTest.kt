@@ -52,10 +52,10 @@ class NoteMediaGcTest {
         tempDir.deleteRecursively()
     }
 
-    private fun orphans(item: VaultItem = saved, draft: NoteDraftFiles? = null): Set<String> =
+    private fun orphans(item: VaultItem = saved, draft: NoteDraftFiles? = null, names: List<String> = files): Set<String> =
         App.orphanNoteFiles(
             Vault(items = mutableListOf(item)),
-            files,
+            names,
             draft?.referencedAttachments().orEmpty(),
             draft?.referencedImages().orEmpty(),
         )
@@ -63,6 +63,22 @@ class NoteMediaGcTest {
     @Test
     fun `unreferenced media is removed and unrelated files are kept`() {
         assertEquals(setOf("orphan.png", "att-orphan", "draft.png", "att-draft"), orphans())
+    }
+
+    @Test
+    fun `media ids with dots or spaces are matched after the same file name sanitizing`() {
+        // 外部 KDBX/手工构造的图片、附件 id 可含点/空格（如 img-1、att-file.1:doc.pdf）；
+        // 落盘文件名会把非 [A-Za-z0-9_-] 字符替换成 _，GC 必须同样清洗后再比，否则把仍在引用的媒体当孤儿删掉。
+        val item = VaultItem(
+            id = "n2",
+            type = "note",
+            fields = mutableMapOf(
+                "content" to "![](monica-image://img.1) ![](monica-image://img.2)",
+                "atts" to """[{"id":"file.1","name":"a.pdf"},{"id":"att 2","name":"b.pdf"}]""",
+            ),
+        )
+        val names = listOf("img_1.png", "img_2.png", "att-file_1", "att-att_2", "orphan.png", "att-orphan")
+        assertEquals(setOf("orphan.png", "att-orphan"), orphans(item = item, names = names))
     }
 
     @Test

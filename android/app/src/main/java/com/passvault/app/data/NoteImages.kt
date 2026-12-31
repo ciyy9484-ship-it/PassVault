@@ -29,7 +29,7 @@ object NoteImages {
 
     /** 图片文件的规范化位置。 */
     private fun fileFor(ctx: android.content.Context, imageId: String): File =
-        File(dir(ctx), "${imageId.replace(Regex("[^A-Za-z0-9_-]"), "_")}.png")
+        File(dir(ctx), "${NoteFiles.safeId(imageId)}.png")
 
     /** 删除单张图片（条目被删除时，或元数据已保存后） */
     fun remove(imageId: String) {

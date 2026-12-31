@@ -23,9 +23,11 @@ object NoteFiles {
         return d
     }
 
+    /** 媒体文件名的 id 段：非 [A-Za-z0-9_-] 字符替换成 _（NoteImages 同规则）；GC 比较引用时也要用同一规则 */
+    internal fun safeId(id: String): String = id.replace(Regex("[^A-Za-z0-9_-]"), "_")
+
     fun fileFor(ctx: Context, id: String): File {
-        val safe = id.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        return File(dir(ctx), "$PREFIX$safe")
+        return File(dir(ctx), "$PREFIX${safeId(id)}")
     }
 
     /** 分享文件名里的 id 段：不能带路径分隔符（id 来自 KDBX 引用名，恶意文件可控） */
