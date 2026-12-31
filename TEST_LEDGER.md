@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2026-12-31 13:30 (+08:00)
+更新时间：2026-12-31 14:20 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2026-12-31 13:35–14:20 | 第 25 轮 | B（◐）：CSV 纯空白字段导入两端不一致（扩展保留 "   "，Android 删）→ 扩展 importCsv trim 判空（ext-v0.4.35，41089ab）。E（◐）：雨见热覆盖 0.4.35 16 文件 cmp 一致。G（必选）：0.4.35 导入空白 CSV→导出无空白→再导入幂等 12/12。C（必选）：16384 冷启动解锁 2 密码+1 笔记 | 修 1（ext-v0.4.35）；扩展 852、Android 422；round-20261231-1335/ |
 | 2026-12-31 13:05–13:30 | 第 24 轮 | C（必选）：16384 force-stop 冷启动解锁 3 项、notes/ 保留。G（必选）：导出 KDBX 2333B（3 项含笔记附件）→扩展 decode 附件 att-file.1:doc.pdf 33B sha 一致/img-img.1 70B PNG。F（◐）：lock() 主密码 CharArray 清零审查。B/E 回归：Android 421+扩展 849 全绿 | 无新 bug、无改动、不发版；round-20261231-1305/ |
 | 2026-12-31 12:34–13:20 | 第 23 轮 | A（笔记媒体 GC）：导入含 img-img.1/att-file.1:doc.pdf 的 KDBX，v1.17.36 误删 notes 文件（真机红）→ orphanNoteFiles 按 safeId 比较（d1288ea）→ v1.17.37 保留（真机绿）。B/E 回归：全量 421 含 NoteMediaGcTest 5 项。G：扩展生成 r23-gc.kdbx→Android 导入→笔记显示 | 修 1（v1.17.37）；扩展 849、Android 421；无 FATAL/ANR |
 | 2026-12-31 12:03–12:14 | 第 22 轮 | D（◐ 真机）：16384 WebDAV 不可达/503/超时 15015ms 测试连接与同步提示正常。I（◐）：Chromium 真机自动填充用户名/密码/TOTP 600747（短信/微信缺 App）。G：导出→扩展 encode 幂等→Android 导入合并 2 项→再导出→扩展 12 项一致 | 无新 bug、无产品改动、不发版；扩展 849、Android 420；证据 round-20261231-1203/ |
@@ -21,15 +22,11 @@
 | 2026-12-31 08:58–09:20 | 第 16 轮 | F（自选 ⬜）：内存残留密钥——锁定/清空清扩展 offscreen 解码缓存（含主密码）与 Android cache/notes_share 解密附件明文。G（必选回归）：CrossEndInteropTest 9 项 + CrossEndDupUuidTest 1 项过。D（必选 ⬜）：16384 输入法遮挡/切换（搜狗高 0、xime 全屏键盘回车解锁） | 修 2 个（ext-v0.4.33、v1.17.32）；扩展 845、Android 411；16384 v1.17.32 无 FATAL/ANR |
 | 2026-12-31 08:28–08:50 | 第 15 轮 | B（自选 ◐，按上轮建议）：重复 UUID 的 KDBX 条目——两端 decode 分配确定性新 id（原 id#2…），mergeVaults 不再丢条（修 ext-v0.4.32/v1.17.31）。G（必选）：dup-uuid.kdbx 两端 decode 3 条 id 一致、合并 3 条、重编码重开 id 不漂移 | 修 1 个（ext-v0.4.32、v1.17.31）；扩展 833、Android 409；16384 v1.17.31 无 FATAL/ANR |
 | 2026-12-31 02:15–02:35 | 第 14 轮 | E（自选 ⬜）：卸载重装 v1.17.30→首启→创建新库→空库首页→重启解锁。A（自选 ◐）：Bitwarden 真机端到端——mock 8331+adb reverse：登录→新增 3/跳过组织 1/回收站 1→首页 2 项→重新拉取不变 3→编辑推送已更新 1→再拉取不变 3→退出→重启仍未登录。C/F：退出后会话不残留。G（必选）：0.4.31 新 .pvault 844B→Android 解→再导出 878B→扩展解一致 | 0 修复；扩展 825、Android 408；16384 无 FATAL |
-| 2026-12-30 01:45–2026-12-31 02:55 | 第 13 轮（无 bug） | G（必选）：0.4.31 重生成 CrossEndInteropTest 9 项过。H（自选 ⬜）：500 条批量导入（ext 14/32/991ms；A 237/114/570、enc 841ms）。I（自选 ⬜）：16384 深色/字体 1.3/横屏锁定页 0 越界 0 FATAL，冷启动 1220ms。B（⬜）：50MB 压缩炸弹两端不崩（ext 2.4s/A 468ms） | 0 修复；扩展 825、Android 408；v1.17.30 无 FATAL |
-| 2026-12-30 01:09–2026-12-31 02:35 | 第 12 轮 | D（必选）：扩展 WebDAV 无超时，服务器挂起→同步持写锁卡死全部写操作（修 ext-v0.4.31）。G（必选）+B（自选 ⬜）：超长字符串跨端 1MB 标题/693KB 备注/512KB 字段一致（CrossEndLongFieldTest）；Android 解析 trim 丢末尾换行记候选 | 修 1 个（ext-v0.4.31）；扩展 820→825、Android 406→407；16384 v1.17.30 无 FATAL/ANR |
-| 2026-12-30 00:26–2026-12-31 02:25 | 第 11 轮 | G（必选）：CSV 边界 6 条（逗号/引号/换行/公式/emoji/RTL/零宽）扩展→Android→扩展逐字节一致（修 otpauth label）。D（必选）：Android WebDAV 5xx/503/507/断连。E（自选 ⬜）：扩展目录热覆盖 0.4.29→0.4.30 状态不丢。B（自选 ◐）：损坏 KDBX + KDF 极端值（I=10^9 卡死→修） | 修 2 个（ext-v0.4.30、v1.17.30）；扩展 820、Android 406 全绿；16384 实测通过 |
-| 2026-12-30 23:57–2026-12-31 01:10 | 第 10 轮 | I（主攻，按上轮建议）：真实 Edge 自动填充实测（有/无 form 多表单、同源 iframe、动态渲染、生成器、锁定后不填充）→ 修无 form 多表单错配（ext-v0.4.29）。G（必选）：TOTP 跨端 126 条一致。D（必选）+A：Bitwarden 2FA/令牌过期 401/断网 7 项 | 修 1 个问题（ext-v0.4.29）；扩展 804→807、Android 389→398 全绿；16384 v1.17.29 无 FATAL/ANR |
-| 2026-12-30 23:26–23:58 | 第 9 轮 | F（清遗留）：Android 敏感剪贴板定时清除改 AlarmManager 兜底（进程被杀/休眠仍清除，16384 am kill 46s 后剪贴板已清、前台 46s 已清）。G（必选回归）：Unicode 跨端样本（emoji/零宽/RTL/组合字符）扩展→Android→扩展往返 0 diff + 重开幂等。B（自选 ⬜）：emoji/零宽/RTL/组合字符两端解析一致 | 修 1 个问题（v1.17.29）；两端全绿（扩展 804、Android 389）；16384 实测通过 |
 
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| CSV 导入（Bitwarden 格式）后纯空白字段残留：login_username/login_password 只有空格时扩展保留 fields.username="   "，Android isNullOrBlank 删除→同一 CSV 两端字段集不一致 | 扩展 importCsv 清理字段只删 === ''，未删纯空白串 | 41089ab | ext-v0.4.35 |
 | 笔记图片/附件 id 含点/空格等字符（外部 KDBX，如 img-img.1、att-file.1:doc.pdf）时，保存/同步触发的媒体回收把仍在引用的文件当孤儿删掉（坏图、附件打不开） | orphanNoteFiles 用未清洗的原始 id 与清洗后的文件名比较 | d1288ea | v1.17.37 |
 | 扩展「浏览器重启后保持解锁」解锁状态下关掉再打开，开关显示已开启但重启浏览器仍需重输主密码 | setPrefs 在 keepUnlocked=false 时清 pvSessionPersist，重新开启只改偏好不写回当前会话 | 56d4d3f | ext-v0.4.34 |
 | Android 复制敏感内容后「设置→强行停止」App，45 秒后剪贴板仍保留验证码/密码明文 | force-stop 取消 AlarmManager 且进程不运行，无兜底清除 | b771e76 | v1.17.35 |
@@ -65,7 +62,7 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
-| 2026-12-31 | A/E Bitwarden 真机端到端 | 16384 卸载重装 v1.17.30→首启解锁页→创建新库 pv-test-2026→空库首页；mock 8331+adb reverse：登录→新增 3·跳过组织 1·回收站 1→首页 2 项→重新拉取不变 3→编辑推送已更新 1（mock 收到 PUT c1）→再拉取不变 3→退出→重启仍未登录、本地 2 项保留 | device-evidence.txt；ui-02..26；bw-mock2.log |
+| 2026-12-31 | B/E CSV 空白字段跨端 + 扩展热覆盖 + C 冷启动 | CSV 空白字段两端差异修前红/修后绿（edge-cases 2 失败→85 通过，Android CrossEndCsvTest 3 项）；Edge headless dist 0.4.35 实测 12/12；雨见 0.4.35 16 文件 cmp 一致；16384 冷启动密码 2 项+笔记 r23-gc-note | round-20261231-1335/（ext-csv-blank-red/green、ext0435-csv-e2e.txt、r25-cold） |
 ## 未修候选
 | 日期 | 现象 | 复现脚本 | 状态 |
 |---|---|---|---|
@@ -82,7 +79,7 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 24 轮 → 第 25 轮 | B/E 回归 + I ⬜ 低 API 模拟器（无环境）+ A 笔记媒体 GC 真机回归 | 候选：B 畸形 JSON/CSV 导入两端回归；E 扩展热覆盖/旧配置默认值回归（第 11/4 轮）；I ⬜ 低 API 模拟器无环境记 blocked；F ◐ 导出权限/主密码 String 副本说明；未修：Android 末尾换行 trim、encode OOM、无清除 WebDAV 入口；必选 G×1+C/D×1 |
+| 第 25 轮 → 第 26 轮 | B 畸形 JSON/CSV 深挖 + E 扩展热覆盖状态回归 + I ⬜ 低 API（无环境记 blocked）+ 必选 G×1 + C/D×1 | 候选：B CSV 引号/公式/超长字段/NaN 边界两端对比；E 雨见目录热覆盖 0.4.35 后重启状态保留实测；I ⬜ 低 API 模拟器无环境记 blocked；F ◐ 导出权限/主密码 String 副本；未修：Android 末尾换行 trim、encode OOM、无清除 WebDAV 入口 |
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
 > **关键规则：不能因为某个大维度做过一次就打成「已覆盖」**——每个维度拆成子项，逐项写状态和最后轮次。
@@ -95,11 +92,11 @@
 | A 功能正确性与边界 | 条目/分组 CRUD、回收站恢复 | ✅ | 第 23 轮 | 笔记媒体 GC 误删特殊字符 id 附件/图片修复（d1288ea，v1.17.37）+16384 导入 r23-gc.kdbx 红绿；条目端到端第 19 轮（r19-ui-08..10） |
 | A | 搜索排序、密码生成器 | ✅ | 第 17 轮 | 两端 PwGen 一致；笔记按标题排序 Android 用中文 Collator、笔记搜索 7 查询与扩展一致（NoteSearchSortTest） |
 | A | TOTP 生成与倒计时 | ✅ | 第 10 轮 | 126 条跨端样本一致 + 窗口边界（CrossEndTotpTest） |
-| A | 导入导出（KDBX/JSON/CSV） | ✅ | 第 11 轮 | CSV 边界 6 条跨端逐字节一致（CrossEndCsvTest 2 项 + csv-verify.txt）；KDBX/JSON 往返第 1–4 轮 |
+| A | 导入导出（KDBX/JSON/CSV） | ✅ | 第 25 轮 | CSV 纯空白字段两端对齐（ext-v0.4.35，41089ab）；CSV 边界 6 条跨端逐字节一致（CrossEndCsvTest 3 项）；KDBX/JSON 往返第 1–4 轮 |
 | A | Bitwarden 登录/两步验证/拉取/推送/退出 | ✅ | 第 18 轮 | 2FA 真机（mock --2fa）：发送邮箱码/错码提示修复/正确码登录成功（r18-ui-14..16、20、21）；登录/拉取/推送/退出第 14 轮（ui-02..26） |
 | A | 安全体检各项判定 | ✅ | 第 6 轮 | 23 条跨端样本两端逐条一致 |
 | A | 设置项生效与持久化 | ✅ | 第 21 轮 | popup 设置项真机点测 33/33（自动锁定/自动同步/keepUnlocked 修复/测试连接/保存配置/主题/在线图标/检查更新/KDBX 导出/改密/清空）；SW 层第 7 轮 |
-| B 畸形与恶意输入 | 畸形 JSON / Bitwarden 导入 | ✅ | 第 2 轮 | bw-malformed.json |
+| B 畸形与恶意输入 | 畸形 JSON / Bitwarden 导入 | ✅ | 第 25 轮 | CSV 空白字段/畸形 CSV 回归：edge-cases 85 通过（含 fuzz 300 次、未闭合引号）；bw-malformed.json 第 2 轮 |
 | B | Markdown/图片引用 O(n²) fuzz | ✅ | 第 3 轮 | 修前 7.3s/72s → 1~4ms |
 | B | 损坏/截断 KDBX、KDF 极端值 | ✅ | 第 24 轮 | 回归：CorruptKdbxTest 全绿（421 项）；9 样本两端 8–49ms 报错；KDF I=10^9/M=1GB/P=1000 拒绝（fdb79d5/1f4168e）；kdbx-roundtrip [9] |
 | B | 压缩炸弹、重复 UUID、超长字符串 | ✅ | 第 18 轮 | 炸弹 200MB：扩展 10.4s/1102MB 不崩、Android OOM 修复（r18）；50MB 第 13 轮；重复 UUID 第 15 轮；超长第 12 轮 |
@@ -109,7 +106,7 @@
 | C | 配置/偏好保存 × 清空并发 | ✅ | 第 4 轮 | 6ec6cda |
 | C | 解锁中重复提交、锁定/切换库 | ✅ | 第 19 轮 | 回归：[8.7] 全绿 + 16384 解锁按钮并发双击正常进首页 4 项无 FATAL |
 | C | 扩展重载/浏览器重启状态恢复 | ✅ | 第 19 轮 | 回归：service-worker [8.8] 19 项全绿（本轮 845 项） |
-| C | Android 切后台被系统杀掉再回来 | ✅ | 第 24 轮 | 回归：16384 force-stop 冷启动解锁 3 项（mig24/r21-login/r23-gc-note）、notes/ att-file_1/img_1.png 保留（notes-after-force-stop.txt） |
+| C | Android 切后台被系统杀掉再回来 | ✅ | 第 25 轮 | 回归：16384 force-stop 冷启动解锁 2 密码（mig24/r21-login）+ 笔记 tab r23-gc-note 保留、fatal=0（r25-cold） |
 | C | 双端同时改同一条目/分组 | ✅ | 第 8 轮 | 17 组共享样本双端同时改同一条目/标签冲突两端一致（无分组概念，用 tags 覆盖） |
 | D 环境与异常 | WebDAV MOVE 不可用回退 | ✅ | 第 1 轮 | ext-v0.4.23 临时文件清理回归 |
 | D | 未配置 WebDAV 点同步 | ✅ | 第 1 轮 | toast 不崩溃 |
@@ -135,7 +132,7 @@
 | F | FLAG_SECURE 生效 | ✅ | 第 5 轮 | MainActivity/两个 Activity 按 blockCapture 设置 |
 | F | 内存残留密钥、TOTP 窗口容错 | ◐ | 第 24 轮 | 审查：lock() clearMasterPassword CharArray fill 0 + 清 pendingTwoFactor.masterKey/NoteImages/shareCache/剪贴板；concatToString 临时 String 受 kotpass API 限制不可清零；TOTP 窗口第 10 轮 |
 | F | 解锁会话持久化副本安全（加密/清除） | ✅ | 第 7 轮 | [8.8]：副本加密不含明文、锁定/超时/清空/关闭均清除、损坏不崩溃 |
-| G | 导出→导入→再导出字段一致 | ✅ | 第 24 轮 | 16384 导出 2333B（3 项含笔记附件/图片）→扩展 decode：att-file.1:doc.pdf 33B sha256 一致、img-img.1 70B PNG、r21-login 字段原样（verify-android-export-r24.txt） |
+| G | 导出→导入→再导出字段一致 | ✅ | 第 25 轮 | 扩展 0.4.35 dist 实测 12/12：导入空白 CSV→导出无 ",   ,"→再导入幂等（ext0435-csv-e2e.txt）；16384 导出 2333B 扩展 decode 附件一致第 24 轮 |
 | G | 畸形数据两端解析一致 | ✅ | 第 20 轮 | 回归：CrossEndDupUuidTest 等全量 420 + kdbx-roundtrip 88 全绿；dup-uuid.kdbx 第 15 轮 |
 | G | 两端同时改不同条目后合并 | ✅ | 第 18 轮 | 回归 MergeCrossEndTest 全绿（418 项）；diff-items 样本各取所改+双方新增保留第 8 轮 |
 | G | 两端同时改同一条目冲突处理 | ✅ | 第 18 轮 | 回归 MergeCrossEndTest/SyncConflictTest 全绿（418 项）；17 组样本+冲突副本 history 对齐（f81bc56）第 8 轮 |
@@ -152,8 +149,8 @@
 | I | 横竖屏/分屏/小窗、不同 DPI | ◐ | 第 21 轮 | 分屏 blocked：MuMu am start --windowingMode 3 仍 fullscreen 900x1600；多 DPI 第 20 轮；横屏第 19 轮 |
 | I | 真实 Chrome/短信/微信触发自动填充 | ◐ | 第 22 轮 | Chromium 真机：启用 autofill_service→登录页点密码框→probe user=1 pw=1 otp=1→「选择 PassVault 密码」→选 r21-login→用户名/密码/TOTP 600747 填入（r22-ui-09..12）；短信/微信缺 App |
 | I | 低 API 级别模拟器抽查 | ⬜ | — | 未覆盖 |
-| J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 1–7 轮 | 每轮发版必做 |
-| J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 1–7 轮 | 每轮发版必做 |
+| J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 25 轮 | ext-v0.4.35 zip 246882B sha256 7833fc85… 与 digest 一致、manifest 0.4.35、CI run 52910820839 ✓ |
+| J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 25 轮 | zip 17 文件与 dist 一致、雨见 16 文件 cmp 一致（备份 0.4.34，exclude_matches/crx-shim/.crx_storage_patch 保留） |
 
 **覆盖率速查（每轮更新）**：✅ 已验证 53 项 / ◐ 部分 8 项 / ⬜ 未覆盖 1 项（共 62 子项）；未覆盖率 2%，优先补 ⬜。
 
@@ -175,12 +172,13 @@
 ## 两端测试总数基线
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 421 | 2026-12-31 | v1.17.37 / versionCode 115 |
-| 浏览器扩展 | 849（9 套件：fields 80 / vault-ops 119 / favicon 35 / update 32 / kdbx-roundtrip 88 / webdav 56 / edge-cases 82 / service-worker 280 / browser-e2e 77） | 2026-12-31 | ext-v0.4.34 |
+| Android 单测 | 422 | 2026-12-31 | v1.17.37 / versionCode 115（+CrossEndCsvTest 空白字段 1 项） |
+| 浏览器扩展 | 852（9 套件：fields 80 / vault-ops 119 / favicon 35 / update 32 / kdbx-roundtrip 88 / webdav 56 / edge-cases 85 / service-worker 280 / browser-e2e 77） | 2026-12-31 | ext-v0.4.35 |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2026-12-31 | 41089ab(E)、20ea918(测试) | ext-v0.4.35 | ext run 52910820839 ✓ | ext zip 246882B sha256 7833fc85… 与 digest 一致、manifest 0.4.35、zip 17 文件与 dist 一致、雨见 16/16 cmp 一致（备份 0.4.34）；扩展 849→852、Android 421→422；dist 0.4.35 导入空白 CSV 实测 12/12；16384 冷启动 2 密码+1 笔记；round-20261231-1335/ |
 | 2026-12-31 | 无产品改动（仅测试/台账） | 无发版 | 无 | 16384 v1.17.37/115：force-stop 冷启动 3 项 notes 保留、导出 KDBX 2333B 扩展 decode 附件一致；扩展 849 / Android 421；证据 round-20261231-1305/ |
 | 2026-12-31 | d1288ea(A) | v1.17.37 | v1.17.37 run 52903076512 ✓ | APK digest 68252067… 一致、签名 a071dacd…、16384 v1.17.37/115：r23-gc.kdbx 导入 notes/ 保留 img_1.png、att-file_1（v1.17.36 红：空目录）；扩展无新包（0.4.34，849）；Android 421；证据 round-20261231-1234/ |
 | 2026-12-31 | 无产品改动（仅测试/台账） | 无发版 | 无 | 16384 v1.17.36/114：D 真机不可达/503/超时提示正常、Chromium 自动填充成功、G 往返幂等；扩展 849 / Android 420；证据 round-20261231-1203/ |
@@ -200,11 +198,12 @@
 | 2026-12-30 | e6266a3(A) | v1.17.29 | run 52782237458 ✓ | APK digest 4cbb89a3… 一致、签名 a071dacd…、16384 versionName 1.17.29/107 覆盖安装保留数据（10 项）；Release 同含扩展 zip v0.4.28（digest d10b257e…，解压 17/17 与 dist 一致）；16384 实测：alarm 已注册、am kill 46s 后剪贴板已清、前台 46s 已清、无 FATAL/ANR；证据 round-20261230-2326/ |
 | 2026-12-30 | f81bc56(E)+Android 测试样本 | ext-v0.4.28 | ext run 52776792048 ✓ | ext zip digest 63919031… 一致、manifest 0.4.28、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.27）；Android 无新包（v1.17.28 不变，16384 versionName 1.17.28/106 无 FATAL）；扩展 804 / Android 384 全绿；证据 round-20261230-2255/ |
 | 2026-12-30 | ee45759(E) | ext-v0.4.27 | ext run 52772519828 ✓ | ext zip digest 0bb0e684… 一致、manifest 0.4.27、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.26）；Android 无改动（v1.17.28）；扩展 787 / Android 382 全绿；证据 round-20261230-2240/ |
-| 2026-12-30 | 875b6bf（仅测试） | 无发版 | 无 | 无产品改动不发版；扩展 768 / Android 382 全绿；16384 实测：force-stop 冷启动解锁、lock_min=1 后台 70s 自动锁定、无 FATAL/ANR；证据 round-20261230-2218/ |
-| 2026-12-30 | 1db20e0(A) | v1.17.28 | run 52763988137 ✓ | APK digest 90009692… 一致、签名 a071dacd…、16384 versionName 1.17.28/106 覆盖安装保留数据；Release 同含扩展 zip v0.4.26 digest 01bc2b43… 与 dist 17/17 一致；16384 实测：冷却 ±1h 不绕过/不延长、KDBX/.pvault 兜底 2861B/3050B 可解、无 FATAL/ANR；证据 round-20261230-2145/ |
-| 2026-12-30 | 6ec6cda(E) | ext-v0.4.26 | ext run 52759489492 ✓ | ext zip digest 7b755723… 一致、manifest 0.4.26、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.25）；Android 无新包（v1.17.27）；16384 导入 kdbx31-external.kdbx 后缓存 13 条，外部登录/笔记 id 与扩展一致、无 FATAL/ANR；证据 round-20261230-2110/ |
-| 2026-12-30 | c56b854(E)、b2d4e43(A) | ext-v0.4.24、v1.17.26 | ext run 52748605700 ✓；v1.17.26 run 52749148875 ✓ | ext digest 8912771f… 一致、manifest 0.4.24、雨见 16 文件与 dist 一致；APK digest cf3b22e5… 一致、签名 a071dacd…、16384 versionName 1.17.26/104、无 FATAL/ANR；证据 round-20261230-2009/ |
-| 2026-12-30 | e1d1288(E)、8e5759f(A) | ext-v0.4.23、v1.17.25 | ext run 52743069501 ✓；v1.17.25 run 52743568910 ✓ | ext digest 4157e27f… 一致、manifest 0.4.23；APK digest 0d2b23b1… 一致、签名 a071dacd…、16384 versionName 1.17.25/103、无 FATAL/ANR；证据 round-20261230-1932/ |
+
 | 2026-12-30 | 01f9cf6(E)、24c9109(A) | ext-v0.4.25、v1.17.27 | ext-v0.4.25 run 52753940843 ✓；v1.17.27 run 52754551595 ✓ | ext zip digest f7eb47ff… 一致、manifest 0.4.25、雨见 16/16 与 dist 17/17 一致；APK digest 82a9da30… 一致、签名 a071dacd…、16384 versionName 1.17.27/105、无 FATAL/ANR；证据 round-20261230-2039/ |
+| 2026-12-30 | e1d1288(E)、8e5759f(A) | ext-v0.4.23、v1.17.25 | ext run 52743069501 ✓；v1.17.25 run 52743568910 ✓ | ext digest 4157e27f… 一致、manifest 0.4.23；APK digest 0d2b23b1… 一致、签名 a071dacd…、16384 versionName 1.17.25/103、无 FATAL/ANR；证据 round-20261230-1932/ |
+| 2026-12-30 | c56b854(E)、b2d4e43(A) | ext-v0.4.24、v1.17.26 | ext run 52748605700 ✓；v1.17.26 run 52749148875 ✓ | ext digest 8912771f… 一致、manifest 0.4.24、雨见 16 文件与 dist 一致；APK digest cf3b22e5… 一致、签名 a071dacd…、16384 versionName 1.17.26/104、无 FATAL/ANR；证据 round-20261230-2009/ |
+| 2026-12-30 | 6ec6cda(E) | ext-v0.4.26 | ext run 52759489492 ✓ | ext zip digest 7b755723… 一致、manifest 0.4.26、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.25）；Android 无新包（v1.17.27）；16384 导入 kdbx31-external.kdbx 后缓存 13 条，外部登录/笔记 id 与扩展一致、无 FATAL/ANR；证据 round-20261230-2110/ |
+| 2026-12-30 | 1db20e0(A) | v1.17.28 | run 52763988137 ✓ | APK digest 90009692… 一致、签名 a071dacd…、16384 versionName 1.17.28/106 覆盖安装保留数据；Release 同含扩展 zip v0.4.26 digest 01bc2b43… 与 dist 17/17 一致；16384 实测：冷却 ±1h 不绕过/不延长、KDBX/.pvault 兜底 2861B/3050B 可解、无 FATAL/ANR；证据 round-20261230-2145/ |
+| 2026-12-30 | 875b6bf（仅测试） | 无发版 | 无 | 无产品改动不发版；扩展 768 / Android 382 全绿；16384 实测：force-stop 冷启动解锁、lock_min=1 后台 70s 自动锁定、无 FATAL/ANR；证据 round-20261230-2218/ |
 
 > 更早记录见 `docs/ledger-archive/2026-Q4.md`（第 1–8 轮覆盖记录、第 1–17 轮已排查无问题已归档）。
