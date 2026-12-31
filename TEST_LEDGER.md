@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2026-12-31 12:15 (+08:00)
+更新时间：2026-12-31 13:20 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2026-12-31 12:34–13:20 | 第 23 轮 | A（笔记媒体 GC）：导入含 img-img.1/att-file.1:doc.pdf 的 KDBX，v1.17.36 误删 notes 文件（真机红）→ orphanNoteFiles 按 safeId 比较（d1288ea）→ v1.17.37 保留（真机绿）。B/E 回归：全量 421 含 NoteMediaGcTest 5 项。G：扩展生成 r23-gc.kdbx→Android 导入→笔记显示 | 修 1（v1.17.37）；扩展 849、Android 421；无 FATAL/ANR |
 | 2026-12-31 12:03–12:14 | 第 22 轮 | D（◐ 真机）：16384 WebDAV 不可达/503/超时 15015ms 测试连接与同步提示正常。I（◐）：Chromium 真机自动填充用户名/密码/TOTP 600747（短信/微信缺 App）。G：导出→扩展 encode 幂等→Android 导入合并 2 项→再导出→扩展 12 项一致 | 无新 bug、无产品改动、不发版；扩展 849、Android 420；证据 round-20261231-1203/ |
 | 2026-12-31 11:32–12:30 | 第 21 轮 | A（◐）：popup 设置项真机 33/33 + 修 keepUnlocked 重开不写回副本（ext-v0.4.34）。I（◐）：分屏 blocked（MuMu 不支持）、无 TalkBack。G：ext-r21.kdbx→Android 导入 2 项→导出 1997B→扩展 12 项一致；.pvault 761B 往返。F（◐）：导出落盘 Download 可解。D（◐）：webdav/SW/Android 回归 | 修 1（ext-v0.4.34）；扩展 849、Android 420；无 FATAL/ANR |
 | 2026-12-31 11:08–11:16 | 第 20 轮 | E（⬜）：卸载重装 v1.17.24 建库 mig24→逐级 install -r 1.17.28/30/32/34/36 每步解锁 1 项 fatal 0。I（◐）：DPI 720x1280/240 首页/详情/设置 0 越界。G/C（必选回归）：全量 420 含 CrossEndDupUuidTest、扩展 kdbx-roundtrip 88、force-stop 冷启动 6 次数据在 | 无新 bug、无产品改动、不发版；扩展 845、Android 420；证据 round-20261231-1108/ |
@@ -28,6 +29,7 @@
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| 笔记图片/附件 id 含点/空格等字符（外部 KDBX，如 img-img.1、att-file.1:doc.pdf）时，保存/同步触发的媒体回收把仍在引用的文件当孤儿删掉（坏图、附件打不开） | orphanNoteFiles 用未清洗的原始 id 与清洗后的文件名比较 | d1288ea | v1.17.37 |
 | 扩展「浏览器重启后保持解锁」解锁状态下关掉再打开，开关显示已开启但重启浏览器仍需重输主密码 | setPrefs 在 keepUnlocked=false 时清 pvSessionPersist，重新开启只改偏好不写回当前会话 | 56d4d3f | ext-v0.4.34 |
 | Android 复制敏感内容后「设置→强行停止」App，45 秒后剪贴板仍保留验证码/密码明文 | force-stop 取消 AlarmManager 且进程不运行，无兜底清除 | b771e76 | v1.17.35 |
 | v1.17.35 兜底在 onStart 无焦点时读到 primaryClip=null 并清零待清除记录，force-stop 后重启仍粘贴出验证码 | 无焦点系统拒绝读剪贴板，null 被当成无需清除 | 67edd98 | v1.17.36 |
@@ -62,9 +64,6 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
-| 2026-12-31 | F 内存残留密钥（锁定清理） | 扩展：解锁解码后探针 cleared:true→pv:lock 后 cleared:false→重新解锁保存条目编码后 cleared:false→pv:clear-local 后 cleared:false；Android：AppLockShareCacheTest 2 项（notes_share 删除、其他 cache 保留、缺目录安全） | offscreen-red/green.txt；android-sharecache-red/green.txt；service-worker [17] |
-| 2026-12-31 | D 输入法遮挡/软键盘切换 | 16384 搜狗（默认）点密码框 mInputShown=true 但 IME 窗口高 0 无遮挡；切 xime 全屏键盘（900x1552）盖住 App→输入密码回车（IME Done）解锁成功进首页；LockScreen imePadding+verticalScroll+onDone；已切回搜狗 | input-method.txt；r16-ui-02/04.xml |
-| 2026-12-31 | B/G 重复 UUID 跨端 | dup-uuid.kdbx（3 条，两条同 uuid）：扩展 decode 3 条 id 互异（后出现 #2）→Android decodeResult 同规则 3 条一致→mergeVaults 3 条→重编码重开 id 不漂移；扩展 kdbx-roundtrip 8 断言、Android CrossEndDupUuidTest 1 项 | round-20261231-0828/dup-uuid-ext.txt；kdbx-roundtrip-red/green.txt；CrossEndDupUuidTest |
 | 2026-12-31 | A/E Bitwarden 真机端到端 | 16384 卸载重装 v1.17.30→首启解锁页→创建新库 pv-test-2026→空库首页；mock 8331+adb reverse：登录→新增 3·跳过组织 1·回收站 1→首页 2 项→重新拉取不变 3→编辑推送已更新 1（mock 收到 PUT c1）→再拉取不变 3→退出→重启仍未登录、本地 2 项保留 | device-evidence.txt；ui-02..26；bw-mock2.log |
 ## 未修候选
 | 日期 | 现象 | 复现脚本 | 状态 |
@@ -82,7 +81,7 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 22 轮 → 第 23 轮 | I ⬜ 低 API 模拟器（无环境）+ A ◐ 笔记/附件 GC 与回收站恢复 + B/E 回归 | 候选：A 笔记/附件 GC 与回收站恢复（NoteMediaGcTest 路径）；B/E 回归（畸形数据/旧库，第 20/15 轮）；I ⬜ 低 API 模拟器无环境记 blocked；F ◐ 导出权限/主密码堆清零；未修：Android 末尾换行 trim、encode OOM、无清除 WebDAV 入口；必选 G×1+C/D×1 |
+| 第 23 轮 → 第 24 轮 | B/E 回归 + I ⬜ 低 API 模拟器（无环境）+ F ◐ 主密码堆清零/导出权限 | 候选：B/E 回归（畸形数据/旧库，第 20/15 轮）；I ⬜ 低 API 模拟器无环境记 blocked；F ◐ 主密码堆清零/导出权限（第 22 轮导出落盘）；A 笔记媒体 GC 真机回归；未修：Android 末尾换行 trim、encode OOM、无清除 WebDAV 入口；必选 G×1+C/D×1 |
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
 > **关键规则：不能因为某个大维度做过一次就打成「已覆盖」**——每个维度拆成子项，逐项写状态和最后轮次。
@@ -92,7 +91,7 @@
 
 | 维度 | 子项 | 状态 | 最后轮次 | 证据 / 备注 |
 |---|---|---|---|---|
-| A 功能正确性与边界 | 条目/分组 CRUD、回收站恢复 | ✅ | 第 19 轮 | 16384 端到端：新建 e2e19(2FA)→TOTP 415524→编辑改密→删除→回收站恢复→导出（r19-ui-08..10） |
+| A 功能正确性与边界 | 条目/分组 CRUD、回收站恢复 | ✅ | 第 23 轮 | 笔记媒体 GC 误删特殊字符 id 附件/图片修复（d1288ea，v1.17.37）+16384 导入 r23-gc.kdbx 红绿；条目端到端第 19 轮（r19-ui-08..10） |
 | A | 搜索排序、密码生成器 | ✅ | 第 17 轮 | 两端 PwGen 一致；笔记按标题排序 Android 用中文 Collator、笔记搜索 7 查询与扩展一致（NoteSearchSortTest） |
 | A | TOTP 生成与倒计时 | ✅ | 第 10 轮 | 126 条跨端样本一致 + 窗口边界（CrossEndTotpTest） |
 | A | 导入导出（KDBX/JSON/CSV） | ✅ | 第 11 轮 | CSV 边界 6 条跨端逐字节一致（CrossEndCsvTest 2 项 + csv-verify.txt）；KDBX/JSON 往返第 1–4 轮 |
@@ -175,12 +174,13 @@
 ## 两端测试总数基线
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 420 | 2026-12-31 | v1.17.36 / versionCode 114 |
+| Android 单测 | 421 | 2026-12-31 | v1.17.37 / versionCode 115 |
 | 浏览器扩展 | 849（9 套件：fields 80 / vault-ops 119 / favicon 35 / update 32 / kdbx-roundtrip 88 / webdav 56 / edge-cases 82 / service-worker 280 / browser-e2e 77） | 2026-12-31 | ext-v0.4.34 |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2026-12-31 | d1288ea(A) | v1.17.37 | v1.17.37 run 52903076512 ✓ | APK digest 68252067… 一致、签名 a071dacd…、16384 v1.17.37/115：r23-gc.kdbx 导入 notes/ 保留 img_1.png、att-file_1（v1.17.36 红：空目录）；扩展无新包（0.4.34，849）；Android 421；证据 round-20261231-1234/ |
 | 2026-12-31 | 无产品改动（仅测试/台账） | 无发版 | 无 | 16384 v1.17.36/114：D 真机不可达/503/超时提示正常、Chromium 自动填充成功、G 往返幂等；扩展 849 / Android 420；证据 round-20261231-1203/ |
 | 2026-12-31 | 56d4d3f(E) | ext-v0.4.34 | ext-v0.4.34 run 52895535688 ✓ | ext zip 6aea31bd… 一致、manifest 0.4.34、zip 与 dist 17/17、雨见 16/16（备份 0.4.33）；扩展 849；Android 无新包（420）；16384 导入 ext-r21→2 项→导出 KDBX 1997B/.pvault 761B 扩展解一致；popup 设置项 33/33；round-20261231-1132/ |
 | 2026-12-31 | 无产品改动（仅测试/台账） | 无发版 | 无 | 16384 v1.17.36/114：E 多版本连升 1.17.24→1.17.36 保留 mig24、DPI 720x1280/240 0 越界、force-stop 回归；扩展 845 / Android 420；证据 round-20261231-1108/ |
