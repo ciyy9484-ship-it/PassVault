@@ -427,7 +427,8 @@ object Interop {
     private fun fav(f: Boolean) = if (f) "1" else "0"
 
     private fun csvEscape(v: String): String {
-        val raw = v.replace("\r\n", "\n")
+        // parseCsv 会把所有 \r 归一成 \n；导出时先归一，裸 \r 不会破坏行结构
+        val raw = v.replace("\r\n", "\n").replace("\r", "\n")
         // Excel / LibreOffice 会把以 = + - @ 开头的单元格当公式执行（CSV 注入）：
         // 前置一个 ' 中和；导入时再剥掉，保证本应用内往返数据不变
         val s = if (raw.isNotEmpty() && raw[0] in "=+-@") "'$raw" else raw
@@ -456,7 +457,8 @@ object Interop {
                         if (i + 1 < s.length && s[i + 1] == '"') { field.append('"'); i++ } else inQuotes = false
                     } else field.append(c)
                 }
-                c == '"' -> inQuotes = true
+                // 只有字段开头的引号才是引用包裹；未加引号字段中间的裸引号按字面保留（RFC 4180）
+                c == '"' && field.isEmpty() -> inQuotes = true
                 c == ',' -> { cur += field.toString(); field = StringBuilder() }
                 c == '\n' -> { cur += field.toString(); field = StringBuilder(); if (cur.any { it.isNotBlank() }) rows += cur; cur = mutableListOf() }
                 else -> field.append(c)

@@ -7,6 +7,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /**
@@ -76,5 +77,32 @@ class CrossEndCsvTest {
         assertEquals("空白字段应被删除（与扩展一致）", 2, items.size)
         assertEquals(mapOf("url" to "https://example.com/login", "password" to "secret123"), items[0].fields)
         assertEquals(mapOf("url" to "https://example.com/2"), items[1].fields)
+    }
+
+    @Test
+    fun `bare quote in unquoted csv field stays literal and does not swallow rows`() {
+        // 未加引号字段中间的裸引号按字面保留（RFC 4180），不能开启引用模式把后续行吞进同一字段
+        val csv = listOf(
+            "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp",
+            ",x,login,a\"b,,,0,,u,p,",
+            ",y,login,second,,,0,,u2,p2,",
+        ).joinToString("\n") + "\n"
+        val items = Interop.importCsv(csv)
+        assertEquals("裸引号字段不能吞掉后续行", 2, items.size)
+        assertEquals("a\"b", items[0].title)
+        assertEquals("second", items[1].title)
+        assertEquals("u2", items[1].fields["username"])
+    }
+
+    @Test
+    fun `bare carriage return in exported csv field is normalized and round trips`() {
+        // parseCsv 把所有 \r 归一为 \n；导出时也归一，裸 \r 不再把一条记录拆成两条
+        val item = VaultItem(id = "cr", title = "a\rb", fields = mutableMapOf("username" to "u", "password" to "p"))
+        val csv = Interop.exportCsv(Vault(items = mutableListOf(item)))
+        assertFalse("导出 CSV 不含裸 \\r", csv.contains('\r'))
+        val back = Interop.importCsv(csv)
+        assertEquals("裸 \\r 归一为 \\n 后往返仍是 1 条", 1, back.size)
+        assertEquals("a\nb", back.single().title)
+        assertEquals("u", back.single().fields["username"])
     }
 }

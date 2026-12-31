@@ -100,6 +100,41 @@ class InteropFolderTest {
     }
 
     @Test
+    fun `iso timestamps require an explicit offset like the extension`() {
+        // 与扩展端 parseIsoMillis 对齐：只认带显式时区的 ISO 8601 日期时间。
+        // 无时区 / 仅日期 / 非 ISO 写法两端都按 0（没有时间戳）处理，避免跨端时间戳不一致和本机时区漂移。
+        fun created(raw: String): Long {
+            val json = """{"encrypted":false,"items":[{"id":"t","type":1,"name":"n","login":{"username":"u"},"creationDate":"$raw","revisionDate":"$raw"}]}"""
+            return Interop.importBitwardenJson(json).single().createdAt
+        }
+        assertEquals(1704067200000L, created("2024-01-01T00:00:00.000Z"))
+        assertEquals(1704038400000L, created("2024-01-01T00:00:00+08:00"))
+        assertEquals(0L, created("2024-01-01T00:00:00+0800"))
+        assertEquals(1704038400000L, created("2024-01-01T00:00:00+08"))
+        assertEquals(1704067200000L, created("2024-01-01T00:00Z"))
+        assertEquals(1704067200123L, created("2024-01-01T00:00:00.123456789Z"))
+        assertEquals(1704002400000L, created("2024-01-01T00:00:00+18:00"))
+        assertEquals(1704002400000L, created("2024-01-01T00:00:00+18"))
+        assertEquals(1704132000000L, created("2024-01-01T00:00:00-18:00"))
+        assertEquals(1704067200000L, created("2024-01-01t00:00:00z"))
+        assertEquals(1704153600000L, created("2024-01-01T24:00:00Z"))
+        assertEquals(1704153600000L, created("2024-01-01T24:00:00.000Z"))
+        assertEquals(1704124800000L, created("2024-01-01T24:00:00+08:00"))
+        assertEquals(0L, created("2024-01-01T24:00Z"))
+        assertEquals(0L, created("2024-01-01T24:00+08:00"))
+        assertEquals(0L, created("2024-01-01T24:00:00.123Z"))
+        assertEquals(0L, created("1970-01-01T00:00:00Z"))
+        assertEquals(-86400000L, created("1969-12-31T00:00:00Z"))
+        assertEquals(0L, created("2024-01-01T00:00:00"))
+        assertEquals(0L, created("2024-01-01"))
+        assertEquals(0L, created("2024/01/01"))
+        assertEquals(0L, created("2024-02-30T00:00:00Z"))
+        assertEquals(0L, created("2024-01-01T24:30:00Z"))
+        assertEquals(0L, created("2024-01-01T00:00:00+19:00"))
+        assertEquals(0L, created("2024-01-01T00:00:00+18:30"))
+    }
+
+    @Test
     fun `bitwarden json card and identity are imported as custom entries`() {
         val json = """
             {"encrypted":false,"items":[
