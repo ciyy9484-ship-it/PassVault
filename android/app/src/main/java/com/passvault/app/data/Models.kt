@@ -65,7 +65,7 @@ internal enum class NoteSort(val label: String) {
             } else updated
             Updated -> updated
             Created -> compareByDescending { it.createdAt }
-            Title -> compareBy { it.title }
+            Title -> compareBy(java.text.Collator.getInstance(java.util.Locale.CHINA)) { it.title }
         }.thenBy { it.id }
     }
 }

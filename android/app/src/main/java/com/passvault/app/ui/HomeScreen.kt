@@ -1149,14 +1149,7 @@ private fun NoteGrid(
         val notes = vault?.items.orEmpty().filter { !it.deleted && it.type in NOTES_TYPES }
         notes.filter { filter == "all" || it.type == filter }
             .filter { !onlyFav || it.favorite }
-            .filter {
-                q.isBlank() || listOf(
-                    it.title,
-                    itemSummary(it),
-                    it.tags.joinToString(" "),
-                    it.fields.values.joinToString(" "),
-                ).joinToString(" ").lowercase().contains(q)
-            }
+            .filter { noteMatchesQuery(it, q) }
             .sortedWith(sort.comparator(notes.any { it.noteOrder != null }))
     }
     if (list.isEmpty()) {
@@ -1309,4 +1302,17 @@ private fun NoteCard(item: VaultItem, modifier: Modifier) {
             }
         }
     }
+}
+
+/** 笔记搜索：标题 + 摘要（正文前 60 字原文）+ 标签 + 正文纯文本，与扩展 matchQuery 一致；不搜 isMarkdown/atts 等内部字段 */
+internal fun noteMatchesQuery(item: VaultItem, q: String): Boolean {
+    val query = q.trim().lowercase()
+    if (query.isBlank()) return true
+    val hay = listOf(
+        item.title,
+        itemSummary(item),
+        item.tags.joinToString(" "),
+        Md.plain(item.fields["content"].orEmpty()),
+    ).joinToString(" ").lowercase()
+    return hay.contains(query)
 }

@@ -1,3 +1,16 @@
+# PassVault v1.17.33
+
+笔记页「按标题」排序改用中文 Collator（与密码页「按名称」同口径），中文/英文/数字混排不再按 UTF-16 码点排；笔记搜索改为「标题 + 摘要 + 标签 + 正文纯文本」，不再搜 isMarkdown/atts 等内部字段与正文 Markdown 原文，与扩展端 matchQuery 一致。
+
+## 修复
+
+- **笔记「按标题」排序未用中文 Collator**：`NoteSort.Title -> compareBy { it.title }` 走 String.compareTo（UTF-16 码点），中文标题按码点排（中文 < 测试）而非拼音（测试 < 中文），且与密码页（`passwordSortComparator` 用 `Collator.getInstance(Locale.CHINA)`）和扩展端（`Intl.Collator('zh-CN')`）顺序不一致。现在 `NoteSort.Title` 同样用中文 Collator，再按 id 兜底。
+- **笔记搜索搜到内部字段与 Markdown 原文**：Android 笔记搜索用 `it.fields.values`（包含 `isMarkdown=1`、`atts` JSON 与 content 原文的 `#`/`**` 等标记），搜「1」会命中所有笔记、搜 Markdown 标记也会命中；扩展 `matchQuery` 搜「标题 + 摘要（正文前 60 字原文）+ 标签 + md.plain(正文)」。现在抽出 `noteMatchesQuery` 与扩展同口径。
+
+## 测试
+
+- Android 单测 411 → 413 项全过：新增 `NoteSearchSortTest` 2 项（笔记按标题排序 == 中文 Collator 排序；笔记搜索 7 个查询与扩展 r17-probe 输出逐条一致）。修前红：排序断言失败（expected `[10 条, Alpha, 测试, 中文]` but was `[10 条, Alpha, 中文, 测试]`）。
+
 # PassVault v1.17.32
 
 手动锁定保险库时一并清除打开附件写到 cache/notes_share 的解密明文副本（之前只在回前台/启动/清空数据时清，手动锁定后明文仍留在 cache 目录）。
