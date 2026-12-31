@@ -739,6 +739,38 @@ async function step15_bom_protected_text() {
   assert(it2.fields.password === '\uFEFF', '再保存往返 BOM 密码仍保留（幂等）');
 }
 
+async function step16_proto_type_fields() {
+  console.log('\n[16] type/字段键为原型属性名（__proto__/constructor/toString）');
+  const fs = await import('node:fs');
+  const protoFields = JSON.parse('{"username":"proto-u","password":"proto-p","__proto__":"proto-val"}');
+  const vault = {
+    app: 'passvault', format: 1, rev: 1, updatedAt: Date.now(),
+    items: [
+      { id: 'proto-type-1', type: '__proto__', title: '原型键类型', favorite: false, tags: [], deleted: false, createdAt: 1, updatedAt: 2, fields: protoFields, entries: [] },
+      { id: 'proto-type-2', type: 'constructor', title: '构造器类型', favorite: false, tags: [], deleted: false, createdAt: 1, updatedAt: 2, fields: { username: 'ctor-u', password: 'ctor-p' }, entries: [] },
+      { id: 'proto-type-3', type: 'toString', title: '字符串化类型', favorite: false, tags: [], deleted: false, createdAt: 1, updatedAt: 2, fields: { username: 'str-u', password: 'str-p' }, entries: [] },
+    ],
+  };
+  const bytes = await kdbx.encode(vault, PASSWORD);
+  const back = await kdbx.decode(bytes, PASSWORD);
+  const it = back.items.find((i) => i.id === 'proto-type-1');
+  assert(!!it, 'type="__proto__" 条目编码后可解码');
+  assert(it.type === '__proto__', 'type="__proto__" 原样保留（Android 端同）');
+  assert(Object.prototype.hasOwnProperty.call(it.fields, '__proto__') && it.fields['__proto__'] === 'proto-val', 'fields["__proto__"] 自定义字段往返保留');
+  const it2 = back.items.find((i) => i.id === 'proto-type-2');
+  assert(!!it2 && it2.type === 'constructor', 'type="constructor" 条目保留');
+  const it3 = back.items.find((i) => i.id === 'proto-type-3');
+  assert(!!it3 && it3.type === 'toString', 'type="toString" 条目保留');
+  // 共享跨端样本（Android ProtoTypeKeyTest 读同一份）：interop/kdbx-proto-type.kdbx
+  const sharedPath = path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/kdbx-proto-type.kdbx');
+  const rawShared = fs.readFileSync(sharedPath);
+  const sharedAb = rawShared.buffer.slice(rawShared.byteOffset, rawShared.byteOffset + rawShared.byteLength);
+  const sharedVault = await kdbx.decode(sharedAb, PASSWORD);
+  assert(sharedVault.items.length === 2, '共享样本解码保留 2 条（实际 ' + sharedVault.items.length + '）');
+  const sp = sharedVault.items.find((i) => i.id === 'proto-type-1');
+  assert(!!sp && sp.type === '__proto__' && sp.fields['__proto__'] === 'proto-val', '共享样本 type/字段原型键两端同读');
+}
+
 async function main() {
   const fs = await import('node:fs');
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -757,6 +789,7 @@ async function main() {
   await step13_zero_timestamps();
   await step14_zero_created_updated_nonzero();
   await step15_bom_protected_text();
+  await step16_proto_type_fields();
   console.log('\n全部交叉验证通过 ✅');
 }
 

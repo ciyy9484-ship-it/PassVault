@@ -153,6 +153,12 @@
   // 纯文本标准字段写入 KDBX XML，Android 端 kotpass 会 trim 两端空白：扩展端保存时同样 trim
   const PLAIN_TEXT_KEYS = ['username', 'url', 'notes', 'content'];
 
+  // 外部键可能是 "__proto__"：普通赋值会改原型而不是建自有属性，字段会丢
+  function putOwn(obj, key, value) {
+    if (key === '__proto__') Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true });
+    else obj[key] = value;
+  }
+
   function trimPlainFields(fields) {
     const out = {};
     for (const k of Object.keys(fields || {})) {
@@ -161,7 +167,7 @@
       const key = sanitizeText(k);
       let clean = sanitizeText(v);
       if (PLAIN_TEXT_KEYS.includes(key)) clean = clean.trim();
-      out[key] = clean;
+      putOwn(out, key, clean);
     }
     return out;
   }
@@ -170,7 +176,7 @@
     const out = {};
     for (const [k, v] of Object.entries(trimPlainFields(fields))) {
       if (v === '') continue;
-      out[k] = v;
+      putOwn(out, k, v);
     }
     return out;
   }
@@ -189,7 +195,7 @@
       createdAt: item.createdAt || 0,
       updatedAt: item.updatedAt || 0,
       noteOrder: item.noteOrder == null ? null : item.noteOrder,
-      fields: Object.assign({}, f),
+      fields: { ...f },
       entries: (item.entries || []).map((e) => ({ key: e.key || '', value: e.value || '', secret: !!e.secret })),
       history: parseHistory(f.history),
       atts: t.parseAtts(f.atts),

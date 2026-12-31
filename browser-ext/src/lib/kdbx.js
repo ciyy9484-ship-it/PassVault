@@ -40,13 +40,21 @@
   const NOTE_TYPES = new Set(['note']);
   const OTHER_TYPES = new Set(['panel', 'vps', 'domain', 'cert', 'custom']);
 
-  // 内置敏感字段：Android 端会把它们以受保护字符串写入，并在 customData 记录实际键名
-  const PROTECTED_TYPE_FIELDS = {
+  // 内置敏感字段：Android 端会把它们以受保护字符串写入，并在 customData 记录实际键名。
+  // 用无原型对象：type 来自导入数据，可能是 "__proto__"/"constructor"/"toString"，普通对象的
+  // 原型链属性会让 for...of 抛 TypeError（导出直接失败、解码整条被跳过）
+  const PROTECTED_TYPE_FIELDS = Object.assign(Object.create(null), {
     card: ['cardNumber', 'cvv', 'pin'],
     bank: ['accountNumber'],
     identity: ['documentNumber'],
-  };
+  });
   const PROTECTED_KEY_PREFIX = 'PV_Protected_';
+
+  // 外部键（fields 键名）可能是 "__proto__"：普通赋值会改原型而不是建自有属性，字段会丢
+  function putOwn(obj, key, value) {
+    if (key === '__proto__') Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true });
+    else obj[key] = value;
+  }
 
   // ---------- 工具 ----------
 
@@ -300,7 +308,7 @@
     for (const k of Object.keys(f)) {
       if (standard.has(k) || k === 'isMarkdown') continue;
       if (f[k] == null || String(f[k]) === '') continue;
-      extra[k] = typeof f[k] === 'string' ? sanitizeXmlText(f[k]) : f[k];
+      putOwn(extra, k, typeof f[k] === 'string' ? sanitizeXmlText(f[k]) : f[k]);
     }
     if (typeof item.noteOrder === 'number') extra[DATA_NOTE_ORDER] = String(item.noteOrder);
 
@@ -585,7 +593,7 @@
 
     for (const k of Object.keys(extra)) {
       if (k === DATA_NOTE_ORDER || k === DATA_ENTRIES) continue;
-      fields[k] = extra[k];
+      putOwn(fields, k, extra[k]);
     }
 
     // 只还原带映射的内置敏感字段

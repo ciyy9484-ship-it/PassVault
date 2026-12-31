@@ -1,3 +1,17 @@
+# PassVault v0.4.48
+
+浏览器扩展 KDBX 编解码修复：条目 `type` 为 `__proto__`/`constructor`/`toString` 等原型属性名，或自定义字段键为 `__proto__` 时，不再导出失败、丢条目。
+
+## 修复
+
+- **`kdbx.js` 用普通对象按 `type` 查内置敏感字段（`PROTECTED_TYPE_FIELDS[type]`）**：`type` 来自导入数据（`.pvault`/KDBX customData），为 `__proto__`/`constructor`/`toString`/`hasOwnProperty` 等原型链属性名时取到非可迭代对象，`for...of` 抛 `TypeError: ... is not iterable`——导出 KDBX 直接失败（含 `.pvault` 导入时编码缓存失败），解码时整条被跳过丢数据；Android 端用 Map 查找保留条目，两端不一致。改为无原型对象（`Object.assign(Object.create(null), ...)`），三处查找（encode/decode/isProtectedMapped）同时生效。
+- **`fields["__proto__"]` 自定义字段键被普通对象赋值吞掉**：`vaultops.js` 的 `trimPlainFields`/`cleanFields`、`itemDetail`（`Object.assign`）与 `kdbx.js` 的 encode `extra[k]` / decode `fields[k]` 会把 `__proto__` 键当原型赋值而不是自有属性，字段丢失（Android LinkedHashMap 保留）。新增 `putOwn` 用 `Object.defineProperty` 写自有属性，`itemDetail` 改对象展开。
+
+## 测试
+
+- 扩展 9 套件 1054 → 1063 项全通过（`kdbx-roundtrip` step16 7 项、`service-worker` 2 项）；Android 单测 475 → 476 项全通过（新增 `ProtoTypeKeyTest` 1 项，读共享样本 `interop/kdbx-proto-type.kdbx`）。
+- 反向验证：回退 `kdbx.js`/`vaultops.js` 修复后 `kdbx-roundtrip` 抛 `object is not iterable`、`service-worker` 2 项失败，恢复后全绿（证据 round-20270101-0604/reverse-verification.txt）。
+
 # PassVault v1.17.59
 
 Android KDBX 编码导出路径补 OOM 防护：大库导出/同步/改主密码编码内存不足时提示错误，不再闪退。

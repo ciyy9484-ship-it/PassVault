@@ -1510,6 +1510,18 @@ async function main() {
         '数组 fields 按索引展开跳过 null：' + JSON.stringify(weirdArr && weirdArr.item && weirdArr.item.fields),
       );
 
+      // 原型键：type="__proto__" 与 fields["__proto__"] 经 .pvault 导入保留（Android ProtoTypeKeyTest 同口径）
+      const protoVaultJson = '{"app":"passvault","format":1,"rev":1,"updatedAt":1798800000000,"items":[{"id":"proto-pv-1","type":"__proto__","title":"原型键 .pvault","favorite":false,"tags":[],"deleted":false,"createdAt":1,"updatedAt":2,"fields":{"username":"u","password":"p","__proto__":"proto-val"},"entries":[]}]}';
+      const protoBytes = await pvlt.encrypt(PASSWORD, protoVaultJson);
+      const impProto = await sendToSw({ type: 'pv:import', format: 'pvault', data: Buffer.from(protoBytes).toString('base64'), password: PASSWORD });
+      assert(impProto.ok === true && impProto.count === 1, '含原型键的 .pvault 导入成功：' + JSON.stringify(impProto));
+      const protoDetail = await sendToSw({ type: 'pv:item-get', id: 'proto-pv-1' });
+      const itProto = protoDetail && protoDetail.item;
+      assert(
+        !!itProto && itProto.type === '__proto__' && Object.prototype.hasOwnProperty.call(itProto.fields, '__proto__') && itProto.fields['__proto__'] === 'proto-val',
+        'type="__proto__" 与 fields["__proto__"] 导入后保留：' + JSON.stringify(itProto && { type: itProto.type, fields: itProto.fields }),
+      );
+
       // 保存登录与导入的控制字符同样清洗（内存与 KDBX 一致）
       const ctrlLogin = await sendToSw({
         type: 'pv:save-login',
