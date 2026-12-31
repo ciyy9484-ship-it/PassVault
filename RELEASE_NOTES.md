@@ -1,3 +1,18 @@
+# PassVault v1.17.63
+
+TOTP 两端边界对齐扩展：1970 前负时间戳的窗口取整与非法 UTF-8 百分号编码（`%FF` 等）的 secret 解码不再与扩展分叉。
+
+## 修复
+
+- **TOTP 负时间戳窗口两端不同（第 57 轮，F/G）**：Android `atSeconds / PERIOD` 向零截断（-1 → 窗口 0），扩展 `Math.floor(nowSec / 30)`（-1 → 窗口 -1），1970 前的系统时间下两端动态码不同。改 `Math.floorDiv(atSeconds, PERIOD.toLong())`。
+- **TOTP 非法 UTF-8 百分号编码两端解码不同（第 57 轮，B/G/F）**：`otpauth://...?secret=%FFJBSW...` 扩展 `decodeURIComponent` 抛 URIError 保留原文（base32 跳过 `%` 得 `FFJBSW...`），Android `URLDecoder.decode` 不抛异常而是替换 U+FFFD（得 `JBSW...`）→ 同一 URI 两端动态码不同（`%FF` 单独时 Android 为 null）。新增 `Totp.decodeParam` 等价 JS：`+`→空格、连续 `%XX` 段严格 UTF-8 解码（REPORT），非法则返回未替换 `+` 的原文；secret 与 label 解码统一走它。
+
+## 测试
+
+- 共享向量 `android/app/src/test/resources/interop/totp-cases.json` 142 → 162 条（+7 负时间、+13 非法/特殊百分号编码），remaining 9 → 15 条；Android `CrossEndTotpTest` 同读（478 项不变），扩展 `edge-cases` [6e] 新增 3 项读同一份向量（232 → 235，总 1131 → 1134，9 套件全绿）。
+- 反向验证：回退 `Totp.kt` → `CrossEndTotpTest` FAILED（新向量不一致 ≥10 条）；恢复后 478 全绿。
+- 设备级验证（16384 v1.17.63）：见证据 round-20270101-0734/。
+
 # PassVault v1.17.62
 
 `.pvault` item 级字段类型规范化对齐扩展：畸形 `favorite`/`deleted`/`createdAt`/`updatedAt`/`noteOrder` 两端解析一致（含 1e400/"Infinity" 边界）。

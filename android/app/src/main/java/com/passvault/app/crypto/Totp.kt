@@ -42,6 +42,52 @@ object Totp {
         return c == ':' || JsText.isWhitespace(c)
     }
 
+    private fun hexVal(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'f' -> c - 'a' + 10
+        in 'A'..'F' -> c - 'A' + 10
+        else -> -1
+    }
+
+    /**
+     * 等价扩展 totp.js 的 decodeParam：`+` → 空格后按 JS decodeURIComponent 严格解码。
+     * 非法百分号编码或非法 UTF-8 字节序列（%FF、%C0%AF、代理区 %ED%A0%80 等）抛 URIError → 返回未替换 `+` 的原文；
+     * java.net.URLDecoder 对非法 UTF-8 不抛异常而是替换成 U+FFFD，会把畸形 secret 解成另一把密钥。
+     */
+    private fun decodeParam(v: String): String {
+        val s = v.replace('+', ' ')
+        val out = StringBuilder()
+        var i = 0
+        while (i < s.length) {
+            if (s[i] != '%') {
+                out.append(s[i])
+                i++
+                continue
+            }
+            val bytes = java.io.ByteArrayOutputStream()
+            var j = i
+            while (j < s.length && s[j] == '%') {
+                if (j + 2 >= s.length) return v
+                val hi = hexVal(s[j + 1])
+                val lo = hexVal(s[j + 2])
+                if (hi < 0 || lo < 0) return v
+                bytes.write((hi shl 4) or lo)
+                j += 3
+            }
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            val decoded = try {
+                decoder.decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString()
+            } catch (_: Exception) {
+                return v
+            }
+            out.append(decoded)
+            i = j
+        }
+        return out.toString()
+    }
+
     /** 把 otpauth:// URI、steam:// 前缀与带空格密钥归一化成 code() 可直接使用的形式（与扩展端 otpauthToSecret 一致） */
     fun normalizeSecret(raw: String): String {
         val t = JsText.trim(raw)
@@ -55,8 +101,7 @@ object Totp {
                 val i = it.indexOf('=')
                 if (i <= 0) return@mapNotNull null
                 val key = it.substring(0, i).lowercase()
-                val value = runCatching { java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8") }
-                    .getOrDefault(it.substring(i + 1))
+                val value = decodeParam(it.substring(i + 1))
                 key to value
             }.toMap()
             val secret = JsText.removeWhitespace(params["secret"] ?: return "")
@@ -64,7 +109,7 @@ object Totp {
             val issuer = params["issuer"].orEmpty()
             val rawLabel = t.substringBefore('?').substringBefore('#').drop(10).substringAfter('/', "")
             // label 与参数一样做 URL 解码（扩展端 decodeURIComponent）：`%53team:user` 也是 Steam 令牌；非法编码保留原文
-            val label = runCatching { java.net.URLDecoder.decode(rawLabel, "UTF-8") }.getOrDefault(rawLabel)
+            val label = decodeParam(rawLabel)
             // issuer=Steam 或 label 以 Steam:/Steam /仅 Steam 开头的 otpauth 码按 Steam 令牌处理；
             // 仅子串包含 steam（如标题「r33-ext-steamlabel」）的普通 TOTP 条目不能误判
             if (issuer.equals("Steam", true) || isSteamLabel(label)) {
@@ -87,7 +132,8 @@ object Totp {
             base32Decode(raw)
         }
         if (key.isEmpty()) return null
-        val counter = atSeconds / PERIOD
+        // 等价扩展 totp.js 的 Math.floor(nowSec / 30)：Kotlin `/` 向零截断，1970 前的负时间戳会落到相邻窗口
+        val counter = Math.floorDiv(atSeconds, PERIOD.toLong())
         val msg = ByteArray(8)
         for (i in 0 until 8) {
             msg[i] = ((counter shr ((7 - i) * 8)) and 0xFF).toByte()

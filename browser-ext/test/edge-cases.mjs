@@ -389,6 +389,33 @@ async function main() {
     assert(totp.toOtpauth(' ' + nbsp + 'JBSWY3DPEHPK3PXP ', 't') === 'otpauth://totp/t?secret=JBSWY3DPEHPK3PXP', 'secret 两端空白/NBSP 清掉');
   }
 
+  console.log('[6e] TOTP 共享向量（Android CrossEndTotpTest 读同一份 interop/totp-cases.json）');
+  {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const candidates = [
+      path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/totp-cases.json'),
+      path.resolve('android/app/src/test/resources/interop/totp-cases.json'),
+    ];
+    const samplePath = candidates.find((p) => fs.existsSync(p));
+    assert(!!samplePath, '找到共享 TOTP 样本 totp-cases.json');
+    if (samplePath) {
+      const raw = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+      let bad = 0;
+      for (const c of raw.cases) {
+        const got = await totp.code(c.secret, c.at);
+        if (got !== c.code) {
+          bad++;
+          if (bad <= 5) console.error('    差异 ' + c.secret + ' @' + c.at + ' 期望 ' + c.code + ' 实得 ' + got);
+        }
+      }
+      assert(bad === 0, '共享向量 ' + raw.cases.length + ' 条 TOTP 码一致（含负时间与非法百分号编码）');
+      let badRem = 0;
+      for (const r of raw.remaining) if (totp.secondsRemaining(r.at) !== r.remaining) badRem++;
+      assert(badRem === 0, '共享向量 ' + raw.remaining.length + ' 条剩余秒数一致');
+    }
+  }
+
   console.log('[7] PVLT 加解密边界');
   const roundtrip = async (text) => pvlt.decrypt('pw-主密码-123', await pvlt.encrypt('pw-主密码-123', text));
   assert((await roundtrip(JSON.stringify(''))) === '', 'PVLT 空字符串往返');

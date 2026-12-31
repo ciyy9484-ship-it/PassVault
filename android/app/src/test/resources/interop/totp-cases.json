@@ -1,5 +1,5 @@
 {
- "generatedBy": "browser-ext 0.4.41 src/lib/totp.js",
+ "generatedBy": "browser-ext 0.4.50 src/lib/totp.js（负时间与非法百分号编码为第 57 轮追加）",
  "cases": [
   {
    "secret": "JBSWY3DPEHPK3PXP",
@@ -710,6 +710,106 @@
    "secret": "otpauth://totp/Steam?secret=JBSWY3DPEHPK3PXP",
    "at": 1700000000,
    "code": "2KM2P"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": -1,
+   "code": "939986"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": -29,
+   "code": "939986"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": -30,
+   "code": "939986"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": -31,
+   "code": "417327"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": -59,
+   "code": "417327"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": -60,
+   "code": "417327"
+  },
+  {
+   "secret": "JBSWY3DPEHPK3PXP",
+   "at": -3600,
+   "code": "526106"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=%FFJBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "220569"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=%FF",
+   "at": 1700000000,
+   "code": "297631"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=%C0%AFJBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "031208"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=%ED%A0%80JBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "075746"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=%E0%A4%AJBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "145938"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP%00",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP%",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=%E4%B8%ADJBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSW%2BY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSW+Y3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "otpauth://totp/%FFsteam:u?secret=JBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=%FF%FE",
+   "at": 1700000000,
+   "code": "809827"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=%FF%E4%B8%AD",
+   "at": 1700000000,
+   "code": "533827"
   }
  ],
  "remaining": [
@@ -748,6 +848,30 @@
   {
    "at": 1700000020,
    "remaining": 20
+  },
+  {
+   "at": -1,
+   "remaining": 31
+  },
+  {
+   "at": -29,
+   "remaining": 59
+  },
+  {
+   "at": -30,
+   "remaining": 30
+  },
+  {
+   "at": -31,
+   "remaining": 31
+  },
+  {
+   "at": -59,
+   "remaining": 59
+  },
+  {
+   "at": -60,
+   "remaining": 30
   }
  ]
 }

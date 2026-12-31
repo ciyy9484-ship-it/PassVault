@@ -14,7 +14,8 @@ import org.junit.Test
  * TOTP 跨端回归（G/A）：样本由浏览器扩展 0.4.41 的 src/lib/totp.js（独立实现）在固定时间戳生成，
  * 放在 src/test/resources/interop/totp-cases.json；Android Totp.kt 逐条比对输出与剩余秒数。
  * 覆盖：Base32 大小写/空格/填充、otpauth 参数大小写与重复 secret、fragment、中文 label、Steam issuer/label/Base64、
- * 非法字符与空密钥返回 null、2038/2100 高位 counter、畸形 authority/非法百分号编码/URL-safe Base64/内部空白（0.4.41）。
+ * 非法字符与空密钥返回 null、2038/2100 高位 counter、畸形 authority/非法百分号编码/URL-safe Base64/内部空白（0.4.41）；
+ * 1970 前负时间戳 counter 向下取整（Math.floor）与非法 UTF-8 百分号编码（%FF/%C0%AF/代理区）保留原文（0.4.50，第 57 轮）。
  */
 class CrossEndTotpTest {
 
@@ -28,7 +29,7 @@ class CrossEndTotpTest {
     @Test
     fun `extension totp samples match android for every secret and timestamp`() {
         val cases = sample()["cases"]!!.jsonArray
-        assertEquals(142, cases.size)
+        assertEquals(162, cases.size)
         var diffs = 0
         val detail = StringBuilder()
         for (el in cases) {
@@ -48,7 +49,7 @@ class CrossEndTotpTest {
     @Test
     fun `seconds remaining matches extension at window boundaries`() {
         val rem = sample()["remaining"]!!.jsonArray
-        assertEquals(9, rem.size)
+        assertEquals(15, rem.size)
         for (el in rem) {
             val o = el.jsonObject
             val at = o["at"]!!.jsonPrimitive.long
