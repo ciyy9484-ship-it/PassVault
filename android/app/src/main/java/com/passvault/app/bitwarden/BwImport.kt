@@ -379,8 +379,10 @@ object BwImport {
                 addEntry(item, "卡号", ds(card?.number), true)
                 val y = ds(card?.expYear)
                 val m = ds(card?.expMonth)
-                if (!y.isNullOrBlank() || !m.isNullOrBlank()) {
-                    item.entries.add(FieldEntry("有效期", "${y.orEmpty()}/${m.orEmpty()}", false))
+                // 与扩展 parseBwJsonItem / Interop 导入同口径：只拼存在的年月（只有年→"2027"、只有月→"12"）
+                val exp = listOf(y, m).filter { !it.isNullOrBlank() }
+                if (exp.isNotEmpty()) {
+                    item.entries.add(FieldEntry("有效期", exp.joinToString("/"), false))
                 }
                 addEntry(item, "安全码", ds(card?.code), true)
                 ds(c.notes)?.takeIf { it.isNotBlank() }?.let { item.fields["notes"] = it }
@@ -417,7 +419,7 @@ object BwImport {
             val v = ds(f.value).orEmpty()
             when (f.type) {
                 1 -> item.entries.add(FieldEntry(k, v, true))
-                2 -> item.entries.add(FieldEntry(k, v.equals("true", true).toString(), false))
+                2 -> item.entries.add(FieldEntry(k, v, false))
                 else -> item.entries.add(FieldEntry(k, v, false))
             }
         }

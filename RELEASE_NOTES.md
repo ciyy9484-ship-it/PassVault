@@ -1,3 +1,16 @@
+# PassVault v1.17.41
+
+Bitwarden API 拉取映射对齐扩展 / Bitwarden JSON 导入：卡片有效期只拼存在的年月、布尔自定义字段保留原值。
+
+## 修复
+
+- **Bitwarden 拉取的卡片「有效期」拼接未过滤空值**：`BwImport.buildItem` 用 `"${y.orEmpty()}/${m.orEmpty()}"`，只有年得 `2027/`、只有月得 `/12`；扩展 `parseBwJsonItem` 与 Android `Interop` 导入 Bitwarden JSON 都是过滤空值后 `join("/")`（`2027` / `12`）——同一条目经 API 拉取与 JSON 导入/扩展结果不一致。现在按同一口径拼接。
+- **Bitwarden 拉取的布尔自定义字段（type=2）被强制转小写**：`v.equals("true", true).toString()` 把 `TRUE` 改成 `true`，而扩展/Interop 导入 Bitwarden JSON 原样保留 value。现在原样保留（secret=false）。
+
+## 测试
+
+- Android 436 → 438 项全过：`BwImportMappingTest` 新增 2 项（只有年/只有月/年月三种有效期；`TRUE` 布尔字段原样保留）。修前红：2 失败（`card expiry joins only the present year and month like the json import`、`boolean custom field keeps its value like the json import`）。
+
 # PassVault v1.17.40
 
 推送条目到 Bitwarden 时，空/空白 TOTP 密钥不再写成空密钥 `otpauth://...?secret=`。

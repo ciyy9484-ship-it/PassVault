@@ -84,4 +84,41 @@ class BwImportMappingTest {
         assertEquals(0, result.mapped.size)
         assertEquals(1, result.skippedErr)
     }
+
+    @Test
+    fun `card expiry joins only the present year and month like the json import`() {
+        // 扩展 parseBwJsonItem / Android Interop 导入：filter 非空后 join("/")（只有年→"2027"、只有月→"12"）
+        // API 拉取路径曾拼成 "2027/"、"/12"，同一条目跨端/跨导入方式字段不一致
+        val onlyYear = BwCipher(
+            id = "card-y", type = 3, name = cs("只有年"),
+            card = BwCard(expYear = cs("2027")),
+        )
+        val onlyMonth = BwCipher(
+            id = "card-m", type = 3, name = cs("只有月"),
+            card = BwCard(expMonth = cs("12")),
+        )
+        val both = BwCipher(
+            id = "card-b", type = 3, name = cs("年月"),
+            card = BwCard(expYear = cs("2027"), expMonth = cs("12")),
+        )
+        val result = BwImport.mapSync(BwSync(ciphers = listOf(onlyYear, onlyMonth, both)), userKey, null)
+        val byTitle = result.mapped.associateBy { it.title }
+        assertEquals("2027", byTitle["只有年"]!!.entries.single { it.key == "有效期" }.value)
+        assertEquals("12", byTitle["只有月"]!!.entries.single { it.key == "有效期" }.value)
+        assertEquals("2027/12", byTitle["年月"]!!.entries.single { it.key == "有效期" }.value)
+    }
+
+    @Test
+    fun `boolean custom field keeps its value like the json import`() {
+        // 扩展/Interop 导入 Bitwarden JSON：type=2 字段原样保留 value；API 拉取曾强制小写（"TRUE"→"true"）
+        val cipher = BwCipher(
+            id = "c-bool", type = 1, name = cs("站点"),
+            login = BwLogin(username = cs("u"), password = cs("pw")),
+            fields = listOf(BwField(type = 2, name = cs("已开启"), value = cs("TRUE"))),
+        )
+        val result = BwImport.mapSync(BwSync(ciphers = listOf(cipher)), userKey, null)
+        val entry = result.mapped.single().entries.single { it.key == "已开启" }
+        assertEquals("TRUE", entry.value)
+        assertEquals(false, entry.secret)
+    }
 }
