@@ -1,3 +1,15 @@
+# PassVault v1.17.50
+
+条目规范化 trim 对齐扩展 normalizeVault（JS trim）：BOM（U+FEFF）两端不再漂移。
+
+## 修复
+
+- **条目规范化 `sanitized()` 的 title/tags/纯文本字段/自定义字段用 Kotlin `trim`**：BOM（U+FEFF）不被当空白保留，而扩展导入/保存用 JS `trim` 删 BOM → 同一份 .pvault/KDBX 跨端导入后 BOM-only 用户名/标题 Android 保留、扩展变空（r35-json-bomuser 等）。改用 `JsText.trim`，与扩展 `normalizeVault` 口径一致；密码/2FA/自定义字段 secret 值不 trim 保持两端一致。
+
+## 测试
+
+- Android 单测 455 → 456 项全过：`ControlCharTest` 新增 `sanitized trims BOM like extension normalizeVault JS trim`（修前红：`ComparisonFailure expected:<[]> but was:<[]> ControlCharTest.kt:133`；修后绿）。
+
 # PassVault v1.17.49
 
 Bitwarden 推送/拉取的空白判定对齐 Interop/扩展导出（JS trim）：BOM 算空白、U+001C–U+001F 不算空白。

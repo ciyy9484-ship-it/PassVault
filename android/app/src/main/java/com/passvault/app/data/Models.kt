@@ -151,19 +151,19 @@ private val TAG_SEPARATORS = Regex("[;,:]")
 
 /** 清洗条目里所有会写进 KDBX XML 的文本，保持内存与磁盘一致（控制字符 + 纯文本字段两端空白 + 标签分隔符） */
 internal fun VaultItem.sanitized(): VaultItem {
-    val t = sanitizeXmlText(title).trim()
+    val t = JsText.trim(sanitizeXmlText(title))
     // kotpass 写入 KDBX 时按 ";" "," ":" 拆分标签：保存前把分隔符换成空格并去重，内存与磁盘一致
-    val tg = tags.map { sanitizeXmlText(it).replace(TAG_SEPARATORS, " ").trim() }.filter { it.isNotEmpty() }.distinct()
+    val tg = tags.map { JsText.trim(sanitizeXmlText(it).replace(TAG_SEPARATORS, " ")) }.filter { it.isNotEmpty() }.distinct()
     val f = LinkedHashMap<String, String>(fields.size)
     for ((k, v) in fields) f[sanitizeXmlText(k)] = sanitizeXmlText(v)
     for (key in PLAIN_TEXT_FIELDS) {
         val v = f[key] ?: continue
-        if (v.isNotEmpty()) f[key] = v.trim()
+        if (v.isNotEmpty()) f[key] = JsText.trim(v)
     }
     val es = entries.map {
-        val k = sanitizeXmlText(it.key).trim().ifEmpty { "自定义字段" }
+        val k = JsText.trim(sanitizeXmlText(it.key)).ifEmpty { "自定义字段" }
         val v = sanitizeXmlText(it.value)
-        it.copy(key = k, value = if (it.secret) v else v.trim())
+        it.copy(key = k, value = if (it.secret) v else JsText.trim(v))
     }
     if (t == title && tg == tags && f == fields && es == entries) return this
     return copy(title = t, tags = tg, fields = f, entries = es.toMutableList())

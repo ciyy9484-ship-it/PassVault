@@ -114,4 +114,29 @@ class ControlCharTest {
         val got = KdbxVault.decode(KdbxVault.encode(src, "pw"), "pw").items.first()
         assertEquals(sep.tags, got.tags)
     }
+
+    @Test
+    fun `sanitized trims BOM like extension normalizeVault JS trim`() {
+        val it = VaultItem(id = "33333333-3333-3333-3333-333333333333").apply {
+            type = "password"
+            title = "\uFEFF"
+            tags = listOf("\uFEFF", "ok\uFEFF")
+            fields["username"] = "\uFEFF"
+            fields["url"] = "https://a.b/\uFEFF"
+            fields["notes"] = "\uFEFFnote\uFEFF"
+            fields["password"] = "\uFEFF"
+            entries += FieldEntry("key", " v\uFEFF")
+            entries += FieldEntry("secret", "\uFEFF", secret = true)
+            createdAt = 1700000000000
+            updatedAt = 1700000000000
+        }.sanitizeInPlace()
+        assertEquals("", it.title)
+        assertEquals(listOf("ok"), it.tags)
+        assertEquals("", it.fields["username"])
+        assertEquals("https://a.b/", it.fields["url"])
+        assertEquals("note", it.fields["notes"])
+        assertEquals("\uFEFF", it.fields["password"])
+        assertEquals("v", it.entries[0].value)
+        assertEquals("\uFEFF", it.entries[1].value)
+    }
 }
