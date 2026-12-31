@@ -537,4 +537,23 @@ class AutofillLogicTest {
         assertEquals(" bob ", MatchedCredential(blankWithUser, 100).displayTitle)
         assertEquals(" bob ", MatchedCredential(blankWithUser, 100).displaySubtitle)
     }
+
+    @Test
+    fun nbspAndBomWhitespaceFollowsJsTrimLikeExtension() {
+        val nbsp = "\u00A0"
+        val bom = "\uFEFF"
+        // 标题只有 NBSP/BOM：扩展 String.trim() 视为空白并回退 username，Android 不能把 NBSP 当标题
+        val nbspTitle = item("t1", nbsp, username = "alice", password = "pw", url = "https://example.com")
+        assertEquals("alice", MatchedCredential(nbspTitle, 100).displayTitle)
+        val bomTitle = item("t2", bom, username = "bob", password = "pw", url = "https://example.com")
+        assertEquals("bob", MatchedCredential(bomTitle, 100).displayTitle)
+        // 用户名只有 NBSP：副标题回退 url 域名（与扩展 matchByDomain subtitle 一致）
+        val nbspUser = item("u1", "u1", username = nbsp, password = "pw", url = "https://example.com")
+        assertEquals("example.com", MatchedCredential(nbspUser, 100).displaySubtitle)
+        // 只有 NBSP 密码 / BOM totpSecret 的条目：扩展 isEmpty 用 trim 视为空 → 不可填充
+        assertFalse(AutofillMatcher.isFillable(item("p1", "p1", username = "", password = nbsp)))
+        assertFalse(AutofillMatcher.isFillable(item("o1", "o1", username = "", password = "", totpSecret = bom)))
+        // normalizeDomain 用 JS trim 口径去掉前导 NBSP（裸主机名）
+        assertEquals("example.com", AutofillMatcher.normalizeDomain(nbsp + "example.com"))
+    }
 }

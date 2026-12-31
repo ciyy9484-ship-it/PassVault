@@ -12,14 +12,18 @@ internal data class MatchedCredential(
     val password: String get() = item.fields["password"].orEmpty()
     val totpSecret: String get() = item.fields["totpSecret"].orEmpty()
     val displayTitle: String
-        get() = item.title.ifBlank {
-            username.ifBlank { item.fields["url"].orEmpty().ifBlank { "PassVault" } }
+        get() = item.title.ifJsBlank {
+            username.ifJsBlank { item.fields["url"].orEmpty().ifJsBlank { "PassVault" } }
         }
     val displaySubtitle: String
-        get() = username.ifBlank {
+        get() = username.ifJsBlank {
             item.fields["url"]?.let { AutofillMatcher.normalizeDomain(it) }.orEmpty()
         }
 }
+
+/** 与扩展 String.prototype.trim() 判空口径一致（NBSP/BOM/Zs 空格都算空白），用于显示标题/副标题回退 */
+private fun String.ifJsBlank(fallback: () -> String): String =
+    if (AutofillMatcher.isJsBlank(this)) fallback() else this
 
 /** 根据目标应用包名 / 网页域名对保险库条目做匹配和排序（纯 Kotlin，便于 JVM 单测） */
 internal object AutofillMatcher {
@@ -81,8 +85,28 @@ internal object AutofillMatcher {
 
     /** host 是否落在多租户公共后缀下（至少两级子域，如 alice.github.io） */
     internal fun isMultiTenantHost(host: String): Boolean {
-        val clean = host.trim().trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
+        val clean = jsTrim(host).trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
         return MULTI_TENANT_SUFFIXES.any { suffix -> clean.length > suffix.length + 1 && clean.endsWith(".$suffix") }
+    }
+
+    /** 与扩展 String.prototype.trim() 判空口径一致：NBSP(U+00A0)、BOM(U+FEFF)、Zs 空格与行终止符都算空白 */
+    internal fun isJsBlank(s: String?): Boolean {
+        if (s == null) return true
+        for (c in s) if (!isJsWs(c)) return false
+        return true
+    }
+
+    private fun isJsWs(c: Char): Boolean =
+        c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r' ||
+            c == ' ' || c == '\u00A0' || c == '\uFEFF' || c == '\u2028' || c == '\u2029' ||
+            Character.getType(c) == Character.SPACE_SEPARATOR.toInt()
+
+    internal fun jsTrim(s: String): String {
+        var a = 0
+        var b = s.length
+        while (a < b && isJsWs(s[a])) a++
+        while (b > a && isJsWs(s[b - 1])) b--
+        return s.substring(a, b)
     }
 
     /** 列出所有可填充的未删除条目（供选择页搜索使用） */
@@ -92,9 +116,9 @@ internal object AutofillMatcher {
     fun isFillable(item: VaultItem): Boolean {
         if (item.deleted) return false
         if (item.type !in FILLABLE_TYPES) return false
-        return !item.fields["username"].isNullOrBlank() ||
-            !item.fields["password"].isNullOrBlank() ||
-            !item.fields["totpSecret"].isNullOrBlank()
+        return !isJsBlank(item.fields["username"]) ||
+            !isJsBlank(item.fields["password"]) ||
+            !isJsBlank(item.fields["totpSecret"])
     }
 
     /** 匹配当前包名或网页域名的凭据，按匹配度降序、收藏优先、最近更新优先排序。
@@ -181,7 +205,7 @@ internal object AutofillMatcher {
                 item.fields["androidPackage"]?.let(::add)
                 item.fields["url"]?.let(::add)
                 item.entries.forEach { entry ->
-                    val key = entry.key.trim().lowercase(Locale.ROOT)
+                    val key = jsTrim(entry.key).lowercase(Locale.ROOT)
                     if (key == "url" || key == "uri" || key == "package" || key == "androidpackage" || key == "包名") {
                         add(entry.value)
                     }
@@ -200,7 +224,7 @@ internal object AutofillMatcher {
 
         val urlCandidates = collectUrlCandidates(item)
         for (raw in urlCandidates) {
-            val trimmed = raw.trim()
+            val trimmed = jsTrim(raw)
             if (trimmed.isEmpty()) continue
 
             // androidapp://com.example.app 精确匹配（包名区分大小写）
@@ -229,7 +253,7 @@ internal object AutofillMatcher {
     }
 
     private fun boundPackageCandidate(raw: String): String? {
-        val text = raw.trim()
+        val text = jsTrim(raw)
         if (text.isEmpty()) return null
         if (text.startsWith("androidapp://", ignoreCase = true)) {
             return text.substring("androidapp://".length).substringBefore('/').substringBefore('?')
@@ -242,7 +266,7 @@ internal object AutofillMatcher {
         item.fields["host"]?.let(this::add)
         item.fields["androidPackage"]?.let(this::add)
         item.entries.forEach { entry ->
-            val k = entry.key.trim().lowercase(Locale.ROOT)
+            val k = jsTrim(entry.key).lowercase(Locale.ROOT)
             if (k == "url" || k == "uri" || k == "package" || k == "androidpackage" || k == "包名") {
                 add(entry.value)
             }
@@ -250,7 +274,7 @@ internal object AutofillMatcher {
     }
 
     internal fun normalizeDomain(raw: String?): String? {
-        val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val text = raw?.let { jsTrim(it) }?.takeIf { it.isNotEmpty() } ?: return null
         if (text.startsWith("androidapp://", ignoreCase = true)) return null
         // 与浏览器 URL 解析口径一致：只取主机部分，忽略 scheme/路径/查询/片段/端口；
         // java.net.URI 对非 ASCII 主机（中文域名）和含空格路径会解析失败，不能依赖它
@@ -261,7 +285,7 @@ internal object AutofillMatcher {
         // https://@example.com 空 userinfo 仍按站点处理
         if (at > 0) return null
         val host = (if (at == 0) authority.substring(1) else authority).substringBefore(':')
-        val clean = host.trim().trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
+        val clean = jsTrim(host).trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
         if (clean.isEmpty() || !clean.contains('.')) return null
         // 非 ASCII 域名（如 例子.测试）统一转 punycode，与浏览器上报的 webDomain 及扩展端保存值对齐；
         // 非法主机名（下划线、空标签等）保持原文
@@ -278,7 +302,7 @@ internal object AutofillMatcher {
     }
 
     internal fun baseDomain(domain: String): String {
-        val clean = domain.trim().trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
+        val clean = jsTrim(domain).trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
         // IP 地址没有公共后缀：192.168.1.1 与 172.16.1.1 取最后两段都会变成 1.1，必须整串比较
         if (isIpv4(clean)) return clean
         // 多租户平台的每个子域都是独立站点：完整主机名即注册域

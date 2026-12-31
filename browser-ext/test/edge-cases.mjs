@@ -289,6 +289,26 @@ async function main() {
     }
   }
 
+  console.log('[6b] 自动填充匹配空白口径（NBSP/BOM，与 Android AutofillMatcher 对齐）');
+  {
+    const nbsp = '\u00A0';
+    const bom = '\uFEFF';
+    const mk = (id, title, f) => ({ id, type: 'password', title, favorite: false, updatedAt: 10, fields: f });
+    const items = [
+      mk('nbsp-title', nbsp, { username: 'alice', password: 'pw1', url: 'https://example.com' }),
+      mk('nbsp-user', 'nbsp-user', { username: nbsp, password: 'pw2', url: 'https://example.com' }),
+      mk('nbsp-pw', 'nbsp-pw', { username: '', password: nbsp, url: 'https://example.com' }),
+      mk('bom-totp', 'bom-totp', { username: '', password: '', totpSecret: bom, url: 'https://example.com' }),
+    ];
+    const res = match.matchByDomain(items, 'example.com');
+    const byId = Object.fromEntries(res.map((m) => [m.item.id, m]));
+    assert(byId['nbsp-title'] && byId['nbsp-title'].title === 'alice', 'NBSP 标题回退 username（对齐 Android isJsBlank）');
+    assert(byId['nbsp-user'] && byId['nbsp-user'].subtitle === 'example.com', 'NBSP 用户名副标题回退 url 域名');
+    assert(!byId['nbsp-pw'] && !match.isFillable(items[2]), '仅 NBSP 密码条目不可填充');
+    assert(!byId['bom-totp'] && !match.isFillable(items[3]), '仅 BOM totpSecret 条目不可填充');
+    assert(match.normalizeDomain(nbsp + 'example.com') === 'example.com', 'normalizeDomain 去前导 NBSP（JS trim 口径）');
+  }
+
   console.log('[7] PVLT 加解密边界');
   const roundtrip = async (text) => pvlt.decrypt('pw-主密码-123', await pvlt.encrypt('pw-主密码-123', text));
   assert((await roundtrip(JSON.stringify(''))) === '', 'PVLT 空字符串往返');

@@ -1,3 +1,16 @@
+# PassVault v1.17.44
+
+自动填充匹配的空白判定对齐扩展 JS `trim()`（NBSP U+00A0、BOM U+FEFF、Zs 空格都算空白）：标题/用户名/密码/2FA 的空白回退、可填充判定与域名归一化两端一致。
+
+## 修复
+
+- **NBSP/BOM 空白在自动填充匹配两端不一致**：扩展 `match.js` 用 JS `trim()` 判空（NBSP、BOM 算空白），Android `AutofillMatcher` 用 Kotlin `isBlank()`/`trim()`（Java 空白集不含 NBSP/BOM）：标题为 NBSP 的条目扩展显示 username、Android 显示 NBSP；用户名为 NBSP 时扩展副标题回退 url 域名、Android 显示 NBSP；仅 NBSP 密码或仅 BOM totpSecret 的条目扩展不可填充（不出现）、Android 可填充并出现在候选列表；`normalizeDomain(" example.com")` 扩展得 `example.com`、Android 保留 NBSP。现在 `AutofillMatcher` 新增与 JS `trim()` 同口径的 `isJsBlank`/`jsTrim`（NBSP/BOM/Zs/行终止符），用于 `isFillable`、`displayTitle`/`displaySubtitle` 回退、`normalizeDomain`/`baseDomain`/`isMultiTenantHost`、`scoreItem` 的候选 trim 与 entry key 归一化。
+
+## 测试
+
+- Android 单测 440 → 441 项全过：`AutofillLogicTest` 新增 `nbspAndBomWhitespaceFollowsJsTrimLikeExtension`（修前红：`AssertionError`；修后绿）。
+- 扩展 `edge-cases` 121 → 126，新增 5 项锁定同一口径（NBSP 标题/用户名回退、仅 NBSP 密码/BOM 2FA 不可填充、normalizeDomain 去 NBSP）。
+
 # PassVault v1.17.43
 
 安全体检弱密码判定按 Unicode 码点对齐扩展（emoji / CJK 扩展 B 等代理对算一个字符），空白判定对齐 JS `trim()`（NBSP、BOM 算空白）。
