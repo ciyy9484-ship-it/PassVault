@@ -1122,6 +1122,47 @@ async function main() {
       assert(s2.ok === true && s2.action === 'up-to-date', '恢复同步后再次同步 up-to-date');
     }
 
+    console.log('[8.10] 自动锁定与在途慢同步并发（锁定后会话不被写回复活）');
+    {
+      const p = await sendToSw({ type: 'pv:prefs-save', prefs: { autoLockMin: 1 } });
+      assert(p.ok && p.prefs.autoLockMin === 1, '设置自动锁定 1 分钟');
+      davDelayMs = 800;
+      const syncPromise = sendToSw({ type: 'pv:sync' });
+      await new Promise((r) => setTimeout(r, 150));
+      // 慢同步悬在半空时用户已空闲超时：把最后活动时间改到 2 分钟前，再发一条普通消息触发自动锁定
+      store.session.set('pvLastActiveAt', Date.now() - 120000);
+      const stDuring = await sendToSw({ type: 'pv:status' });
+      assert(stDuring.ok && stDuring.locked === true, '慢同步进行中自动锁定触发（状态返回已锁定）：' + JSON.stringify({ locked: stDuring.locked }));
+      const syncRes = await syncPromise;
+      davDelayMs = 0;
+      assert(syncRes && syncRes.ok === false && syncRes.locked === true, '自动锁定后慢同步完成提示已锁定：' + JSON.stringify(syncRes));
+      const stAfter = await sendToSw({ type: 'pv:status' });
+      assert(stAfter.locked === true, '自动锁定后慢同步完成不把会话写回复活：' + JSON.stringify({ locked: stAfter.locked }));
+      assert(!store.session.has('pvSession') && !store.session.has('pvSessionMeta'), '自动锁定后 session 不残留会话：' + JSON.stringify([...store.session.keys()]));
+      assert(!store.local.has('pvSessionPersist'), '自动锁定后本地加密会话副本不残留（浏览器重启也不复活）');
+      // 慢保存（上传 PUT 悬空）同样不复活会话
+      const un0 = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(un0.ok === true, '慢保存测试前重新解锁成功');
+      davDelayMs = 600;
+      const savePromise = sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: { id: 'e0000002-0000-4000-8000-000000000002', type: 'password', title: '慢保存自动锁定', fields: { password: 'x' }, entries: [], tags: [] },
+      });
+      await new Promise((r) => setTimeout(r, 150));
+      store.session.set('pvLastActiveAt', Date.now() - 120000);
+      const stSaveDuring = await sendToSw({ type: 'pv:status' });
+      assert(stSaveDuring.ok && stSaveDuring.locked === true, '慢保存进行中自动锁定触发：' + JSON.stringify({ locked: stSaveDuring.locked }));
+      const saveRes = await savePromise;
+      davDelayMs = 0;
+      assert(saveRes && saveRes.ok === false && saveRes.locked === true, '自动锁定后慢保存完成提示已锁定：' + JSON.stringify(saveRes));
+      const stSaveAfter = await sendToSw({ type: 'pv:status' });
+      assert(stSaveAfter.locked === true && !store.session.has('pvSession') && !store.local.has('pvSessionPersist'), '自动锁定后慢保存不复活会话：' + JSON.stringify({ locked: stSaveAfter.locked }));
+      await sendToSw({ type: 'pv:prefs-save', prefs: { autoLockMin: 0 } });
+      const un = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(un.ok === true, '自动锁定并发测试后重新解锁成功');
+    }
+
     console.log('[9] 清空本机数据');
     {
       const cleared = await sendToSw({ type: 'pv:clear-local' });

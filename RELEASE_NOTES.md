@@ -1,3 +1,15 @@
+# PassVault v0.4.46
+
+扩展自动锁定与在途慢同步/慢保存并发：锁定后会话不再被写回复活。
+
+## 修复
+
+- **自动锁定（`maybeAutoLock`）不在写锁内，慢同步/慢保存进行中触发自动锁定后，在途请求完成时把进入时读到的旧会话 `setSession(…session)` 写回**：`pv:status` 已返回已锁定，但同步/保存完成后 `pvSession`、`pvSessionMeta` 与本地加密副本 `pvSessionPersist` 又被写回（浏览器重启也能恢复解锁）。新增会话代数 `sessionEpoch`（`setSession(null)` / 清空本机数据时递增），`syncNowInner` / `saveLoginInner` / `mutateVaultInner` / `changePasswordInner` 写回前用 `setSessionChecked(epoch, …)` 核对：已锁定则不写回并返回「保险库已锁定，请先解锁」（写回中途被锁定则再清一次），锁定优先。
+
+## 测试
+
+- 扩展 946 → 957 项全过：`service-worker` 新增 [8.10] 自动锁定 × 在途慢同步/慢保存（修前红：慢同步完成后 `locked=false`、`pvSession`/`pvSessionPersist` 残留；修后绿：返回 locked、会话与持久副本不残留）。
+
 # PassVault v0.4.45
 
 扩展 kdbx.decode 保留 ProtectedValue 明文前导 BOM（U+FEFF），与 Android 端一致。

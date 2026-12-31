@@ -215,6 +215,10 @@ async function clearOffscreenCache() {
   } catch (_) {}
 }
 
+// 会话代数：自动锁定（maybeAutoLock 不在写锁内）可能在慢同步/慢保存进行中清掉会话；
+// 写操作完成写回前核对代数，已锁定就不写回——否则在途请求会把锁定的会话复活（锁定优先）
+let sessionEpoch = 0;
+
 async function setSession(session) {
   if (session) {
     await chrome.storage.session.set({
@@ -223,6 +227,7 @@ async function setSession(session) {
     });
     await savePersistedSession(session);
   } else {
+    sessionEpoch++;
     await chrome.storage.session.remove([
       SESSION_KEY,
       SESSION_META_KEY,
@@ -235,6 +240,17 @@ async function setSession(session) {
     invalidateBinariesCache();
     await clearOffscreenCache();
   }
+}
+
+/** 慢操作写回会话前核对会话代数：期间被自动锁定/清空则不写回（写回中途被锁定则再清一次），返回是否写入成功 */
+async function setSessionChecked(epoch, session) {
+  if (epoch !== sessionEpoch) return false;
+  await setSession(session);
+  if (epoch !== sessionEpoch) {
+    await setSession(null);
+    return false;
+  }
+  return true;
 }
 
 // ---------- 解锁会话持久化（浏览器重启后保持解锁） ----------
@@ -1300,6 +1316,7 @@ function saveLogin(payload) {
 async function saveLoginInner(payload) {
   const session = await getSession();
   if (!session) return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
+  const epoch = sessionEpoch;
   const cfg = await getConfig();
   const prefs = await getPrefs();
   const pending = await getPendingBinaries();
@@ -1322,13 +1339,15 @@ async function saveLoginInner(payload) {
     );
     if (out.ok) {
       const vault = normalizeVault(out.vault);
-      await setSession({
+      if (!(await setSessionChecked(epoch, {
         ...session,
         vault,
         etag: out.etag || null,
         lastModified: out.lastModified || null,
         offline: false,
-      });
+      }))) {
+        return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
+      }
       await setBaseHashes(vault);
       if (out.kdbx) {
         await setCache({ kdbx: out.kdbx, etag: out.etag || null, lastModified: out.lastModified || null });
@@ -1345,7 +1364,9 @@ async function saveLoginInner(payload) {
       // 上传失败（离线）：先写本地缓存，稍后同步
       const cache = await getCache();
       const enc = out.kdbx || (await encodeKdbx(out.vault, session.password, cache && cache.kdbx ? cache.kdbx : null, pending)).kdbx;
-      await setSession({ ...session, vault: out.vault, offline: true });
+      if (!(await setSessionChecked(epoch, { ...session, vault: out.vault, offline: true }))) {
+        return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
+      }
       if (enc) await setCache({ kdbx: enc, etag: session.etag || null, lastModified: session.lastModified || null });
       await savePendingBinaries(pending);
       return {
@@ -1367,7 +1388,9 @@ async function saveLoginInner(payload) {
   const cache = await getCache();
   const enc = await encodeKdbx(vault, session.password, cache && cache.kdbx ? cache.kdbx : null, pending);
   if (!enc.ok) return enc;
-  await setSession({ ...session, vault, offline: true });
+  if (!(await setSessionChecked(epoch, { ...session, vault, offline: true }))) {
+    return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
+  }
   await setCache({ kdbx: enc.kdbx, etag: session.etag || null, lastModified: session.lastModified || null });
   await savePendingBinaries(pending);
   return {
@@ -1386,6 +1409,7 @@ function syncNow() {
 async function syncNowInner() {
   const session = await getSession();
   if (!session) return { ok: false, locked: true, error: '保险库已锁定' };
+  const epoch = sessionEpoch;
   const cfg = await getConfig();
   if (!cfg.davUrl) return { ok: false, error: '未配置 WebDAV' };
   const dav = makeDav(cfg);
@@ -1409,13 +1433,15 @@ async function syncNowInner() {
     return { ok: false, error: out.error };
   }
   const vault = normalizeVault(out.vault || session.vault);
-  await setSession({
+  if (!(await setSessionChecked(epoch, {
     ...session,
     vault,
     etag: out.etag || session.etag || null,
     lastModified: out.lastModified || session.lastModified || null,
     offline: false,
-  });
+  }))) {
+    return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
+  }
   await setBaseHashes(vault);
   await clearPendingBinaries(Object.keys(pending));
   if (out.kdbx) {
@@ -1425,8 +1451,10 @@ async function syncNowInner() {
     try {
       const remote = await dav.getKdbx();
       if (remote) {
+        if (!(await setSessionChecked(epoch, { ...session, vault, etag: remote.etag || null, lastModified: remote.lastModified || null, offline: false }))) {
+          return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
+        }
         await setCache({ kdbx: toBase64(remote.bytes), etag: remote.etag || null, lastModified: remote.lastModified || null });
-        await setSession({ ...session, vault, etag: remote.etag || null, lastModified: remote.lastModified || null, offline: false });
       }
     } catch (_) {}
   }
@@ -1516,6 +1544,7 @@ async function mutateVaultInner(buildFn, options) {
   const opts = options || {};
   const session = await getSession();
   if (!session) return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
+  const epoch = sessionEpoch;
   const cfg = await getConfig();
   const prefs = await getPrefs();
   const pending = await getPendingBinaries();
@@ -1544,7 +1573,9 @@ async function mutateVaultInner(buildFn, options) {
     );
     if (out.ok) {
       const vault = normalizeVault(out.vault || session.vault);
-      await setSession({ ...session, vault, etag: out.etag || null, lastModified: out.lastModified || null, offline: false });
+      if (!(await setSessionChecked(epoch, { ...session, vault, etag: out.etag || null, lastModified: out.lastModified || null, offline: false }))) {
+        return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
+      }
       await setBaseHashes(vault);
       if (out.kdbx) await setCache({ kdbx: out.kdbx, etag: out.etag || null, lastModified: out.lastModified || null });
       await clearPendingBinaries(Object.keys(binaryOps));
@@ -1553,7 +1584,9 @@ async function mutateVaultInner(buildFn, options) {
     if (out.vault) {
       const cache = await getCache();
       const enc = await encodeKdbx(out.vault, session.password, cache && cache.kdbx ? cache.kdbx : null, binaryOps);
-      await setSession({ ...session, vault: out.vault, offline: true });
+      if (!(await setSessionChecked(epoch, { ...session, vault: out.vault, offline: true }))) {
+        return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
+      }
       if (enc.ok) await setCache({ kdbx: enc.kdbx, etag: session.etag || null, lastModified: session.lastModified || null });
       await savePendingBinaries(binaryOps);
       return {
@@ -1580,7 +1613,9 @@ async function mutateVaultInner(buildFn, options) {
   const cache = await getCache();
   const enc = await encodeKdbx(local, session.password, cache && cache.kdbx ? cache.kdbx : null, binaryOps);
   if (!enc.ok) return enc;
-  await setSession({ ...session, vault: local, offline: true });
+  if (!(await setSessionChecked(epoch, { ...session, vault: local, offline: true }))) {
+    return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
+  }
   await setCache({ kdbx: enc.kdbx, etag: session.etag || null, lastModified: session.lastModified || null });
   await savePendingBinaries(binaryOps);
   return {
@@ -1815,6 +1850,7 @@ function changePassword(msg) {
 async function changePasswordInner(msg) {
   const session = await getSession();
   if (!session) return { ok: false, locked: true, error: '保险库已锁定' };
+  const epoch = sessionEpoch;
   const oldPw = String(msg.oldPassword || '');
   const newPw = String(msg.newPassword || '');
   if (!oldPw || !newPw) return { ok: false, error: '请输入当前密码和新密码' };
@@ -1863,7 +1899,9 @@ async function changePasswordInner(msg) {
       return { ok: false, error: '上传新密码的 KDBX 失败：' + ((e && e.message) || e) };
     }
   }
-  await setSession({ ...session, password: newPw, vault, etag, lastModified, offline: false });
+  if (!(await setSessionChecked(epoch, { ...session, password: newPw, vault, etag, lastModified, offline: false }))) {
+    return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
+  }
   await setBaseHashes(vault);
   await setCache({ kdbx: enc.kdbx, etag, lastModified });
   await clearPendingBinaries(Object.keys(pending));
@@ -2000,6 +2038,7 @@ async function faviconGet(msg) {
 }
 
 async function clearLocalData() {
+  sessionEpoch++;
   await chrome.storage.local.clear();
   await chrome.storage.session.clear();
   invalidateBinariesCache();
