@@ -461,12 +461,6 @@ object Interop {
         else -> true
     }
 
-    private fun pvaultLong(el: JsonElement?): Long {
-        if (el == null || el is JsonNull) return 0L
-        val p = el as? JsonPrimitive ?: return 0L
-        return p.content.toLongOrNull() ?: p.content.toDoubleOrNull()?.toLong() ?: 0L
-    }
-
     /**
      * .pvault 顶层数字规范化（与扩展 vaultops.normalizeVaultTop 同一规则，共享向量 interop/pvault-top-cases.json）：
      * 只认有限数字或十进制数字字符串（JS trim 后匹配十进制、Math.trunc 截断）；布尔/数组/对象/0x/Infinity/空串 → 0。
@@ -545,11 +539,11 @@ object Interop {
                     favorite = pvaultTruthy(it["favorite"]),
                     tags = tags,
                     deleted = pvaultTruthy(it["deleted"]),
-                    createdAt = pvaultLong(it["createdAt"]),
-                    updatedAt = pvaultLong(it["updatedAt"]),
+                    createdAt = pvaultTopNumber(it["createdAt"]),
+                    updatedAt = pvaultTopNumber(it["updatedAt"]),
                     fields = fields,
                     entries = entries,
-                    noteOrder = if (noteOrderEl == null || noteOrderEl is JsonNull) null else pvaultLong(noteOrderEl),
+                    noteOrder = if (noteOrderEl == null || noteOrderEl is JsonNull) null else pvaultTopNumber(noteOrderEl),
                 ),
             )
         }

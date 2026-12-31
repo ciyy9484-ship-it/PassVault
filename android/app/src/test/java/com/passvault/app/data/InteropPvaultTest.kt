@@ -169,4 +169,32 @@ class InteropPvaultTest {
             }
         }
     }
+
+    @Test
+    fun itemLevelTypesMatchExtensionNormalize() {
+        // 共享向量（扩展 vault-ops.mjs 同读）：item 级畸形 favorite/deleted/createdAt/updatedAt/noteOrder 两端规范化一致
+        val text = javaClass.classLoader!!.getResourceAsStream("interop/pvault-item-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) }
+            ?: error("missing resource interop/pvault-item-cases.json")
+        val cases = Json.parseToJsonElement(text) as JsonArray
+        assertTrue("cases=" + cases.size, cases.size >= 25)
+        for (c in cases) {
+            val o = c as JsonObject
+            val name = (o["name"] as JsonPrimitive).content
+            val itemEl = o["item"]!!
+            val v = Interop.parsePvaultJson("{\"items\":[" + itemEl.toString() + "]}")
+            assertEquals("$name items", 1, v.items.size)
+            val it = v.items[0]
+            assertEquals("$name favorite", (o["favorite"] as JsonPrimitive).content == "true", it.favorite)
+            assertEquals("$name deleted", (o["deleted"] as JsonPrimitive).content == "true", it.deleted)
+            assertEquals("$name createdAt", (o["createdAt"] as JsonPrimitive).content.toLong(), it.createdAt)
+            assertEquals("$name updatedAt", (o["updatedAt"] as JsonPrimitive).content.toLong(), it.updatedAt)
+            val expNote = o["noteOrder"]
+            if (expNote is kotlinx.serialization.json.JsonNull) {
+                assertEquals("$name noteOrder", null, it.noteOrder)
+            } else {
+                assertEquals("$name noteOrder", (expNote as JsonPrimitive).content.toLong(), it.noteOrder)
+            }
+        }
+    }
 }

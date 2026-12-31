@@ -1,0 +1,488 @@
+[
+ {
+  "name": "favorite-string-false",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": "false",
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2
+  },
+  "favorite": true,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "favorite-zero",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": 0,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "favorite-empty-string",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": "",
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "favorite-array",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": [],
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2
+  },
+  "favorite": true,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "favorite-object",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": {},
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2
+  },
+  "favorite": true,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "favorite-true",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": true,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2
+  },
+  "favorite": true,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "deleted-string-0",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": "0",
+   "createdAt": 1,
+   "updatedAt": 2
+  },
+  "favorite": false,
+  "deleted": true,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "deleted-zero",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": 0,
+   "createdAt": 1,
+   "updatedAt": 2
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "createdAt-string",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": "1798800000000",
+   "updatedAt": 2
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1798800000000,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "createdAt-float",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": 123.9,
+   "updatedAt": 2
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 123,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "createdAt-bad-string",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": "abc",
+   "updatedAt": 2
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 0,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "createdAt-true",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": true,
+   "updatedAt": 2
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 0,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "createdAt-array",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": [
+    5
+   ],
+   "updatedAt": 2
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 0,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "createdAt-hex-string",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": "0x10",
+   "updatedAt": 2
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 0,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "createdAt-space-string",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": " 42 ",
+   "updatedAt": 2
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 42,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "updatedAt-exp-string",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": "1e3"
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 1000,
+  "noteOrder": null
+ },
+ {
+  "name": "updatedAt-infinity-number",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 1e400
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 0,
+  "noteOrder": null
+ },
+ {
+  "name": "updatedAt-infinity-string",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": "Infinity"
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 0,
+  "noteOrder": null
+ },
+ {
+  "name": "updatedAt-negative",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": -5
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": -5,
+  "noteOrder": null
+ },
+ {
+  "name": "updatedAt-missing",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": 1
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 0,
+  "noteOrder": null
+ },
+ {
+  "name": "noteOrder-string",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2,
+   "noteOrder": "3"
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": 3
+ },
+ {
+  "name": "noteOrder-float",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2,
+   "noteOrder": 2.9
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": 2
+ },
+ {
+  "name": "noteOrder-bad-string",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2,
+   "noteOrder": "x"
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": 0
+ },
+ {
+  "name": "noteOrder-null",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2,
+   "noteOrder": null
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "noteOrder-missing",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": null
+ },
+ {
+  "name": "noteOrder-true",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2,
+   "noteOrder": true
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": 0
+ },
+ {
+  "name": "noteOrder-array",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": false,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2,
+   "noteOrder": [
+    2
+   ]
+  },
+  "favorite": false,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": 0
+ },
+ {
+  "name": "all-normal",
+  "item": {
+   "id": "item-1",
+   "type": "password",
+   "title": "t",
+   "favorite": true,
+   "deleted": false,
+   "createdAt": 1,
+   "updatedAt": 2,
+   "noteOrder": 7
+  },
+  "favorite": true,
+  "deleted": false,
+  "createdAt": 1,
+  "updatedAt": 2,
+  "noteOrder": 7
+ }
+]
