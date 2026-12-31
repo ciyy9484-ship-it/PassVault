@@ -185,6 +185,10 @@ async function setPrefs(patch) {
   }
   await chrome.storage.local.set({ [PREFS_KEY]: next });
   if (next.keepUnlocked === false) await clearPersistedSession();
+  else if (patch && patch.keepUnlocked === true && cur.keepUnlocked === false) {
+    const r = await chrome.storage.session.get(SESSION_KEY);
+    if (r[SESSION_KEY]) await savePersistedSession(r[SESSION_KEY]);
+  }
   return next;
 }
 

@@ -1,3 +1,16 @@
+# PassVault v0.4.34
+
+设置里「浏览器重启后保持解锁」在解锁状态下关掉再打开后立即生效：重新开启时立刻把当前会话写回本地加密副本，不必再手动解锁一次。
+
+## 修复
+
+- **解锁状态下关闭再重新开启「浏览器重启后保持解锁」，开关显示已开启但重启浏览器仍需重输主密码**：`setPrefs` 在 `keepUnlocked=false` 时清除本地会话副本（`pvSessionPersist`），但重新开启时只更新偏好、不写回当前会话，重启浏览器后 `loadPersistedSession()` 得到 null 回到锁定页。现在 `keepUnlocked` 由 false→true 且 `storage.session` 有当前会话时立即 `savePersistedSession(session)`。
+
+## 测试
+
+- 扩展 845 → 849 项全过（9 套件）：`service-worker` 276 → 280，新增 4 项断言（解锁状态下关闭开关立即清除副本；重新开启开关立即写回当前会话副本；模拟浏览器重启仍保持解锁并可读取条目）。修前红：3 失败（重新开启后 locked=true、读取条目 0）。
+- Edge headless + 真实 dist 扩展 popup 设置项点测 33/33：自动锁定/自动同步/keepUnlocked 关→开即时写回/测试连接/保存配置/主题深色浅色跟随系统/在线图标/检查更新/KDBX 导出/修改同步库密码（新密码可解 WebDAV 上 KDBX）/清空本机数据无残留。
+
 # PassVault v1.17.36
 
 修正 v1.17.35 的剪贴板兜底时序：`onStart` 时窗口还没焦点，系统拒绝读剪贴板（`primaryClip=null`），原实现把待清除记录清零导致 force-stop 场景实际未清除（16384 实测重启后粘贴仍是 6 位验证码）。

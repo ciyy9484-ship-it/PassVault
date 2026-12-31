@@ -1065,6 +1065,16 @@ async function main() {
       // 清空本机数据后无残留
       const un4 = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
       assert(un4.ok === true && store.local.has('pvSessionPersist'), '损坏后重新解锁成功并写回副本');
+      // 解锁状态下关闭再重新开启「浏览器重启后保持解锁」：立即重写当前会话副本，重启后仍保持解锁
+      const off2 = await sendToSw({ type: 'pv:prefs-save', prefs: { keepUnlocked: false } });
+      assert(off2.ok && !store.local.has('pvSessionPersist'), '解锁状态下关闭开关立即清除本地会话副本');
+      const on2 = await sendToSw({ type: 'pv:prefs-save', prefs: { keepUnlocked: true } });
+      assert(on2.ok && store.local.has('pvSessionPersist'), '重新开启开关立即写回当前会话副本（无需重新解锁）');
+      store.session.clear();
+      const st5 = await sendToSw({ type: 'pv:status' });
+      assert(st5.ok && st5.locked === false, '重新开启后模拟浏览器重启仍保持解锁：locked=' + st5.locked);
+      const list5 = await sendToSw({ type: 'pv:list', tab: 'password', category: 'all', query: '', sort: 'title' });
+      assert(list5.ok && (list5.items || []).length > 0, '重启恢复后可读取条目：' + (list5.items || []).length);
       await sendToSw({ type: 'pv:clear-local' });
       assert(!store.local.has('pvSessionPersist') && !store.local.has('pvConfig'), '清空本机数据后本地会话副本不残留');
     }
