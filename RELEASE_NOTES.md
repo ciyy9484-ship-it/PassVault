@@ -1,3 +1,18 @@
+# PassVault v1.17.60
+
+Android KDBX 导出不再丢弃未知 `type` 的条目：导入畸形/自定义类型条目后导出、同步均保留，归入「其他」组（对齐扩展）。
+
+## 修复
+
+- **`KdbxVault.encodeInner` 分组只认白名单 type**：密码组仅 `password/card/bank/identity`、笔记组 `note`、其他组仅 `panel/vps/domain/cert/custom`；不在白名单的 type（如畸形 `.pvault` 条目的 `type:"__proto__"` / `"constructor"`）`filter { it.type in types }` 全部落空 → **条目未写入任何分组，导出 KDBX 静默丢失**；扩展 `kdbx.js` 把非密码/笔记/删除的条目一律归「其他」组保留，两端不一致。改为谓词分组：`passwordTypes` 集合进密码组、`note` 进笔记组、其余非删除条目进「其他」组。
+- 与扩展 `ext-v0.4.48` 配套：扩展 `PROTECTED_TYPE_FIELDS` 改无原型对象（type 为原型属性名时不再抛 `not iterable` 导致导出失败/解码丢条目）、`putOwn` 保留 `fields["__proto__"]` 键。
+
+## 测试
+
+- Android 单测 475 → 476 项全通过（新增 `ProtoTypeKeyTest` 1 项，读共享样本 `interop/kdbx-proto-type.kdbx`：解码保留 2 条 → 再编码 → 再解码仍 2 条且 type/`__proto__` 字段保留）；修前红：`ProtoTypeKeyTest.kt:38 expected:<2> but was:<0>`。
+- 扩展 9 套件 1054 → 1063 项全通过（`kdbx-roundtrip` step16 7 项、`service-worker` 2 项；反向验证：回退修复后 `object is not iterable` / 2 项红）。
+- 设备级验证（16384 v1.17.60）：见证据 round-20270101-0604/。
+
 # PassVault v0.4.48
 
 浏览器扩展 KDBX 编解码修复：条目 `type` 为 `__proto__`/`constructor`/`toString` 等原型属性名，或自定义字段键为 `__proto__` 时，不再导出失败、丢条目。

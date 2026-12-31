@@ -90,6 +90,7 @@ object KdbxVault {
         "bank" to listOf("accountNumber"),
         "identity" to listOf("documentNumber"),
     )
+    private val passwordTypes = setOf("password", "card", "bank", "identity")
 
     private val reservedKeys = setOf(
         basicKey(BasicField.Title), basicKey(BasicField.UserName), basicKey(BasicField.Password),
@@ -236,8 +237,8 @@ object KdbxVault {
             )
         }
 
-        fun groupOf(name: String, icon: PredefinedIcon, types: List<String>): Group {
-            val entries = vault.items.filter { !it.deleted && it.type in types }.map { buildEntryFor(it) }
+        fun groupOf(name: String, icon: PredefinedIcon, pick: (VaultItem) -> Boolean): Group {
+            val entries = vault.items.filter { !it.deleted && pick(it) }.map { buildEntryFor(it) }
             return Group(
                 uuid = UUID.randomUUID(),
                 name = name,
@@ -258,9 +259,10 @@ object KdbxVault {
             name = ROOT_GROUP,
             icon = PredefinedIcon.Archive,
             groups = listOf(
-                groupOf("密码", PredefinedIcon.Key, listOf("password", "card", "bank", "identity")),
-                groupOf("笔记", PredefinedIcon.Note, listOf("note")),
-                groupOf("其他", PredefinedIcon.Package, listOf("panel", "vps", "domain", "cert", "custom")),
+                // 未知 type 归入「其他」组（对齐扩展 kdbx.js：非密码/笔记/删除的条目一律进其他组，不能丢）
+                groupOf("密码", PredefinedIcon.Key) { it.type in passwordTypes },
+                groupOf("笔记", PredefinedIcon.Note) { it.type == "note" },
+                groupOf("其他", PredefinedIcon.Package) { it.type !in passwordTypes && it.type != "note" },
                 trash,
             ),
         )
