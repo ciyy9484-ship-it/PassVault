@@ -1,6 +1,7 @@
 package com.passvault.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Base64
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
@@ -101,6 +102,19 @@ object Prefs {
             .putString(K_DAV_DIR, dir.trim().ifBlank { "passvault" })
             .apply()
         setDavPass(ctx, pass)
+    }
+
+    /** 清除 WebDAV 连接配置与同步库密码（回到纯本地模式）；其它设置保持不变 */
+    fun clearDav(ctx: Context) = clearDavFrom(sp(ctx))
+
+    internal fun clearDavFrom(sp: SharedPreferences) {
+        sp.edit()
+            .remove(K_DAV_URL)
+            .remove(K_DAV_USER)
+            .remove(K_DAV_PASS)
+            .remove(K_DAV_DIR)
+            .remove(K_SYNC_PASS)
+            .apply()
     }
 
     /** 是否保存过 WebDAV 密码（用于区分「未设置」和「解密失败」） */

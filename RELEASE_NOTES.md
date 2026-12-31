@@ -1,3 +1,18 @@
+# PassVault v1.17.58
+
+Android 设置「同步与自动锁定」新增「清除 WebDAV 配置」入口：配置过 WebDAV 后可一键回到纯本地模式。
+
+## 修复
+
+- **Android 设置里没有「清除 WebDAV 配置」入口（第 22 轮遗留候选）**：保存过 WebDAV 地址后 `davConfigured()` 恒为 true，无法回到纯本地模式（只能改地址或清空全部本机数据）。
+  - 设置 → 同步与自动锁定 → WebDAV 卡片底部新增「清除 WebDAV 配置」按钮，确认后清除 `dav_url` / `dav_user` / `dav_pass` / `dav_dir` / `sync_pass`（其它设置保留），取消待触发的自动同步，同步状态回到「本地模式（未配置 WebDAV）」，表单清空；WebDAV 远端数据不受影响。
+  - 新增 `Prefs.clearDavFrom(SharedPreferences)` 与 `DavClearTest` 2 项（反向验证：去掉 `remove(K_SYNC_PASS)` 后测试红、恢复绿）。
+
+## 测试
+
+- Android 单测 471 → 473 项全通过（新增 DavClearTest 2 项）；扩展 9 套件 1054 项全通过（本轮无扩展改动）。
+- 设备级验证（16384 v1.17.58）：见证据 round-20270101-0504/。
+
 # PassVault v1.17.57
 
 .pvault 畸形字段解析补齐（数字/数组 fields/entries 内嵌数组/app falsy）+ 密码生成器长度边界 `gen(0)` 对齐扩展。

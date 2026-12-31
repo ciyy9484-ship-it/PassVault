@@ -1853,6 +1853,15 @@ object App {
         }
     }
 
+    /** 清除 WebDAV 配置回纯本地模式：停掉待触发的自动同步并清空连接信息与同步库密码 */
+    fun clearDavConfig() {
+        syncJob?.cancel()
+        syncPending = false
+        Prefs.clearDav(appContext)
+        syncStatus = "本地模式（未配置 WebDAV）"
+        AppLog.log("dav", "已清除 WebDAV 配置，回到本地模式")
+    }
+
     fun wipeLocal() {
         // 让在途 writeCache 的代次立即失效，避免清空后旧快照被写回
         stateGeneration++

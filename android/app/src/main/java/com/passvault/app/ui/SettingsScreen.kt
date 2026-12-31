@@ -198,6 +198,8 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
     var showDavImport by remember { mutableStateOf(false) }
     var davImportPw by remember { mutableStateOf("") }
     var davImporting by remember { mutableStateOf(false) }
+    // 清除 WebDAV 配置确认
+    var showClearDav by remember { mutableStateOf(false) }
 
     /**
      * 导出通用流程：内容在主线程从 vault 取（vault 只在主线程改，IO 线程直接遍历会撞上并发修改），
@@ -564,6 +566,13 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     davImportPw = ""
                                     showDavImport = true
                                 },
+                            )
+                            VaultButton(
+                                text = "清除 WebDAV 配置",
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = davUrl.isNotBlank() || Prefs.davUrl(ctx).isNotBlank() ||
+                                    Prefs.hasDavPass(ctx) || Prefs.hasSyncPass(ctx),
+                                onClick = { showClearDav = true },
                             )
                         }
                         VaultCard(modifier = Modifier
@@ -1415,6 +1424,30 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),
                 ) { Text("仍要导出") }
+            }
+        }
+    }
+
+    // 清除 WebDAV 配置确认
+    VaultDialog(show = showClearDav, title = "清除 WebDAV 配置", onDismissRequest = { showClearDav = false }) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("将清除本机保存的 WebDAV 地址、账号、密码与同步库密码，回到纯本地模式；WebDAV 上的数据不受影响。")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { showClearDav = false }, modifier = Modifier.weight(1f)) { Text("取消") }
+                Button(
+                    onClick = {
+                        showClearDav = false
+                        App.clearDavConfig()
+                        davUrl = ""
+                        davUser = ""
+                        davPass = ""
+                        davDir = ""
+                        davSyncPw = ""
+                        App.toast("已清除 WebDAV 配置，回到本地模式")
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(color = vaultPalette().danger, contentColor = vaultContrastForeground(vaultPalette().danger)),
+                ) { Text("清除") }
             }
         }
     }
