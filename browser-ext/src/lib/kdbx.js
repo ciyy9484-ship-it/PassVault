@@ -313,15 +313,15 @@
     setCustomData(entry, FIELD_TYPE, item.type || 'password');
     setCustomData(entry, FIELD_FAVORITE, item.favorite ? '1' : '0');
     if (item.deleted) setCustomData(entry, FIELD_DELETED, '1');
-    setCustomData(entry, FIELD_CREATED_AT, String(item.createdAt || now.getTime()));
-    setCustomData(entry, FIELD_UPDATED_AT, String(item.updatedAt || now.getTime()));
+    setCustomData(entry, FIELD_CREATED_AT, String(item.createdAt ?? now.getTime()));
+    setCustomData(entry, FIELD_UPDATED_AT, String(item.updatedAt ?? now.getTime()));
     if (Object.keys(extra).length) setCustomData(entry, FIELD_DATA, JSON.stringify(extra));
     if (totpSecret.trim() && !/^steam:\/\//i.test(totpSecret)) {
       setCustomData(entry, FIELD_PV_OTP_SOURCE, FIELD_OTP);
     }
 
-    const created = new Date(item.createdAt || now.getTime());
-    const updated = new Date(item.updatedAt || now.getTime());
+    const created = new Date(item.createdAt ?? now.getTime());
+    const updated = new Date(item.updatedAt ?? now.getTime());
     entry.times.creationTime = created;
     entry.times.lastModTime = updated;
     entry.times.lastAccessTime = updated;

@@ -1,3 +1,16 @@
+# PassVault v1.17.48
+
+扩展保存 KDBX 时保留无时间条目（createdAt/updatedAt=0）的 0 时间，不再补当前时间，跨端往返时间字段幂等。
+
+## 修复
+
+- **扩展重新保存 KDBX 把无时间条目的 0 时间改写成当前时间**：Bitwarden JSON 导入的条目两端 createdAt/updatedAt 均为 0，Android 导出 KDBX 写 `PV.createdAt="0"` 与 1970-01-01 时间；扩展 `kdbx.encode` 用 `item.createdAt || now.getTime()` 把 0 当成缺失，重新保存后写成当前时间。Android 导出 → 扩展保存 → 回 Android 导入后，11 条导入条目的创建/修改时间从 0 变为保存时刻（往返不幂等）。现在 `browser-ext/src/lib/kdbx.js` 改为 `??`（仅 null/undefined 补当前时间，0 保留），零时间条目往返保持 0。
+
+## 测试
+
+- 扩展 `kdbx-roundtrip` 新增 [13]（4 项：零时间条目往返 0/0、二次保存仍 0、内容保留；修前红：实际 1798725010344/1798725010344；修后绿，96 → 100）；扩展全量 9/9 套件 939 项全过。
+- Android 单测 454 项不变（Android 代码未改，含 v1.17.47 的 Bitwarden 推送 totpSecret 修复）。
+
 # PassVault v1.17.47
 
 Bitwarden 推送的 totpSecret 判空对齐导出/扩展 JS `trim()`（BOM 算空白、U+001C–U+001F 不算空白）。

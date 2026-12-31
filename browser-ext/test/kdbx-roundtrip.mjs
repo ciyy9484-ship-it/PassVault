@@ -665,6 +665,28 @@ async function step12_empty_title_totp_label() {
   assert(back.items.length === 1 && back.items[0].fields.totpSecret === 'JBSWY3DPEHPK3PXP', '空标题条目 TOTP 密钥往返保留');
 }
 
+async function step13_zero_timestamps() {
+  console.log('\n[13] createdAt/updatedAt=0（无时间条目）往返保持 0，不补当前时间');
+  const vault = {
+    app: 'passvault', format: 1, rev: 1, updatedAt: 0,
+    items: [{
+      id: '00000000-0000-4000-8000-000000000013',
+      type: 'password', title: 'r38-zero-time', favorite: false, tags: [], deleted: false,
+      createdAt: 0, updatedAt: 0,
+      fields: { username: 'u', password: 'p' }, entries: [],
+    }],
+  };
+  const buf = await kdbx.encode(vault, PASSWORD);
+  const back = await kdbx.decode(buf, PASSWORD);
+  assert(back.items.length === 1, '零时间条目往返数量 1');
+  assert(back.items[0].createdAt === 0 && back.items[0].updatedAt === 0,
+    '零时间条目 createdAt/updatedAt 往返保持 0（实际 ' + back.items[0].createdAt + '/' + back.items[0].updatedAt + '）');
+  const buf2 = await kdbx.encode(back, PASSWORD);
+  const back2 = await kdbx.decode(buf2, PASSWORD);
+  assert(back2.items[0].createdAt === 0 && back2.items[0].updatedAt === 0, '二次保存仍为 0（保存-重开-再保存幂等）');
+  assert(back2.items[0].title === 'r38-zero-time' && back2.items[0].fields.password === 'p', '零时间条目内容保留');
+}
+
 async function main() {
   const fs = await import('node:fs');
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -680,6 +702,7 @@ async function main() {
   await step10_duplicate_uuid();
   await step11_blank_totp();
   await step12_empty_title_totp_label();
+  await step13_zero_timestamps();
   console.log('\n全部交叉验证通过 ✅');
 }
 
