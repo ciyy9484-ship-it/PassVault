@@ -75,4 +75,47 @@ class AppSyncTest {
         assertEquals(one, two)
     }
 
+    @Test
+    fun `whitespace-only password change still counts as a change`() {
+        // 对齐 KdbxVault decode/encode：password 只跳过空串，NBSP/纯空格是有效内容，必须上传
+        val remote = Vault(items = mutableListOf(
+            VaultItem(id = "1", title = "a", fields = mutableMapOf("username" to "u"))
+        ))
+        val nbsp = Vault(items = mutableListOf(
+            VaultItem(id = "1", title = "a", fields = mutableMapOf("username" to "u", "password" to "\u00A0"))
+        ))
+        val space = Vault(items = mutableListOf(
+            VaultItem(id = "1", title = "a", fields = mutableMapOf("username" to "u", "password" to " "))
+        ))
+        assertNotEquals(App.comparableItems(remote), App.comparableItems(nbsp))
+        assertNotEquals(App.comparableItems(remote), App.comparableItems(space))
+    }
+
+    @Test
+    fun `blank totp secret is ignored like encode skips it`() {
+        // KdbxVault encode 用 JsText.isBlank 跳过 totpSecret（BOM/NBSP 都算空白），比较投影须一致
+        val remote = Vault(items = mutableListOf(
+            VaultItem(id = "1", title = "a", fields = mutableMapOf("username" to "u"))
+        ))
+        val bom = Vault(items = mutableListOf(
+            VaultItem(id = "1", title = "a", fields = mutableMapOf("username" to "u", "totpSecret" to "\uFEFF"))
+        ))
+        val nbsp = Vault(items = mutableListOf(
+            VaultItem(id = "1", title = "a", fields = mutableMapOf("username" to "u", "totpSecret" to "\u00A0"))
+        ))
+        assertEquals(App.comparableItems(remote), App.comparableItems(bom))
+        assertEquals(App.comparableItems(remote), App.comparableItems(nbsp))
+    }
+
+    @Test
+    fun `bom-only password is a real change`() {
+        val remote = Vault(items = mutableListOf(
+            VaultItem(id = "1", title = "a", fields = mutableMapOf("username" to "u"))
+        ))
+        val bom = Vault(items = mutableListOf(
+            VaultItem(id = "1", title = "a", fields = mutableMapOf("username" to "u", "password" to "\uFEFF"))
+        ))
+        assertNotEquals(App.comparableItems(remote), App.comparableItems(bom))
+    }
+
 }

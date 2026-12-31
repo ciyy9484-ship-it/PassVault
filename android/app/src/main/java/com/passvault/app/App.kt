@@ -19,6 +19,7 @@ import com.passvault.app.data.BioMode
 import com.passvault.app.data.DavConfig
 import com.passvault.app.data.DavException
 import com.passvault.app.data.Interop
+import com.passvault.app.data.JsText
 import com.passvault.app.data.KdbxVault
 import com.passvault.app.data.KeystoreBox
 import com.passvault.app.data.LauncherIcons
@@ -1308,13 +1309,16 @@ object App {
     }
 
     /**
-     * 比较用投影：KDBX 解码会丢掉空字段、给笔记补 isMarkdown=1，
+     * 比较用投影：KDBX 解码只删空串（保留 BOM/NBSP-only 字段）、给笔记补 isMarkdown=1，
      * 直接比较模型会把「仅这些派生差异」误判成有改动，导致每次同步都重传。
+     * 过滤口径必须对齐 KdbxVault decode/encode：只忽略空串（NBSP/纯空格密码是有效内容）；
+     * totpSecret 在 encode 用 JsText.isBlank 跳过（BOM/NBSP 算空白），这里同样忽略。
      */
     internal fun comparableItems(v: Vault): List<VaultItem> = v.items
         .sortedBy { it.id } // 远端按 KDBX 分组顺序，本地按 updatedAt，必须先归一化顺序
         .map { item ->
-            val fields = item.fields.filterValues { it.isNotBlank() }.toMutableMap()
+            val fields = item.fields.filterValues { it.isNotEmpty() }.toMutableMap()
+            if (JsText.isBlank(fields["totpSecret"].orEmpty())) fields.remove("totpSecret")
             if (item.type == "note") fields["isMarkdown"] = "1"
             item.copy(fields = fields)
         }

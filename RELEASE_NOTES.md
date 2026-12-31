@@ -1,3 +1,16 @@
+# PassVault v1.17.54
+
+同步上传判定对齐 KDBX 解码/编码口径：NBSP/纯空格密码等非空字段不再被当作「无变化」漏传。
+
+## 修复
+
+- **`App.comparableItems` 用 Kotlin `isNotBlank()` 过滤字段**：第 46 轮把 `KdbxVault` 解码空字段清理改成 `isNullOrEmpty()`（只删空串、保留 BOM/NBSP-only 字段），encode 的 extra/password 也保留非空串；但同步 `needPut` 比较投影仍把 NBSP-only/纯空格字段当空白过滤 → 本地把已有条目密码改成 NBSP/纯空格后 `needPut=false` 不上传，下次同步又按基线判定远端已改而取回远端，本地密码丢失。改为 `isNotEmpty()`（只忽略空串，对齐 decode/encode）。
+- **`totpSecret` 比较口径对齐 encode**：encode 用 `JsText.isBlank(totpSecret)` 跳过空白密钥（BOM/NBSP 算空白），`comparableItems` 原先用 Kotlin `isNotBlank` 保留 BOM-only `totpSecret` → 本地有、远端无，每次同步都误判有改动而重传；改为 `JsText.isBlank` 判空移除。
+
+## 测试
+
+- Android 单测 461 → 464 项全过：`AppSyncTest` 新增 `whitespace-only password change still counts as a change`、`blank totp secret is ignored like encode skips it`（修前红 2 项）、`bom-only password is a real change`（回归保护）；修前红 `red-r48-appsync.log` 2 failed → 修后绿 `green-r48-appsync.log` 0 failed。
+
 # PassVault v1.17.53
 
 Bitwarden 推送保留条目文件夹归属（不再恒写 `folderId:null`）。
