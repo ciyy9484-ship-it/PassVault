@@ -468,6 +468,21 @@ object Interop {
     }
 
     /**
+     * .pvault 顶层数字规范化（与扩展 vaultops.normalizeVaultTop 同一规则，共享向量 interop/pvault-top-cases.json）：
+     * 只认有限数字或十进制数字字符串（JS trim 后匹配十进制、Math.trunc 截断）；布尔/数组/对象/0x/Infinity/空串 → 0。
+     */
+    private val PV_TOP_NUMBER = Regex("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?$")
+
+    private fun pvaultTopNumber(el: JsonElement?): Long {
+        if (el == null || el is JsonNull) return 0L
+        val p = el as? JsonPrimitive ?: return 0L
+        val raw = if (p.isString) p.content.trim() else p.content
+        if (p.isString && !PV_TOP_NUMBER.matches(raw)) return 0L
+        val d = raw.toDoubleOrNull() ?: return 0L
+        return if (d.isFinite()) d.toLong() else 0L
+    }
+
+    /**
      * 解析 .pvault 解密后的明文 JSON。容错口径对齐扩展 service-worker 的 normalizeVault：
      * 丢弃 null/非对象条目、缺失或重复 id 生成新 UUID、非字符串字段转字符串（null 跳过）、
      * tags 非数组归空并按扩展 cleanTags 清洗、entries 非数组归空。非法 JSON 抛异常（同扩展 JSON.parse）。
@@ -538,19 +553,23 @@ object Interop {
                 ),
             )
         }
-        // normalizeVault: v.app = v.app || 'passvault'（0/false/空串回退 passvault）
+        // 顶层 app/format/rev/updatedAt 规范化（与扩展 vaultops.normalizeVaultTop 同一规则，共享向量 interop/pvault-top-cases.json）
         val appEl = obj["app"]
         val app = when {
             appEl == null || appEl is JsonNull -> "passvault"
             appEl is JsonPrimitive && appEl.isString -> appEl.content.ifEmpty { "passvault" }
-            appEl is JsonPrimitive -> if (pvaultTruthy(appEl)) jsNumberString(appEl.content) else "passvault"
+            appEl is JsonPrimitive && appEl.content == "true" -> "true"
+            appEl is JsonPrimitive -> {
+                val d = appEl.content.toDoubleOrNull()
+                if (d != null && d.isFinite() && d != 0.0) jsNumberString(appEl.content) else "passvault"
+            }
             else -> "passvault"
         }
         return Vault(
             app = app,
-            format = pvaultLong(obj["format"]).toInt().takeIf { it != 0 } ?: 1,
-            rev = pvaultLong(obj["rev"]).toInt().takeIf { it != 0 } ?: 1,
-            updatedAt = pvaultLong(obj["updatedAt"]).takeIf { it != 0L } ?: System.currentTimeMillis(),
+            format = pvaultTopNumber(obj["format"]).toInt().takeIf { it != 0 } ?: 1,
+            rev = pvaultTopNumber(obj["rev"]).toInt().takeIf { it != 0 } ?: 1,
+            updatedAt = pvaultTopNumber(obj["updatedAt"]).takeIf { it != 0L } ?: System.currentTimeMillis(),
             items = items,
         )
     }

@@ -1,3 +1,18 @@
+# PassVault v1.17.61
+
+`.pvault` 顶层字段类型规范化对齐扩展：畸形顶层 `app`/`format`/`rev`/`updatedAt` 两端解析一致（含 Infinity/NaN 边界）。
+
+## 修复
+
+- **`.pvault` 顶层字段类型两端不一致（第 51 轮候选，P2）**：扩展 `normalizeVault` 保留原值（字符串/布尔/数组/对象），Android `parsePvaultJson` 强类型规范化；且 Android `pvaultLong` 对 `1e400`/`"Infinity"` 会转成 `Long.MAX_VALUE` 再截断成 `-1`（format/rev 变 -1、updatedAt 变 9223372036854775807），与扩展回退默认值不同。新增 `pvaultTopNumber`（只认有限数字或十进制数字字符串，JS trim 后匹配、`Math.trunc`），`app` 分支数字加有限检查；与扩展 `vaultops.normalizeVaultTop` 同一规则。
+- 扩展 `ext-v0.4.49` 配套：新增 `vaultops.normalizeVaultTop`，`normalizeVault` 顶层改调用。
+
+## 测试
+
+- 共享向量 `android/app/src/test/resources/interop/pvault-top-cases.json`（36 条，两端同读）：Android 新增 `InteropPvaultTest.topLevelTypesMatchExtensionNormalize` 1 项（476 → 477）；扩展 `vault-ops` +37 项（1063 → 1100）。
+- 反向验证：回退 `Interop.kt` → `topLevelTypesMatchExtensionNormalize` FAILED（Infinity 4 条）；恢复后 477 全绿。
+- 设备级验证（16384 v1.17.61）：见证据 round-20270101-0634/。
+
 # PassVault v0.4.49
 
 `.pvault` 顶层字段类型规范化（对齐 Android）：`app`/`format`/`rev`/`updatedAt` 为字符串/布尔/数组/对象时两端解析一致。

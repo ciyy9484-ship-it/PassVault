@@ -1,5 +1,9 @@
 package com.passvault.app.data
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -137,5 +141,32 @@ class InteropPvaultTest {
         assertEquals("id-1", v.items[0].id)
         assertEquals("u", v.items[0].fields["username"])
         assertEquals("p", v.items[0].fields["password"])
+    }
+
+    @Test
+    fun topLevelTypesMatchExtensionNormalize() {
+        // 共享向量（扩展 vault-ops.mjs 同读）：畸形顶层 app/format/rev/updatedAt 两端规范化一致
+        val text = javaClass.classLoader!!.getResourceAsStream("interop/pvault-top-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) }
+            ?: error("missing resource interop/pvault-top-cases.json")
+        val cases = Json.parseToJsonElement(text) as JsonArray
+        assertTrue("cases=" + cases.size, cases.size >= 30)
+        for (c in cases) {
+            val o = c as JsonObject
+            val name = (o["name"] as JsonPrimitive).content
+            val json = (o["json"] as JsonPrimitive).content
+            val before = System.currentTimeMillis()
+            val v = Interop.parsePvaultJson(json)
+            val after = System.currentTimeMillis()
+            assertEquals("$name app", (o["app"] as JsonPrimitive).content, v.app)
+            assertEquals("$name format", (o["format"] as JsonPrimitive).content.toInt(), v.format)
+            assertEquals("$name rev", (o["rev"] as JsonPrimitive).content.toInt(), v.rev)
+            val expU = o["updatedAt"] as JsonPrimitive
+            if (expU.isString) {
+                assertTrue("$name updatedAt now: " + v.updatedAt, v.updatedAt in before..after)
+            } else {
+                assertEquals("$name updatedAt", expU.content.toLong(), v.updatedAt)
+            }
+        }
     }
 }

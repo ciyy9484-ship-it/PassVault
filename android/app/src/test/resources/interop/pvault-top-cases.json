@@ -1,0 +1,290 @@
+[
+ {
+  "name": "app-array",
+  "json": "{\"app\":[1,2],\"format\":1,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "app-object",
+  "json": "{\"app\":{\"a\":1},\"format\":1,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "app-number",
+  "json": "{\"app\":5,\"format\":1,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "5",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "app-number-frac",
+  "json": "{\"app\":1.5,\"format\":1,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "1.5",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "app-true",
+  "json": "{\"app\":true,\"format\":1,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "true",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "app-false",
+  "json": "{\"app\":false,\"format\":1,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "app-zero",
+  "json": "{\"app\":0,\"format\":1,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "app-empty",
+  "json": "{\"app\":\"\",\"format\":1,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "app-string",
+  "json": "{\"app\":\"x\",\"format\":1,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "x",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-string",
+  "json": "{\"app\":\"passvault\",\"format\":\"2\",\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 2,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-string-float",
+  "json": "{\"app\":\"passvault\",\"format\":\"2.9\",\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 2,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-string-exp",
+  "json": "{\"app\":\"passvault\",\"format\":\"1e2\",\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 100,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-string-space",
+  "json": "{\"app\":\"passvault\",\"format\":\" 3 \",\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 3,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-number-float",
+  "json": "{\"app\":\"passvault\",\"format\":2.9,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 2,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-hex-string",
+  "json": "{\"app\":\"passvault\",\"format\":\"0x10\",\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-bad-string",
+  "json": "{\"app\":\"passvault\",\"format\":\"abc\",\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-true",
+  "json": "{\"app\":\"passvault\",\"format\":true,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-array",
+  "json": "{\"app\":\"passvault\",\"format\":[2],\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-object",
+  "json": "{\"app\":\"passvault\",\"format\":{\"v\":2},\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-zero",
+  "json": "{\"app\":\"passvault\",\"format\":0,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-fraction",
+  "json": "{\"app\":\"passvault\",\"format\":0.5,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-negative",
+  "json": "{\"app\":\"passvault\",\"format\":-3,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": -3,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "rev-string",
+  "json": "{\"app\":\"passvault\",\"format\":1,\"rev\":\"7\",\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 7,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "rev-object",
+  "json": "{\"app\":\"passvault\",\"format\":1,\"rev\":{},\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "updatedAt-string",
+  "json": "{\"app\":\"passvault\",\"format\":1,\"rev\":1,\"updatedAt\":\"1798800000000\"}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "updatedAt-string-zero",
+  "json": "{\"app\":\"passvault\",\"format\":1,\"rev\":1,\"updatedAt\":\"0\"}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": "now"
+ },
+ {
+  "name": "updatedAt-number-zero",
+  "json": "{\"app\":\"passvault\",\"format\":1,\"rev\":1,\"updatedAt\":0}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": "now"
+ },
+ {
+  "name": "updatedAt-bool",
+  "json": "{\"app\":\"passvault\",\"format\":1,\"rev\":1,\"updatedAt\":true}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": "now"
+ },
+ {
+  "name": "updatedAt-array",
+  "json": "{\"app\":\"passvault\",\"format\":1,\"rev\":1,\"updatedAt\":[1798800000000]}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": "now"
+ },
+ {
+  "name": "updatedAt-float",
+  "json": "{\"app\":\"passvault\",\"format\":1,\"rev\":1,\"updatedAt\":1798800000000.9}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "updatedAt-negative",
+  "json": "{\"app\":\"passvault\",\"format\":1,\"rev\":1,\"updatedAt\":-5}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": -5
+ },
+ {
+  "name": "all-missing",
+  "json": "{}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": "now"
+ },
+ {
+  "name": "app-infinity-number",
+  "json": "{\"app\":1e400,\"format\":1,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-infinity-number",
+  "json": "{\"app\":\"passvault\",\"format\":1e400,\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-infinity-string",
+  "json": "{\"app\":\"passvault\",\"format\":\"Infinity\",\"rev\":1,\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "updatedAt-infinity-string",
+  "json": "{\"app\":\"passvault\",\"format\":1,\"rev\":1,\"updatedAt\":\"Infinity\"}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": "now"
+ }
+]
