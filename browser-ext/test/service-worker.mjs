@@ -1466,18 +1466,8 @@ async function main() {
       assert(!!itCtrl2 && itCtrl2.title === '控制字符标题' && itCtrl2.fields.password === 'pw', '重新解锁后标题/密码与控制字符清洗结果一致');
 
       // 畸形 .pvault 导入：null 条目、非字符串字段、重复/缺失 id 不应让列表/搜索崩溃或丢条目
-      const weirdVault = {
-        app: 'passvault',
-        format: 1,
-        rev: 1,
-        updatedAt: Date.now(),
-        items: [
-          null,
-          { id: 'dup-id', type: 'password', title: 12345, fields: { username: 678, url: {}, password: null }, tags: 'x', entries: [null, { key: 1, value: 2 }] },
-          { id: 'dup-id', type: 'note', title: '重复 id 笔记', fields: { content: 999 }, tags: [1, null], entries: null },
-          { type: 'custom', title: '缺 id 自定义', fields: [], tags: [], entries: 'bad' },
-        ],
-      };
+      // 共享跨端样本（Android InteropPvaultTest 读同一份）：interop/pvault-weird.json
+      const weirdVault = JSON.parse(readFileSync(path.resolve(REPO, 'android/app/src/test/resources/interop/pvault-weird.json'), 'utf8'));
       const weirdBytes = await pvlt.encrypt(PASSWORD, JSON.stringify(weirdVault));
       const impWeird = await sendToSw({
         type: 'pv:import',

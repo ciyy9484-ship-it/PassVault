@@ -1655,7 +1655,7 @@ object App {
                             Vault(items = imported.items.toMutableList())
                         }
                         Interop.looksLikeCsv(bytes) -> Vault(items = Interop.importCsv(String(bytes)).toMutableList())
-                        else -> vaultJson.decodeFromString<Vault>(VaultCrypto.decrypt(password, bytes))
+                        else -> Interop.parsePvaultJson(VaultCrypto.decrypt(password, bytes))
                     }
                 }
                 if (remote.items.isEmpty()) throw Exception("未从文件中解析出任何条目")

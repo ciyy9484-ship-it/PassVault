@@ -1,0 +1,12 @@
+{
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000,
+  "items": [
+    null,
+    { "id": "dup-id", "type": "password", "title": 12345, "fields": { "username": 678, "url": {}, "password": null }, "tags": "x", "entries": [null, { "key": 1, "value": 2 }] },
+    { "id": "dup-id", "type": "note", "title": "重复 id 笔记", "fields": { "content": 999 }, "tags": [1, null], "entries": null },
+    { "type": "custom", "title": "缺 id 自定义", "fields": [], "tags": [], "entries": "bad" }
+  ]
+}

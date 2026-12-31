@@ -1,3 +1,18 @@
+# PassVault v1.17.56
+
+.pvault 导入容错对齐扩展端：畸形 .pvault（null 条目、非字符串字段、缺失/重复 id）不再整文件导入失败。
+
+## 修复
+
+- **Android `.pvault` 导入用严格 `vaultJson.decodeFromString` 解析**：扩展端 `.pvault` 导入（`service-worker.js` `importLocalInner` → `normalizeVault`）对畸形 JSON 做了兜底（丢弃 null/非对象条目、缺失或重复 id 生成新 UUID、非字符串字段转字符串、`tags` 非数组归空并清洗、`entries` 非数组归空）；Android `App.importBytes` 直接 `vaultJson.decodeFromString<Vault>`，同一份畸形 `.pvault`（`items:[null,...]`、缺 `id`、`fields` 值非字符串）抛 `JsonDecodingException` 整文件导入失败，扩展端导入成功 3 条。
+  - 新增 `Interop.parsePvaultJson`（对齐扩展 `normalizeVault` 口径：丢弃 null/非对象条目、id 缺失/重复生成 UUID、`type` 缺失默认 `password`、`title`/`fields`/`entries`/`tags` 按扩展 `sanitizeText`/`trimPlainFields`/`cleanTags` 清洗），`App.importBytes` 的 `.pvault` 分支改用它；非法 JSON 仍抛异常（同扩展 `JSON.parse`）。
+- 共享跨端向量 `android/app/src/test/resources/interop/pvault-weird.json`（扩展 `service-worker.mjs` 的畸形 `.pvault` 样本改为读同一份）；Android 新增 `InteropPvaultTest` 3 项（修前红 2：`JsonDecodingException`）与扩展 service-worker 291 项同跑。
+
+## 测试
+
+- Android 单测 465 → 468 项全过；扩展 9 套件 1041 项全过（service-worker 291 改用共享向量样本）。
+- 设备级红（16384 v1.17.55）：导入 `weird-r50.pvault` → toast 导入失败、对话框保持、条目 59 项不变；装 v1.17.56 后同一文件导入成功 3 条（见证据 round-20270101-0401/）。
+
 # PassVault v1.17.55
 
 自动填充域名解析对齐浏览器（WHATWG URL）口径：全角句号中文域名、反斜杠路径、协议相对 URL 等条目不再匹配不到。

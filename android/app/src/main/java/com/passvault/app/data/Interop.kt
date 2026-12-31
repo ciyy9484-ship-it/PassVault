@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -423,6 +424,103 @@ object Interop {
             (head.contains("name") && head.contains("url") && head.contains("username"))
     } catch (_: Exception) {
         false
+    }
+
+    // ================= .pvault 明文 JSON =================
+
+    private val PVAULT_PLAIN_TEXT_KEYS = setOf("username", "url", "notes", "content")
+    private val PVAULT_TAG_SEPARATORS = Regex("[;,:]")
+
+    /** JS String(el) 口径：null → ""，对象 → "[object Object]"，数组 → 元素逗号连接 */
+    private fun pvaultString(el: JsonElement?): String = when (el) {
+        null, is JsonNull -> ""
+        is JsonPrimitive -> el.content
+        is JsonObject -> "[object Object]"
+        is JsonArray -> el.joinToString(",") { if (it is JsonNull) "" else pvaultString(it) }
+    }
+
+    /** JS !!el 口径：空串/0/false/null 为假，非空串/非零数字/对象/数组为真 */
+    private fun pvaultTruthy(el: JsonElement?): Boolean = when (el) {
+        null, is JsonNull -> false
+        is JsonPrimitive -> if (el.isString) el.content.isNotEmpty() else el.content == "true" || (el.content.toDoubleOrNull()?.let { it != 0.0 } ?: false)
+        else -> true
+    }
+
+    private fun pvaultLong(el: JsonElement?): Long {
+        if (el == null || el is JsonNull) return 0L
+        val p = el as? JsonPrimitive ?: return 0L
+        return p.content.toLongOrNull() ?: p.content.toDoubleOrNull()?.toLong() ?: 0L
+    }
+
+    /**
+     * 解析 .pvault 解密后的明文 JSON。容错口径对齐扩展 service-worker 的 normalizeVault：
+     * 丢弃 null/非对象条目、缺失或重复 id 生成新 UUID、非字符串字段转字符串（null 跳过）、
+     * tags 非数组归空并按扩展 cleanTags 清洗、entries 非数组归空。非法 JSON 抛异常（同扩展 JSON.parse）。
+     */
+    fun parsePvaultJson(text: String): Vault {
+        val obj = Json.parseToJsonElement(text) as? JsonObject ?: return Vault()
+        val seen = HashSet<String>()
+        val items = ArrayList<VaultItem>()
+        val rawItems = obj["items"] as? JsonArray ?: JsonArray(emptyList())
+        for (el in rawItems) {
+            val it = el as? JsonObject ?: continue
+            var id = pvaultString(it["id"])
+            if (id.isEmpty() || !seen.add(id)) {
+                id = UUID.randomUUID().toString()
+                seen.add(id)
+            }
+            val typeEl = it["type"]
+            val type = if (typeEl == null || typeEl is JsonNull) "password" else pvaultString(typeEl)
+            val title = JsText.trim(sanitizeXmlText(pvaultString(it["title"])))
+            val fields = LinkedHashMap<String, String>()
+            (it["fields"] as? JsonObject)?.forEach { (k, v) ->
+                if (v !is JsonNull) {
+                    val key = sanitizeXmlText(k)
+                    var clean = sanitizeXmlText(pvaultString(v))
+                    if (key in PVAULT_PLAIN_TEXT_KEYS) clean = JsText.trim(clean)
+                    fields[key] = clean
+                }
+            }
+            val entries = ArrayList<FieldEntry>()
+            (it["entries"] as? JsonArray)?.forEach { e ->
+                val eo = e as? JsonObject
+                if (eo != null) {
+                    val key = JsText.trim(sanitizeXmlText(pvaultString(eo["key"])))
+                    var value = sanitizeXmlText(pvaultString(eo["value"]))
+                    val secret = pvaultTruthy(eo["secret"])
+                    if (!secret) value = JsText.trim(value)
+                    entries.add(FieldEntry(key, value, secret))
+                }
+            }
+            val tags = ArrayList<String>()
+            (it["tags"] as? JsonArray)?.forEach { t ->
+                val clean = JsText.trim(sanitizeXmlText(pvaultString(t)).replace(PVAULT_TAG_SEPARATORS, " "))
+                if (clean.isNotEmpty() && clean !in tags) tags.add(clean)
+            }
+            val noteOrderEl = it["noteOrder"]
+            items.add(
+                VaultItem(
+                    id = id,
+                    type = type,
+                    title = title,
+                    favorite = pvaultTruthy(it["favorite"]),
+                    tags = tags,
+                    deleted = pvaultTruthy(it["deleted"]),
+                    createdAt = pvaultLong(it["createdAt"]),
+                    updatedAt = pvaultLong(it["updatedAt"]),
+                    fields = fields,
+                    entries = entries,
+                    noteOrder = if (noteOrderEl == null || noteOrderEl is JsonNull) null else pvaultLong(noteOrderEl),
+                ),
+            )
+        }
+        return Vault(
+            app = pvaultString(obj["app"]).ifEmpty { "passvault" },
+            format = pvaultLong(obj["format"]).toInt().takeIf { it != 0 } ?: 1,
+            rev = pvaultLong(obj["rev"]).toInt().takeIf { it != 0 } ?: 1,
+            updatedAt = pvaultLong(obj["updatedAt"]).takeIf { it != 0L } ?: System.currentTimeMillis(),
+            items = items,
+        )
     }
 
     // Bitwarden CSV 的 favorite 列是 0/1（官方导入器按 !== "0" 判真，写 "false" 会被当成收藏）
