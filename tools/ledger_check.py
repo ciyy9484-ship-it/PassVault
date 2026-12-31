@@ -195,6 +195,19 @@ def main():
         recent = [t for t in tags if re.search(r"v0\.4\.(2[3-9]|[3-9]\d)$", t)
                   or re.search(r"v1\.17\.(2[5-9]|[3-9]\d)$", t)]
         missing = [t for t in recent if t not in recorded and t not in archived]
+        # 刚打的 tag 允许 10 分钟缓冲（轮次还在跑、台账还没写）
+        if missing:
+            import time as _t
+            fresh = []
+            for t in missing:
+                try:
+                    ts = int(subprocess.run(["git", "log", "-1", "--format=%ct", t],
+                                            capture_output=True, text=True, timeout=5).stdout.strip() or 0)
+                    if _t.time() - ts < 600:
+                        fresh.append(t)
+                except Exception:
+                    pass
+            missing = [t for t in missing if t not in fresh]
         if missing:
             problems.append("轮次记录缺少 tag（主台账和归档里都没有）：%s" % ", ".join(missing))
 
