@@ -1,3 +1,16 @@
+# PassVault v1.17.36
+
+修正 v1.17.35 的剪贴板兜底时序：`onStart` 时窗口还没焦点，系统拒绝读剪贴板（`primaryClip=null`），原实现把待清除记录清零导致 force-stop 场景实际未清除（16384 实测重启后粘贴仍是 6 位验证码）。
+
+## 修复
+
+- **回前台兜底在无焦点时误清待清除记录**：`onStart → App.onAppForeground` 执行 `resumePendingClipClear` 时 Activity 尚未获得焦点，Android 15 `ClipboardService` 拒绝访问（logcat：`Denying clipboard access to com.passvault.app, application is not in focus`），`primaryClip` 返回 null；原逻辑把它当「无需清除」并清零 `clip_pending_until`。现在 `ClipClear.pendingDecision` 区分：读不到剪贴板（`hasClip=false`）→ WAIT 保留记录；到期且 label=PassVault → CLEAR；用户已换内容 → DROP；未到期 → REARM。`onAppForeground` 改为延迟 800ms 执行（`scheduleResumePendingClipClear`），解锁成功（`App.enter`）时再立即试一次。
+
+## 测试
+
+- Android 单测 419 → 420 项全过：`ClipClearTest` 新增 1 项（`pendingDecision`：无记录 NONE / 未到期 REARM / 到期但读不到剪贴板 WAIT 保留记录 / 到期且 PassVault 内容 CLEAR / 用户换内容 DROP）。修前红：`Unresolved reference 'ClipPendingDecision'` 编译失败。
+- 16384 实测：v1.17.36 复制动态码 → `am force-stop` → 等 47 秒 → 重启解锁 → 搜索框粘贴为空（v1.17.35 实测粘贴出 6 位码）。
+
 # PassVault v1.17.35
 
 修复 Android 复制敏感内容（密码/验证码/私钥）后在「设置 → 强行停止」里停掉 App 时剪贴板明文不再被清除（AlarmManager 被系统取消，进程也不再运行）。

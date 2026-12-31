@@ -30,4 +30,27 @@ object ClipClear {
             else -> remain
         }
     }
+
+    enum class ClipPendingDecision { NONE, CLEAR, DROP, REARM, WAIT }
+
+    /**
+     * 回前台兜底的最终决策：到期且读不到剪贴板（onStart 时窗口还没焦点，系统拒绝访问 primaryClip=null）
+     * 必须保留记录等解锁后再试，不能把记录清零让明文永久残留。
+     */
+    fun pendingDecision(
+        pendingUntil: Long,
+        elapsedNow: Long,
+        hasClip: Boolean,
+        labelMatches: Boolean,
+        maxSec: Int = 24 * 3600,
+    ): ClipPendingDecision {
+        val action = pendingAction(pendingUntil, elapsedNow, maxSec)
+        return when {
+            action < 0L -> ClipPendingDecision.NONE
+            action > 0L -> ClipPendingDecision.REARM
+            !hasClip -> ClipPendingDecision.WAIT
+            labelMatches -> ClipPendingDecision.CLEAR
+            else -> ClipPendingDecision.DROP
+        }
+    }
 }

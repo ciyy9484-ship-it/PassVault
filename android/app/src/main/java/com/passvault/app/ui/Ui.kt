@@ -274,14 +274,15 @@ private const val CLIP_ALARM_REQUEST = 0x50435601
  * 低版本用一个空 ClipData 覆盖，效果一样且不崩。只清 label 匹配的内容，
  * 用户复制了别的东西时不覆盖用户的剪贴板。
  */
-internal fun clearOwnClipboard(cm: android.content.ClipboardManager) {
-    if (!com.passvault.app.data.ClipClear.shouldClear(cm.primaryClip?.description?.label)) return
+internal fun clearOwnClipboard(cm: android.content.ClipboardManager): Boolean {
+    if (!com.passvault.app.data.ClipClear.shouldClear(cm.primaryClip?.description?.label)) return false
     if (android.os.Build.VERSION.SDK_INT >= 28) {
         cm.clearPrimaryClip()
     } else {
         @Suppress("DEPRECATION")
         cm.setPrimaryClip(android.content.ClipData.newPlainText("", ""))
     }
+    return true
 }
 
 private fun clipAlarmPendingIntent(context: android.content.Context): android.app.PendingIntent {
@@ -367,23 +368,41 @@ fun clearSensitiveClipboard(context: android.content.Context) {
 fun resumePendingClipClear(context: android.content.Context) {
     val appCtx = context.applicationContext
     val until = com.passvault.app.data.Prefs.clipPendingUntil(appCtx)
-    val action = com.passvault.app.data.ClipClear.pendingAction(until, android.os.SystemClock.elapsedRealtime())
-    if (action < 0) return
+    val now = android.os.SystemClock.elapsedRealtime()
     runCatching {
         val cm = appCtx.getSystemService(android.content.ClipboardManager::class.java) ?: return
-        if (action == 0L) {
-            clearOwnClipboard(cm)
-            com.passvault.app.data.Prefs.setClipPendingUntil(appCtx, 0)
-        } else {
-            clipClearTask?.let { clipHandler.removeCallbacks(it) }
-            val task = Runnable {
-                cancelClipAlarm(appCtx)
-                runCatching { clearOwnClipboard(cm) }
+        // onStart 时窗口往往还没焦点，系统拒绝读剪贴板（primaryClip=null）：必须保留记录等解锁后再试
+        val clip = runCatching { cm.primaryClip }.getOrNull()
+        val hasClip = clip != null
+        val labelMatches = hasClip && com.passvault.app.data.ClipClear.shouldClear(clip?.description?.label)
+        when (com.passvault.app.data.ClipClear.pendingDecision(until, now, hasClip, labelMatches)) {
+            com.passvault.app.data.ClipClear.ClipPendingDecision.NONE -> return
+            com.passvault.app.data.ClipClear.ClipPendingDecision.WAIT -> return
+            com.passvault.app.data.ClipClear.ClipPendingDecision.CLEAR -> {
+                clearOwnClipboard(cm)
                 com.passvault.app.data.Prefs.setClipPendingUntil(appCtx, 0)
             }
-            clipClearTask = task
-            clipHandler.postDelayed(task, action)
-            scheduleClipAlarm(appCtx, action)
+            com.passvault.app.data.ClipClear.ClipPendingDecision.DROP -> {
+                com.passvault.app.data.Prefs.setClipPendingUntil(appCtx, 0)
+            }
+            com.passvault.app.data.ClipClear.ClipPendingDecision.REARM -> {
+                val remain = until - now
+                clipClearTask?.let { clipHandler.removeCallbacks(it) }
+                val task = Runnable {
+                    cancelClipAlarm(appCtx)
+                    runCatching { clearOwnClipboard(cm) }
+                    com.passvault.app.data.Prefs.setClipPendingUntil(appCtx, 0)
+                }
+                clipClearTask = task
+                clipHandler.postDelayed(task, remain)
+                scheduleClipAlarm(appCtx, remain)
+            }
         }
     }
+}
+
+/** onStart 时窗口还没焦点（系统拒绝读剪贴板），稍后再做回前台兜底；解锁成功时也会立即再试一次 */
+fun scheduleResumePendingClipClear(context: android.content.Context) {
+    val appCtx = context.applicationContext
+    clipHandler.postDelayed({ resumePendingClipClear(appCtx) }, 800)
 }

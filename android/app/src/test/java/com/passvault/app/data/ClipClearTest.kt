@@ -50,6 +50,20 @@ class ClipClearTest {
     }
 
     @Test
+    fun `pending decision keeps record when clipboard unreadable and clears only own content`() {
+        // 无记录
+        assertEquals(ClipClear.ClipPendingDecision.NONE, ClipClear.pendingDecision(0L, 1_000_000L, hasClip = true, labelMatches = false))
+        // 未到期：重排（无论剪贴板是否可读）
+        assertEquals(ClipClear.ClipPendingDecision.REARM, ClipClear.pendingDecision(1_045_000L, 1_025_000L, hasClip = false, labelMatches = false))
+        // 到期但读不到剪贴板（onStart 时窗口还没焦点，系统拒绝）：保留记录，等解锁/下次前台再试
+        assertEquals(ClipClear.ClipPendingDecision.WAIT, ClipClear.pendingDecision(1_045_000L, 1_100_000L, hasClip = false, labelMatches = false))
+        // 到期且是 PassVault 写入的内容：清除
+        assertEquals(ClipClear.ClipPendingDecision.CLEAR, ClipClear.pendingDecision(1_045_000L, 1_100_000L, hasClip = true, labelMatches = true))
+        // 到期但用户已复制别的内容：只清记录，不动用户剪贴板
+        assertEquals(ClipClear.ClipPendingDecision.DROP, ClipClear.pendingDecision(1_045_000L, 1_100_000L, hasClip = true, labelMatches = false))
+    }
+
+    @Test
     fun `trigger does not depend on wall clock`() {
         val now = 5_000L
         assertEquals(ClipClear.triggerAt(now, 45), ClipClear.triggerAt(now, 45))

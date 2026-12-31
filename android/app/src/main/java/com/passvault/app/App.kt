@@ -254,8 +254,8 @@ object App {
     /** 回到前台：后台停留超过阈值就立即锁定；解锁状态下太久没同步则先拉一次 */
     fun onAppForeground() {
         clearShareCache()
-        // force-stop 会取消剪贴板清除 alarm：回前台按记录时刻兜底（到期即清，未到期重排）
-        com.passvault.app.ui.resumePendingClipClear(appContext)
+        // force-stop 会取消剪贴板清除 alarm：回前台稍后按记录时刻兜底（到期即清，未到期重排）
+        com.passvault.app.ui.scheduleResumePendingClipClear(appContext)
         val min = Prefs.lockMin(appContext)
         if (unlocked && backgroundAt > 0 &&
             shouldAutoLock(android.os.SystemClock.elapsedRealtime(), backgroundAt, min)
@@ -510,6 +510,8 @@ object App {
         unlocked = true
         screen = Screen.HOME
         lastActivityAt = android.os.SystemClock.elapsedRealtime()
+        // 解锁时窗口已有焦点：再试一次剪贴板兜底清除（onStart 时可能因无焦点被系统拒绝）
+        com.passvault.app.ui.resumePendingClipClear(appContext)
         // 解锁成功（本地缓存 / KDBX / 旧 vault.bin / 新建）都清零失败计数与冷却
         Prefs.setUnlockFails(appContext, 0)
         Prefs.setUnlockUntil(appContext, 0L)
