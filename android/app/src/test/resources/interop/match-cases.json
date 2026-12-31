@@ -1,0 +1,330 @@
+{
+ "normalize": [
+  {
+   "input": "",
+   "expected": null
+  },
+  {
+   "input": null,
+   "expected": null
+  },
+  {
+   "input": "HTTPS://Example.COM:8080/path",
+   "expected": "example.com"
+  },
+  {
+   "input": "例子.测试",
+   "expected": "xn--fsqu00a.xn--0zwm56d"
+  },
+  {
+   "input": "https://例子.测试/login",
+   "expected": "xn--fsqu00a.xn--0zwm56d"
+  },
+  {
+   "input": "例子。测试",
+   "expected": "xn--fsqu00a.xn--0zwm56d"
+  },
+  {
+   "input": "https://example。com",
+   "expected": "example.com"
+  },
+  {
+   "input": "https://例子.测试。",
+   "expected": "xn--fsqu00a.xn--0zwm56d"
+  },
+  {
+   "input": "www。example。com",
+   "expected": "example.com"
+  },
+  {
+   "input": "https://@example.com",
+   "expected": "example.com"
+  },
+  {
+   "input": "user@example.com",
+   "expected": null
+  },
+  {
+   "input": "https://user:pass@example.com",
+   "expected": null
+  },
+  {
+   "input": "https://example.com/a b",
+   "expected": "example.com"
+  },
+  {
+   "input": "https://example.com\\path",
+   "expected": "example.com"
+  },
+  {
+   "input": "http://example.com\\@evil.com",
+   "expected": "example.com"
+  },
+  {
+   "input": "https://example.com\\foo\\bar",
+   "expected": "example.com"
+  },
+  {
+   "input": "//example.com",
+   "expected": "example.com"
+  },
+  {
+   "input": "///example.com",
+   "expected": "example.com"
+  },
+  {
+   "input": "https://example.com:abc",
+   "expected": null
+  },
+  {
+   "input": "https://example.com:8080:9090",
+   "expected": null
+  },
+  {
+   "input": "https://example.com:8080/x",
+   "expected": "example.com"
+  },
+  {
+   "input": "https://example.com:",
+   "expected": "example.com"
+  },
+  {
+   "input": "https://example.com:0",
+   "expected": "example.com"
+  },
+  {
+   "input": "https://exa%6dple.com",
+   "expected": "example.com"
+  },
+  {
+   "input": "https://%E4%BE%8B%E5%AD%90.%E6%B5%8B%E8%AF%95",
+   "expected": "xn--fsqu00a.xn--0zwm56d"
+  },
+  {
+   "input": "https://exa%6dple.com:8080/x",
+   "expected": "example.com"
+  },
+  {
+   "input": "https://example.com%2f",
+   "expected": null
+  },
+  {
+   "input": "https://example.com%20",
+   "expected": null
+  },
+  {
+   "input": "https://exa mple.com",
+   "expected": null
+  },
+  {
+   "input": "https:// example.com",
+   "expected": null
+  },
+  {
+   "input": "https://example.com /path",
+   "expected": null
+  },
+  {
+   "input": "https://example.com\t/x",
+   "expected": "example.com"
+  },
+  {
+   "input": "https://example.com\n/x",
+   "expected": "example.com"
+  },
+  {
+   "input": "ftp://example.com",
+   "expected": "example.com"
+  },
+  {
+   "input": "foo://example.com",
+   "expected": "example.com"
+  },
+  {
+   "input": "foo://example.com\\path",
+   "expected": null
+  },
+  {
+   "input": "https://example..com",
+   "expected": "example..com"
+  },
+  {
+   "input": "https://.example.com",
+   "expected": ".example.com"
+  },
+  {
+   "input": "https://-bad.example.com",
+   "expected": "-bad.example.com"
+  },
+  {
+   "input": "https://a_b.example.com",
+   "expected": "a_b.example.com"
+  },
+  {
+   "input": "https://www.example.com.",
+   "expected": "example.com"
+  },
+  {
+   "input": "androidapp://com.example.app",
+   "expected": null
+  },
+  {
+   "input": "mailto:user@example.com",
+   "expected": null
+  },
+  {
+   "input": "javascript:alert(1)",
+   "expected": null
+  },
+  {
+   "input": "data:text/html,example.com",
+   "expected": null
+  },
+  {
+   "input": "http://",
+   "expected": null
+  },
+  {
+   "input": "http://.",
+   "expected": null
+  },
+  {
+   "input": "localhost",
+   "expected": null
+  },
+  {
+   "input": "https://[::1]:8080/",
+   "expected": null
+  },
+  {
+   "input": "192.168.1.1:8080",
+   "expected": "192.168.1.1"
+  },
+  {
+   "input": " example.com",
+   "expected": "example.com"
+  },
+  {
+   "input": "://example.com",
+   "expected": null
+  },
+  {
+   "input": "1http://example.com",
+   "expected": null
+  },
+  {
+   "input": "https://example.com?x=@evil.com",
+   "expected": "example.com"
+  },
+  {
+   "input": "https://example.com#@evil.com",
+   "expected": "example.com"
+  },
+  {
+   "input": "https://evil.com?@example.com",
+   "expected": "evil.com"
+  },
+  {
+   "input": "http://example.com:80@evil.com",
+   "expected": null
+  },
+  {
+   "input": "https://example.com%2f@evil.com",
+   "expected": null
+  },
+  {
+   "input": "https://@@example.com",
+   "expected": null
+  },
+  {
+   "input": "https://user:pass@",
+   "expected": null
+  },
+  {
+   "input": "https://@",
+   "expected": null
+  },
+  {
+   "input": "https://a+b.example.com",
+   "expected": "a+b.example.com"
+  },
+  {
+   "input": "https://١.١.١.١",
+   "expected": "xn--9hb.xn--9hb.xn--9hb.xn--9hb"
+  },
+  {
+   "input": "https://１２３.１.１.１",
+   "expected": "123.1.1.1"
+  }
+ ],
+ "baseDomain": [
+  {
+   "input": "a.b.example.com",
+   "expected": "example.com"
+  },
+  {
+   "input": "example.co.uk",
+   "expected": "example.co.uk"
+  },
+  {
+   "input": "login.example.com.cn",
+   "expected": "example.com.cn"
+  },
+  {
+   "input": "www.example.com",
+   "expected": "example.com"
+  },
+  {
+   "input": "WWW.Example.COM.",
+   "expected": "example.com"
+  },
+  {
+   "input": "localhost",
+   "expected": "localhost"
+  },
+  {
+   "input": "192.168.1.1",
+   "expected": "192.168.1.1"
+  },
+  {
+   "input": "172.16.1.1",
+   "expected": "172.16.1.1"
+  },
+  {
+   "input": "alice.github.io",
+   "expected": "alice.github.io"
+  },
+  {
+   "input": "bob.github.io",
+   "expected": "bob.github.io"
+  },
+  {
+   "input": "cname.vercel.app",
+   "expected": "cname.vercel.app"
+  },
+  {
+   "input": "www.example.com.mx",
+   "expected": "example.com.mx"
+  },
+  {
+   "input": "login.example.co.kr",
+   "expected": "example.co.kr"
+  },
+  {
+   "input": "١.١.١.١",
+   "expected": "١.١"
+  },
+  {
+   "input": "１２３.１.１.１",
+   "expected": "１.１"
+  },
+  {
+   "input": "sub.xn--fsqu00a.xn--0zwm56d",
+   "expected": "xn--fsqu00a.xn--0zwm56d"
+  },
+  {
+   "input": "",
+   "expected": ""
+  }
+ ]
+}

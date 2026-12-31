@@ -1,3 +1,24 @@
+# PassVault v1.17.55
+
+自动填充域名解析对齐浏览器（WHATWG URL）口径：全角句号中文域名、反斜杠路径、协议相对 URL 等条目不再匹配不到。
+
+## 修复
+
+- **`AutofillMatcher.normalizeDomain` 与扩展端 `match.normalizeDomain`（WHATWG `new URL()`）在边界输入上结果不一致**：
+  - 全角句号域名（`例子。测试` / `example。com`）在 Android 端返回 null（先查 ASCII `.` 再 IDNA 转码）→ 条目完全不参与匹配；改为先 `IDN.toASCII`（IDNA 映射 `。`/`．`/`｡` 为 `.`）再去尾点/小写/去 `www.`。
+  - 特殊 scheme（http/https/ws/wss/ftp/file）下反斜杠与正斜杠同义（`https://example.com\path` 取 `example.com`）；原先 Android 返回 `example.com\path`。
+  - 协议相对 URL（`//example.com`）去前导斜杠取主机；原先 Android 返回 null。
+  - 非法端口（`https://example.com:abc`）按浏览器口径视为解析失败返回 null；原先 Android 取 `example.com`。
+  - 主机名按 WHATWG 口径百分号解码（`exa%6dple.com` → `example.com`），解码后含禁用字符（空格、`/`、`\` 等）或编码非法时返回 null；原先 `https://exa mple.com` 返回含空格的「域名」。
+  - 解析前去掉 ASCII 制表符/换行（浏览器同款预处理）。
+- **`AutofillMatcher.isIpv4` 用 `Char.isDigit()`（Unicode 数字）**：`١.١.١.١` 等被当作 IPv4 整串比较，扩展 `/^\d+$/` 只认 ASCII → 改为 `in '0'..'9'`，`baseDomain('١.١.١.١')` 两端都返回 `١.١`。
+
+## 测试
+
+- 新增共享跨端向量 `android/app/src/test/resources/interop/match-cases.json`（64 条 normalizeDomain + 17 条 baseDomain，期望值与扩展 `match.js` 逐条核对）：`AutofillLogicTest.matchCases_sharedVectorsMatchExtension`（修前红 1：`例子。测试` expected punycode but was null）与扩展 `edge-cases.mjs` 同一份向量断言（82 项）。
+- Android 单测 464 → 465 项全过；扩展 9 套件 959 → 1041 项全过（edge-cases 142 → 224）。
+- 临时探测脚本对比 58 条边界输入：修前 11 处两端差异 → 修后 0 处。
+
 # PassVault v1.17.54
 
 同步上传判定对齐 KDBX 解码/编码口径：NBSP/纯空格密码等非空字段不再被当作「无变化」漏传。

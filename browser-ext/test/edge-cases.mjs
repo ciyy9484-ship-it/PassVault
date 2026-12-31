@@ -190,6 +190,28 @@ async function main() {
   assert(match.baseDomain('a.b.example.com') === 'example.com', 'baseDomain 子域归并');
   assert(match.baseDomain('example.co.uk') === 'example.co.uk', 'baseDomain 多段后缀');
   assert(match.baseDomain('localhost') === 'localhost', 'baseDomain 本机主机');
+  // 共享跨端匹配样本（Android AutofillLogicTest 读同一份）：normalizeDomain / baseDomain 边界两端一致
+  {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const candidates = [
+      path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/match-cases.json'),
+      path.resolve('android/app/src/test/resources/interop/match-cases.json'),
+    ];
+    const samplePath = candidates.find((p) => fs.existsSync(p));
+    assert(!!samplePath, '找到共享跨端匹配样本 match-cases.json');
+    if (samplePath) {
+      const raw = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+      for (const c of raw.normalize) {
+        const got = match.normalizeDomain(c.input);
+        assert(got === c.expected, '共享样本 normalizeDomain(' + JSON.stringify(c.input) + ') === ' + JSON.stringify(c.expected) + '：' + JSON.stringify(got));
+      }
+      for (const c of raw.baseDomain) {
+        const got = match.baseDomain(c.input);
+        assert(got === c.expected, '共享样本 baseDomain(' + JSON.stringify(c.input) + ') === ' + JSON.stringify(c.expected) + '：' + JSON.stringify(got));
+      }
+    }
+  }
   assert(match.isFillable(null) === false, 'isFillable(null) 为 false');
   noThrow(() => match.matchByDomain([], ''), 'matchByDomain 空库/空域名不抛错');
   noThrow(() => match.search([], ''), 'search 空数组不抛错');

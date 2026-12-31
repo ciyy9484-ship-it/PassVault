@@ -2,6 +2,7 @@ package com.passvault.app.autofill
 
 import com.passvault.app.data.JsText
 import com.passvault.app.data.VaultItem
+import java.io.ByteArrayOutputStream
 import java.net.IDN
 import java.util.Locale
 
@@ -259,31 +260,101 @@ internal object AutofillMatcher {
         }
     }
 
+    // WHATWG URL 的特殊 scheme：反斜杠与正斜杠同为路径分隔符
+    private val SPECIAL_SCHEMES = setOf("http", "https", "ws", "wss", "ftp", "file")
+
+    // WHATWG URL 的 forbidden host code point：主机名含这些字符时按 URL 解析失败处理
+    private val FORBIDDEN_HOST_CHARS = setOf(
+        '\u0000', '\t', '\n', '\r', ' ', '#', '/', ':', '<', '>', '?', '@', '[', '\\', ']', '^', '|',
+    )
+
     internal fun normalizeDomain(raw: String?): String? {
-        val text = raw?.let { jsTrim(it) }?.takeIf { it.isNotEmpty() } ?: return null
+        // 与浏览器 URL 解析口径一致：解析前去掉 ASCII 制表符与换行（WHATWG 同款预处理）
+        val text = raw?.let { jsTrim(it) }
+            ?.filterNot { it == '\t' || it == '\n' || it == '\r' }
+            ?.takeIf { it.isNotEmpty() } ?: return null
         if (text.startsWith("androidapp://", ignoreCase = true)) return null
         // 与浏览器 URL 解析口径一致：只取主机部分，忽略 scheme/路径/查询/片段/端口；
         // java.net.URI 对非 ASCII 主机（中文域名）和含空格路径会解析失败，不能依赖它
-        val authority = (if ("://" in text) text.substringAfter("://") else text)
-            .substringBefore('#').substringBefore('?').substringBefore('/')
+        val rawScheme = if ("://" in text) text.substringBefore("://") else ""
+        val scheme = rawScheme.lowercase(Locale.ROOT).takeIf { s ->
+            s.isNotEmpty() && s[0] in 'a'..'z' && s.all { it in 'a'..'z' || it in '0'..'9' || it == '+' || it == '-' || it == '.' }
+        }
+        val body = when {
+            scheme != null -> text.substringAfter("://")
+            text.startsWith("//") -> text.trimStart('/')
+            else -> text
+        }
+        // 特殊 scheme 下浏览器把反斜杠当路径分隔符（与正斜杠同义）
+        var authority = body.substringBefore('#').substringBefore('?').substringBefore('/')
+        if (scheme == null || scheme in SPECIAL_SCHEMES) authority = authority.substringBefore('\\')
         val at = authority.lastIndexOf('@')
         // user@example.com 这类邮箱 / 带 userinfo 的地址不是域名，不能把 @ 后面的部分当站点；
         // https://@example.com 空 userinfo 仍按站点处理
         if (at > 0) return null
-        val host = (if (at == 0) authority.substring(1) else authority).substringBefore(':')
-        val clean = jsTrim(host).trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
+        val hostPort = if (at == 0) authority.substring(1) else authority
+        val colon = hostPort.indexOf(':')
+        if (colon >= 0) {
+            val port = hostPort.substring(colon + 1)
+            // 与浏览器一致：端口必须是纯数字（空端口允许），非法端口整个 URL 视为无效
+            if (port.isNotEmpty() && !port.all { it in '0'..'9' }) return null
+        }
+        val host = percentDecodeHost(if (colon >= 0) hostPort.substring(0, colon) else hostPort) ?: return null
+        if (host.isEmpty()) return null
+        // 非 ASCII 域名（如 例子.测试 / 全角句号 例子。测试）统一转 punycode，与浏览器上报的 webDomain 及扩展端保存值对齐；
+        // 非法主机名（下划线等）保持原文
+        val ascii = runCatching { IDN.toASCII(host) }.getOrDefault(host)
+        val clean = ascii.trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.").trimEnd('.')
         if (clean.isEmpty() || !clean.contains('.')) return null
-        // 非 ASCII 域名（如 例子.测试）统一转 punycode，与浏览器上报的 webDomain 及扩展端保存值对齐；
-        // 非法主机名（下划线、空标签等）保持原文
-        return runCatching { IDN.toASCII(clean) }.getOrDefault(clean)
+        return clean
     }
 
-    /** IPv4 字面量（四段 0..255 的纯数字）；IP 没有「注册域」，必须整串比较 */
+    /** 按 WHATWG URL 口径解码主机名里的百分号编码；解码后含禁用字符或编码非法时视为解析失败 */
+    private fun percentDecodeHost(host: String): String? {
+        if ('%' !in host) return host.takeIf { h -> h.none { it in FORBIDDEN_HOST_CHARS } }
+        val bytes = ByteArrayOutputStream()
+        val out = StringBuilder()
+        fun flush() {
+            if (bytes.size() > 0) {
+                out.append(String(bytes.toByteArray(), Charsets.UTF_8))
+                bytes.reset()
+            }
+        }
+        var i = 0
+        while (i < host.length) {
+            val c = host[i]
+            if (c == '%') {
+                if (i + 2 >= host.length) return null
+                val hi = hexDigit(host[i + 1])
+                val lo = hexDigit(host[i + 2])
+                if (hi < 0 || lo < 0) return null
+                bytes.write((hi shl 4) or lo)
+                i += 3
+                continue
+            }
+            flush()
+            out.append(c)
+            i++
+        }
+        flush()
+        val decoded = out.toString()
+        if (decoded.isEmpty() || decoded.any { it in FORBIDDEN_HOST_CHARS }) return null
+        return decoded
+    }
+
+    private fun hexDigit(c: Char): Int = when (c) {
+        in '0'..'9' -> c - '0'
+        in 'a'..'f' -> c - 'a' + 10
+        in 'A'..'F' -> c - 'A' + 10
+        else -> -1
+    }
+
+    /** IPv4 字面量（四段 0..255 的纯 ASCII 数字，与扩展 /^\d+$/ 口径一致）；IP 没有「注册域」，必须整串比较 */
     internal fun isIpv4(host: String): Boolean {
         val parts = host.split('.')
         if (parts.size != 4) return false
         return parts.all { p ->
-            p.isNotEmpty() && p.length <= 3 && p.all { it.isDigit() } && p.toInt() in 0..255
+            p.isNotEmpty() && p.length <= 3 && p.all { it in '0'..'9' } && p.toInt() in 0..255
         }
     }
 

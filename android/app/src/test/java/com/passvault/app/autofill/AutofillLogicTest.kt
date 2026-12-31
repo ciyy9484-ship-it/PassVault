@@ -2,6 +2,12 @@ package com.passvault.app.autofill
 
 import com.passvault.app.data.FieldEntry
 import com.passvault.app.data.VaultItem
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -555,5 +561,26 @@ class AutofillLogicTest {
         assertFalse(AutofillMatcher.isFillable(item("o1", "o1", username = "", password = "", totpSecret = bom)))
         // normalizeDomain 用 JS trim 口径去掉前导 NBSP（裸主机名）
         assertEquals("example.com", AutofillMatcher.normalizeDomain(nbsp + "example.com"))
+    }
+
+    @Test
+    fun matchCases_sharedVectorsMatchExtension() {
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/match-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/match-cases.json")
+        val root = Json.parseToJsonElement(raw).jsonObject
+        fun text(el: JsonElement?): String? =
+            if (el == null || el is JsonNull) null else el.jsonPrimitive.content
+        for (entry in root.getValue("normalize").jsonArray) {
+            val obj = entry.jsonObject
+            val input = text(obj["input"])
+            val expected = text(obj["expected"])
+            assertEquals("normalizeDomain(${obj["input"]})", expected, AutofillMatcher.normalizeDomain(input))
+        }
+        for (entry in root.getValue("baseDomain").jsonArray) {
+            val obj = entry.jsonObject
+            val input = obj.getValue("input").jsonPrimitive.content
+            val expected = obj.getValue("expected").jsonPrimitive.content
+            assertEquals("baseDomain($input)", expected, AutofillMatcher.baseDomain(input))
+        }
     }
 }
