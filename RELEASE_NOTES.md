@@ -1,3 +1,17 @@
+# PassVault v1.17.53
+
+Bitwarden 推送保留条目文件夹归属（不再恒写 `folderId:null`）。
+
+## 修复
+
+- **`BwImport.buildCipherJson` 恒写 `"folderId":null`**：拉取时文件夹名进 `tags`、文件夹 id 没保存，本地修改已关联 Bitwarden 的条目后 PUT 更新会把远端文件夹清掉（第 30 轮遗留候选）。拉取 `buildItem` 把 `c.folderId` 记入 `fields["bwFolderId"]`（与 `bwId`/`bwDirty` 同类的记账字段），`buildCipherJson` 输出该 id（仅接受字母数字/`-`/`_`，非法则 null）；`BwMerge.BOOKKEEPING` 加入 `bwFolderId`（回声不判内容变化）。
+- **共享字段清洗同步**：`Interop.BW_MAPPED_FIELDS` 与扩展 `interop.js` 的 `BW_MAPPED_FIELDS` 同步加入 `bwFolderId`，Bitwarden JSON/CSV 导出不把它当业务自定义字段。
+
+## 测试
+
+- Android 单测 459 → 461 项全过：`BwImportFlowTest` 新增 `pushed cipher keeps its bitwarden folder id and echoes without diff`（+ loginPull/update PUT 断言 `bwFolderId`/`"folderId":"f1"`）、`InteropEmptyFieldsTest.bitwarden folder bookkeeping field is not exported`；修前红 4 项 → 修后绿 461。
+- 扩展 9 套件 959 项全过：`edge-cases [6c]` 新增 2 条断言（修前红 2 → 修后绿）；同步发布 ext-v0.4.47。
+
 # PassVault v0.4.47
 
 导出 Bitwarden JSON/CSV 排除 `bwFolderId` 记账字段（对齐 Android `Interop`）。

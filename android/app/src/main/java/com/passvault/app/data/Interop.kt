@@ -72,7 +72,7 @@ object Interop {
     private val BW_MAPPED_FIELDS = setOf(
         "username", "password", "url", "notes", "content", "totpSecret",
         // 内部元数据，不是用户数据，不进导出
-        "atts", "isMarkdown", "bwId", "bwDirty", "bwDeleted", "conflictOf", "history", "_pvNoteOrder",
+        "atts", "isMarkdown", "bwId", "bwDirty", "bwDeleted", "bwFolderId", "conflictOf", "history", "_pvNoteOrder",
     )
 
     /** 业务字段里按敏感处理的键：导出时标成 protected（type = 1） */

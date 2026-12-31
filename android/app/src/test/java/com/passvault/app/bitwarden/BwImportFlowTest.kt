@@ -5,6 +5,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -76,6 +77,8 @@ class BwImportFlowTest {
         assertEquals("这是备注，含中文与 emoji 🎉", login.fields["notes"])
         assertTrue(login.favorite)
         assertEquals(listOf("生产环境"), login.tags)
+        // 文件夹 id 记进 bwFolderId，推送 PUT 时原样带回（不能恒写 folderId:null 把远端文件夹清掉）
+        assertEquals("f1", login.fields["bwFolderId"])
         assertEquals(3, login.entries.size)
         assertEquals("文本字段", login.entries[0].key)
         assertEquals("值 1", login.entries[0].value)
@@ -387,7 +390,7 @@ class BwImportFlowTest {
         val mac = ByteArray(32) { (it + 41).toByte() }
         val item1 = com.passvault.app.data.VaultItem(
             id = "i1", type = "password", title = "站点 A",
-            fields = mutableMapOf("bwId" to "c1", "username" to "u", "password" to "new-pw"),
+            fields = mutableMapOf("bwId" to "c1", "bwFolderId" to "f1", "username" to "u", "password" to "new-pw"),
         )
         val item2 = com.passvault.app.data.VaultItem(
             id = "i2", type = "note", title = "笔记 B",
@@ -405,11 +408,33 @@ class BwImportFlowTest {
         assertEquals("PUT", put.method)
         assertEquals("/api/ciphers/c1", put.path)
         assertEquals("Bearer mock-token-upd", put.getHeader("Authorization"))
-        assertTrue(put.body.readUtf8().contains("\"type\":1"))
+        val putBody = put.body.readUtf8()
+        assertTrue(putBody.contains("\"type\":1"))
+        assertTrue("PUT 更新必须保留 Bitwarden 文件夹归属：$putBody", putBody.contains("\"folderId\":\"f1\""))
         val put2 = server.takeRequest(1, TimeUnit.SECONDS)!!
         assertEquals("PUT", put2.method)
         assertEquals("/api/ciphers/c2", put2.path)
         assertTrue(put2.body.readUtf8().contains("\"type\":2"))
+    }
+
+    @Test
+    fun `pushed cipher keeps its bitwarden folder id and echoes without diff`() {
+        val enc = ByteArray(32) { (it + 1).toByte() }
+        val mac = ByteArray(32) { (it + 41).toByte() }
+        val item = com.passvault.app.data.VaultItem(
+            id = "local-f", type = "password", title = "文件夹里的条目",
+            fields = mutableMapOf("bwId" to "c1", "bwFolderId" to "f1", "username" to "u", "password" to "p"),
+        )
+        val json = BwImport.buildCipherJson(item, enc, mac)
+        val cipher = bwJson.decodeFromString(BwCipher.serializer(), json)
+        assertEquals("f1", cipher.folderId)
+        // 拉回来同样记 bwFolderId，回声不因记账字段被当成内容变化
+        val back = BwImport.mapSync(BwSync(ciphers = listOf(cipher.copy(id = "c1"))), enc + mac, null).mapped.single()
+        assertEquals("f1", back.fields["bwFolderId"])
+        assertFalse(BwMerge.contentDiffers(item, back))
+        // 没有 bwFolderId 的条目仍然写 folderId:null
+        val plain = item.copy(fields = mutableMapOf("username" to "u", "password" to "p"))
+        assertEquals(null, bwJson.decodeFromString(BwCipher.serializer(), BwImport.buildCipherJson(plain, enc, mac)).folderId)
     }
 
     @Test

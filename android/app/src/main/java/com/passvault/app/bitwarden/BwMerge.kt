@@ -29,7 +29,7 @@ object BwMerge {
     )
 
     /** PassVault 自己的记账字段：Bitwarden 里没有，不能拿它们判断内容有没有变 */
-    private val BOOKKEEPING = setOf("history", "bwId", "bwDirty", "bwDeleted")
+    private val BOOKKEEPING = setOf("history", "bwId", "bwDirty", "bwDeleted", "bwFolderId")
 
     /**
      * 空字段与缺字段等价：推上去再拉回来只会多出空键，不应算作改动。

@@ -240,9 +240,12 @@ object BwImport {
             val v = enc2(entry.value) ?: "\"\""
             "{\"type\":${if (entry.secret) 1 else 0},\"name\":$n,\"value\":$v}"
         }
+        // 保留条目原有的 Bitwarden 文件夹归属（拉取时记在 bwFolderId）：恒写 folderId:null 会把 PUT 更新的条目移出远端文件夹
+        val folderId = item.fields["bwFolderId"]?.takeIf { v -> v.isNotEmpty() && v.all { it.isLetterOrDigit() || it == '-' || it == '_' } }
+        val folderJson = if (folderId != null) "\"$folderId\"" else "null"
         if (item.type == "note") {
             val content = enc2(item.fields["content"])
-            return """{"type":2,"name":$name,"folderId":null,"organizationId":null,"favorite":${item.favorite},"reprompt":0,"notes":${content ?: "null"},"fields":$fieldsJson,"secureNote":{"type":0}}"""
+            return """{"type":2,"name":$name,"folderId":$folderJson,"organizationId":null,"favorite":${item.favorite},"reprompt":0,"notes":${content ?: "null"},"fields":$fieldsJson,"secureNote":{"type":0}}"""
         }
         val username = enc2(item.fields["username"])
         val password = enc2(item.fields["password"])
@@ -258,7 +261,7 @@ object BwImport {
             uri?.let { append("\"uris\":[{\"uri\":$it,\"match\":null}],") }
             append("\"passwordDate\":null,\"createdDate\":null}")
         }
-        return """{"type":1,"name":$name,${username?.let { "\"username\":$it," } ?: ""}${password?.let { "\"password\":$it," } ?: ""}${totp?.let { "\"totp\":$it," } ?: ""}"folderId":null,"organizationId":null,"favorite":${item.favorite},"reprompt":0,"notes":${notes ?: "null"},"fields":$fieldsJson,"login":$loginObj}""".replace(",{}", "")
+        return """{"type":1,"name":$name,${username?.let { "\"username\":$it," } ?: ""}${password?.let { "\"password\":$it," } ?: ""}${totp?.let { "\"totp\":$it," } ?: ""}"folderId":$folderJson,"organizationId":null,"favorite":${item.favorite},"reprompt":0,"notes":${notes ?: "null"},"fields":$fieldsJson,"login":$loginObj}""".replace(",{}", "")
     }
 
     // ---------- 用户密钥解包 ----------
@@ -460,6 +463,7 @@ object BwImport {
             }
         }
 
+        c.folderId?.takeIf { it.isNotBlank() }?.let { item.fields["bwFolderId"] = it }
         val folder = folderNames[c.folderId]
         if (!folder.isNullOrBlank()) item.tags = listOf(folder)
 

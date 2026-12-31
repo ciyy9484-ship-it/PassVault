@@ -45,6 +45,15 @@ class InteropEmptyFieldsTest {
     }
 
     @Test
+    fun `bitwarden folder bookkeeping field is not exported`() {
+        val item = item(mapOf("username" to "u", "password" to "p", "bwId" to "c1", "bwFolderId" to "f1", "bwDirty" to "1"))
+        val out = exportJson(item)
+        assertEquals("bwFolderId 是内部记账字段，不应进导出自定义字段", "null", out["fields"]?.toString() ?: "null")
+        val csv = Interop.exportCsv(Vault(items = mutableListOf(item)))
+        assertFalse("CSV 导出不应含 bwFolderId：$csv", csv.contains("bwFolderId"))
+    }
+
+    @Test
     fun `empty string standard fields export as null like the extension`() {
         val loginItem = exportJson(item(mapOf("username" to "", "password" to "", "notes" to "", "url" to "")))
         val login = loginItem["login"]!!.jsonObject
