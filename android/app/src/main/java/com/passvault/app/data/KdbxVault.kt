@@ -345,6 +345,14 @@ object KdbxVault {
     }
 
 
+    /** 重复 UUID 的条目（异常/手工构造的 KDBX）不能互相覆盖：后出现的按 #2、#3 顺序拿确定性新 id（与扩展端一致、重复导入幂等） */
+    internal fun uniqueId(base: String, used: MutableSet<String>): String {
+        if (used.add(base)) return base
+        var n = 2
+        while (!used.add("$base#$n")) n++
+        return "$base#$n"
+    }
+
     /** decode 的结果：条目列表 + 因损坏/落盘失败被跳过的条目 id（对同步而言这些 id 未知，绝不能当「远端已删除」） */
     class DecodeResult(val vault: Vault, val skippedIds: Set<String>)
 
@@ -367,6 +375,7 @@ object KdbxVault {
         val allBinaries = db.binaries
         val items = mutableListOf<VaultItem>()
         val skippedIds = mutableSetOf<String>()
+        val usedIds = mutableSetOf<String>()
 
         val meta = db.content.meta
         val trashUuid = meta.recycleBinUuid?.takeIf { meta.recycleBinEnabled && it != UUID(0, 0) }
@@ -379,7 +388,9 @@ object KdbxVault {
             } else null
             for (entry in group.entries) {
                 try {
-                    items += entryToItem(entry, allBinaries, trash, trashMovedAt)
+                    val item = entryToItem(entry, allBinaries, trash, trashMovedAt)
+                    val uid = uniqueId(item.id, usedIds)
+                    items += if (uid == item.id) item else item.copy(id = uid)
                 } catch (e: Exception) {
                     // 单条损坏不阻塞整体，但必须把它的 id 带回去：同步合并时这个 id 是「远端未知」，
                     // 不能当成「远端已删除」把本地对应条目连带附件清掉。

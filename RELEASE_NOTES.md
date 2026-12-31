@@ -1,3 +1,15 @@
+# PassVault v1.17.31
+
+重复 UUID 的 KDBX（外部工具/手工构造的库可能让两个条目共用同一个 uuid）解码时不再互相覆盖：后出现的条目按确定性规则拿新 id「原 id#2」（与扩展端一致、重复导入幂等），合并（mergeVaults）不再静默丢条目；重编码重开 id 不漂移。
+
+## 修复
+
+- **重复 UUID 的 KDBX 条目在导入合并时被静默丢弃**：`KdbxVault.decodeResult` 用 `entry.uuid.toString()` 当条目 id，两个条目同 uuid 时 id 相同；`App.mergeVaults` 用 `associateBy { it.id }` 建索引，后者覆盖前者，导入这种库会丢一条（实测 3 条合并后只剩 2 条）。现在解码时维护已用 id 集合，重复的按 `#2`、`#3`… 顺序分配确定性新 id（先出现的保留原 id）；导出时重复条目的 uuid 由新 id 重新派生，库恢复合法。
+
+## 测试
+
+- Android 单测 408 → 409 项全过：新增 `CrossEndDupUuidTest` 1 项（样本 `dup-uuid.kdbx` 由 kdbxweb 直接构造两个同 uuid 条目：解码 3 条 id 互不相同、后出现的为 `原 id#2`、字段各自保留、`mergeVaults` 3 条不丢、重编码重开 id 不漂移、两次解码一致）。修前探针：`mergeVaults` 合并后 `items=2`（丢「重复 A」）。
+
 # PassVault v0.4.32
 
 重复 UUID 的 KDBX（外部工具/手工构造的库可能让两个条目共用同一个 uuid）解码时不再互相覆盖：后出现的条目按确定性规则拿新 id「原 id#2」（两端一致、重复导入幂等），合并（mergeVaults）不再静默丢条目；重编码重开 id 不漂移。
