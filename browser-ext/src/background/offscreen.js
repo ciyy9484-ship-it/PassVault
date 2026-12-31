@@ -64,8 +64,15 @@ async function handle(msg) {
         msg.baseKdbx && lastDecodeBinaries && lastDecodeBinaries.key === msg.baseKdbx && lastDecodeBinaries.password === basePassword
           ? lastDecodeBinaries.binaries
           : null;
+      // 一次性缓存：解码→编码用完即清，不在 offscreen 内存里长期保留主密码与附件二进制
+      lastDecodeBinaries = null;
       const out = await kdbx.encode(msg.vault, msg.password, base, msg.binaryOps || null, basePassword, cached);
       return { ok: true, kdbx: toBase64(new Uint8Array(out)) };
+    }
+    case 'offscreen:clear': {
+      const had = lastDecodeBinaries !== null;
+      lastDecodeBinaries = null;
+      return { ok: true, cleared: had };
     }
     case 'offscreen:read-binaries': {
       const binaries = await kdbx.readBinaries(toArrayBuffer(fromBase64(msg.kdbx)), msg.password);

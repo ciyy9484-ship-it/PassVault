@@ -1575,6 +1575,45 @@ async function main() {
         '已删除条目的标签不出现在 pv:tags：' + JSON.stringify({ del: delRes.ok, changed: delRes.changed, tags: tagsRes2.tags.slice(-6) }),
       );
     }
+
+    console.log('[17] 锁定/清空本机数据清除 offscreen 缓存（主密码与附件二进制不残留）');
+    {
+      const cfg = await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' } });
+      assert(cfg.ok && cfg.configured === true, '配置 WebDAV 供 KDBX 解码路径使用');
+      const probe = async (expected) => {
+        const r = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'offscreen:clear' });
+        assert(r && r.ok === true && r.cleared === expected, 'offscreen 缓存探针（期望 cleared=' + expected + '）：' + JSON.stringify(r));
+      };
+      const un1 = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(un1.ok === true, '解锁成功（走 KDBX 解码，offscreen 缓存建立）：' + JSON.stringify({ ok: un1.ok, error: un1.error }));
+      await probe(true);
+      const lk1 = await sendToSw({ type: 'pv:lock' });
+      assert(lk1.ok === true, '锁定成功');
+      await probe(false);
+      const un2 = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(un2.ok === true, '重新解锁成功');
+      await probe(true);
+      const sv = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: {
+          id: 'cccccccc-dddd-4eee-8fff-000000000017',
+          type: 'password',
+          title: 'offscreen 缓存清理测试',
+          favorite: false,
+          tags: [],
+          fields: { username: 'u', password: 'p' },
+          entries: [],
+        },
+      });
+      assert(sv.ok === true, '保存条目成功（触发 KDBX 编码）：' + JSON.stringify({ ok: sv.ok, error: sv.error }));
+      await probe(false);
+      const un3 = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(un3.ok === true, '再次解锁成功');
+      const cl = await sendToSw({ type: 'pv:clear-local' });
+      assert(cl.ok === true, '清空本机数据成功');
+      await probe(false);
+    }
   } finally {
     srv.kill();
   }

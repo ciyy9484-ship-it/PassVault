@@ -18,7 +18,7 @@ import '../lib/pwgen.js';
 import '../lib/interop.js';
 import '../lib/vaultops.js';
 import '../lib/favicon.js';
-import { callOffscreen, toBase64, fromBase64 } from './offscreen-client.js';
+import { callOffscreen, hasOffscreen, toBase64, fromBase64 } from './offscreen-client.js';
 
 const CONFIG_KEY = 'pvConfig';
 const CACHE_KEY = 'pvCache';
@@ -203,6 +203,14 @@ async function getSession() {
   return restored;
 }
 
+// 锁定/清空本机数据时通知 offscreen 释放最近一次解码缓存（主密码明文与附件二进制不残留）；offscreen 未创建时不新建
+async function clearOffscreenCache() {
+  try {
+    if (!(await hasOffscreen())) return;
+    await chrome.runtime.sendMessage({ target: 'offscreen', type: 'offscreen:clear' });
+  } catch (_) {}
+}
+
 async function setSession(session) {
   if (session) {
     await chrome.storage.session.set({
@@ -221,6 +229,7 @@ async function setSession(session) {
     ]);
     await clearPersistedSession();
     invalidateBinariesCache();
+    await clearOffscreenCache();
   }
 }
 
@@ -1990,6 +1999,7 @@ async function clearLocalData() {
   await chrome.storage.local.clear();
   await chrome.storage.session.clear();
   invalidateBinariesCache();
+  await clearOffscreenCache();
   faviconMem.clear();
   faviconFail.clear();
   return { ok: true };

@@ -1,3 +1,27 @@
+# PassVault v1.17.32
+
+手动锁定保险库时一并清除打开附件写到 cache/notes_share 的解密明文副本（之前只在回前台/启动/清空数据时清，手动锁定后明文仍留在 cache 目录）。
+
+## 修复
+
+- **手动锁定后 cache/notes_share 的解密附件明文残留**：`App.lock()` 未调用 `clearShareCache()`（只有 `onAppForeground()`、`init()`、`wipeLocal()` 调用），打开附件后在前台手动锁定，明文副本仍留在 cache 目录直到下次回前台或重启。现在 `lock()` 一并清掉；清理逻辑抽成 `clearShareCacheDir(cacheDir)` 便于单测。
+
+## 测试
+
+- Android 单测 409 → 411 项全过：新增 `AppLockShareCacheTest` 2 项（notes_share 目录与明文文件被删除、cache 下其它文件不受影响；目录/cache 不存在时不抛异常）。修前红：`Unresolved reference 'clearShareCacheDir'` 编译失败。
+
+# PassVault v0.4.33
+
+锁定 / 清空本机数据时通知 offscreen 文档释放最近一次 KDBX 解码缓存（主密码明文 + 解密后的附件二进制 + 最近 KDBX 密文），编码用完即清，不再长期驻留内存。
+
+## 修复
+
+- **锁定/清空本机数据后 offscreen 文档仍持有主密码明文与附件二进制**：`offscreen.js` 的 `lastDecodeBinaries` 缓存 `{ key, password, binaries }` 供 decode→encode 复用二进制池，但没有任何清除路径——手动锁定、自动锁定、清空本机数据后缓存仍在（offscreen 文档常驻）。现在新增 `offscreen:clear` 消息，`setSession(null)`（锁定）与 `clearLocalData()`（清空本机数据）都会通知 offscreen 清缓存（offscreen 未创建时不新建）；`offscreen:encode-kdbx` 取用缓存后立即清空（一次性缓存，用完即清）。
+
+## 测试
+
+- 扩展 833 → 845 项全过（9 套件）：`service-worker` 264 → 276，新增 [17] 12 项（解锁解码后探针 cleared:true；锁定后 cleared:false；重新解锁→保存条目触发编码后 cleared:false；清空本机数据后 cleared:false）。修前红：5 失败（`未知 offscreen 消息：offscreen:clear`）。
+
 # PassVault v1.17.31
 
 重复 UUID 的 KDBX（外部工具/手工构造的库可能让两个条目共用同一个 uuid）解码时不再互相覆盖：后出现的条目按确定性规则拿新 id「原 id#2」（与扩展端一致、重复导入幂等），合并（mergeVaults）不再静默丢条目；重编码重开 id 不漂移。

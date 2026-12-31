@@ -20,7 +20,7 @@ export function fromBase64(b64) {
   return out;
 }
 
-async function hasOffscreen() {
+export async function hasOffscreen() {
   try {
     if (chrome.runtime.getContexts) {
       const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
