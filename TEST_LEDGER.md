@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2026-12-31 02:35 (+08:00)
+更新时间：2026-12-31 08:48 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2026-12-31 08:28–08:50 | 第 15 轮 | B（自选 ◐，按上轮建议）：重复 UUID 的 KDBX 条目——两端 decode 分配确定性新 id（原 id#2…），mergeVaults 不再丢条（修 ext-v0.4.32/v1.17.31）。G（必选）：dup-uuid.kdbx 两端 decode 3 条 id 一致、合并 3 条、重编码重开 id 不漂移 | 修 1 个（ext-v0.4.32、v1.17.31）；扩展 833、Android 409；16384 v1.17.31 无 FATAL/ANR |
 | 2026-12-31 02:15–02:35 | 第 14 轮 | E（自选 ⬜）：卸载重装 v1.17.30→首启→创建新库→空库首页→重启解锁。A（自选 ◐）：Bitwarden 真机端到端——mock 8331+adb reverse：登录→新增 3/跳过组织 1/回收站 1→首页 2 项→重新拉取不变 3→编辑推送已更新 1→再拉取不变 3→退出→重启仍未登录。C/F：退出后会话不残留。G（必选）：0.4.31 新 .pvault 844B→Android 解→再导出 878B→扩展解一致 | 0 修复；扩展 825、Android 408；16384 无 FATAL |
 | 2026-12-30 01:45–2026-12-31 02:55 | 第 13 轮（无 bug） | G（必选）：0.4.31 重生成 CrossEndInteropTest 9 项过。H（自选 ⬜）：500 条批量导入（ext 14/32/991ms；A 237/114/570、enc 841ms）。I（自选 ⬜）：16384 深色/字体 1.3/横屏锁定页 0 越界 0 FATAL，冷启动 1220ms。B（⬜）：50MB 压缩炸弹两端不崩（ext 2.4s/A 468ms） | 0 修复；扩展 825、Android 408；v1.17.30 无 FATAL |
 | 2026-12-30 01:09–2026-12-31 02:35 | 第 12 轮 | D（必选）：扩展 WebDAV 无超时，服务器挂起→同步持写锁卡死全部写操作（修 ext-v0.4.31）。G（必选）+B（自选 ⬜）：超长字符串跨端 1MB 标题/693KB 备注/512KB 字段一致（CrossEndLongFieldTest）；Android 解析 trim 丢末尾换行记候选 | 修 1 个（ext-v0.4.31）；扩展 820→825、Android 406→407；16384 v1.17.30 无 FATAL/ANR |
@@ -28,6 +29,7 @@
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| 外部/手工构造的 KDBX 两个 entry 共用同一 uuid 时导入后只留 1 条（两端均如此）：decode 用 uuid 当 id 产生同 id 条目，mergeVaults 用 associateBy id 后者覆盖前者 | 两端 decode 未对重复 id 去重；uuid 是条目标识而非唯一键 | 78d3fdf(E)、0e27499(A) | ext-v0.4.32 / v1.17.31 |
 | 扩展 WebDAV 服务器挂起（接受连接不响应/响应头后不发完 body）时 fetch 无超时，同步在 withVaultWriteLock 内无限等待→锁定/解锁/清空/保存/编辑全部写操作卡死 | webdav.js request() 无 AbortController/超时；Android 有 connect 15s/read 60s/call 120s | 811cd55 | ext-v0.4.31 |
 | 扩展/Android 打开 KDBX 时 KDF 参数无上限：Argon2 I=10^9 实测扩展 >6s 不返回（卡死），M=1GB 耗时 2.5s | decode/decodeResult 直接把 header 里的 KDF 参数交给 kdbxweb/kotpass 计算 | fdb79d5(E)、1f4168e(A) | ext-v0.4.30 / v1.17.30 |
 | Android totpToOtpauth 用 URLEncoder（空格→+、! ' ( ) ~ 被编码），同一 title 的 otpauth label 与扩展 encodeURIComponent 不同，CSV/KDBX/推送 URI 两端不逐字节一致 | URLEncoder 是表单编码而非 RFC 3986 | 1f4168e | v1.17.30 |
@@ -51,6 +53,7 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2026-12-31 | B/G 重复 UUID 跨端 | dup-uuid.kdbx（3 条，两条同 uuid）：扩展 decode 3 条 id 互异（后出现 #2）→Android decodeResult 同规则 3 条一致→mergeVaults 3 条→重编码重开 id 不漂移；扩展 kdbx-roundtrip 8 断言、Android CrossEndDupUuidTest 1 项 | round-20261231-0828/dup-uuid-ext.txt；kdbx-roundtrip-red/green.txt；CrossEndDupUuidTest |
 | 2026-12-31 | A/E Bitwarden 真机端到端 | 16384 卸载重装 v1.17.30→首启解锁页→创建新库 pv-test-2026→空库首页；mock 8331+adb reverse：登录→新增 3·跳过组织 1·回收站 1→首页 2 项→重新拉取不变 3→编辑推送已更新 1（mock 收到 PUT c1）→再拉取不变 3→退出→重启仍未登录、本地 2 项保留 | device-evidence.txt；ui-02..26；bw-mock2.log |
 | 2026-12-31 | G .pvault 往返回归 | 0.4.31 重生成 ext-export.pvault 844B→Android CrossEndInteropTest 9 项过→再导出 878B→扩展 pvlt.decrypt 2 条字段一致 | round-20261231-0215/interop/verify-android-pvault.txt |
 | 2026-12-31 | G 导出→导入→再导出回归 | 0.4.31 重生成样本：ext-export.json/csv 与第 1 轮逐字节相同；ext.kdbx 新→Android CrossEndInteropTest 9 项全过（字段/时间戳/受保护字段/保存-重开-再保存幂等） | round-20261231-0145/interop/；CrossEndInteropTest |
@@ -91,7 +94,7 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 14 轮 → 第 15 轮 | F 内存残留密钥/TOTP 窗口 + B 200MB 压缩炸弹/重复 UUID + A 2FA 真机 | 候选：A ⬜ Bitwarden 两步验证（邮箱验证码）真机（mock 需 2FA 路由）；F ⬜ 内存残留密钥/TOTP 窗口容错；B ⬜ 200MB 压缩炸弹/重复 UUID；E ⬜ 降级 install -d/旧版多版本连升；H ⬜ UI 卡顿 jank；未修：Android 末尾换行 trim（评估升级 kotlin-xml-builder）；必选 G×1+C/D×1 |
+| 第 15 轮 → 第 16 轮 | F 内存残留密钥/TOTP 窗口 + B 200MB 压缩炸弹 + A 2FA 真机 + E 降级/多版本连升 | 候选：A ⬜ Bitwarden 两步验证真机（mock 需 2FA 路由）；F ⬜ 内存残留密钥/TOTP 窗口容错；B ⬜ 200MB 压缩炸弹；E ⬜ 降级 install -d/旧版多版本连升；H ⬜ UI 卡顿 jank；D ⬜ 输入法遮挡；未修：Android 末尾换行 trim（评估升级 kotlin-xml-builder）；必选 G×1+C/D×1 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -112,7 +115,7 @@
 | B 畸形与恶意输入 | 畸形 JSON / Bitwarden 导入 | ✅ | 第 2 轮 | bw-malformed.json |
 | B | Markdown/图片引用 O(n²) fuzz | ✅ | 第 3 轮 | 修前 7.3s/72s → 1~4ms |
 | B | 损坏/截断 KDBX、KDF 极端值 | ✅ | 第 11 轮 | corrupt-result.txt 9 样本两端 8–49ms 报错；KDF I=10^9/M=1GB/P=1000 超限拒绝（fdb79d5/1f4168e）；CorruptKdbxTest；kdbx-roundtrip [9] |
-| B | 压缩炸弹、重复 UUID、超长字符串 | ◐ | 第 13 轮 | 超长字符串第 12 轮；50MB 压缩炸弹扩展 2.4s/Android 468ms 不崩（bomb-ext.txt）；200MB 级/重复 UUID 未测 |
+| B | 压缩炸弹、重复 UUID、超长字符串 | ◐ | 第 15 轮 | 重复 UUID 两端修复（dup-uuid.kdbx 3 条 id 互异 #2）；超长字符串第 12 轮；50MB 压缩炸弹第 13 轮；200MB 级未测 |
 | B | emoji/零宽/RTL/组合字符 | ✅ | 第 9 轮 | unicode-cases.kdbx 跨端往返逐字符一致（emoji/ZWSP/ZWNJ/ZWJ/BOM/RLO/组合字符） |
 | B | 畸形 TOTP secret / base32 填充 | ✅ | 第 10 轮 | totp-cases.json 含 INVALID/AAAA/=/空 secret；CrossEndTotpTest 126 条一致 |
 | C 状态与并发 | 慢 WebDAV 同步 × 清空本机数据 | ✅ | 第 4 轮 | service-worker 216 项 |
@@ -146,7 +149,7 @@
 | F | 内存残留密钥、TOTP 窗口容错 | ⬜ | — | 未覆盖 |
 | F | 解锁会话持久化副本安全（加密/清除） | ✅ | 第 7 轮 | [8.8]：副本加密不含明文、锁定/超时/清空/关闭均清除、损坏不崩溃 |
 | G 跨端互操作 | 导出→导入→再导出字段一致 | ✅ | 第 13 轮 | 0.4.31 重生成样本 CrossEndInteropTest 9 项过（ext-export.json/csv 与第 1 轮逐字节同） |
-| G | 畸形数据两端解析一致 | ✅ | 第 2 轮 | bw-malformed |
+| G | 畸形数据两端解析一致 | ✅ | 第 15 轮 | 重复 UUID KDBX 两端 decode/merge 一致（dup-uuid.kdbx）；bw-malformed 第 2 轮 |
 | G | 两端同时改不同条目后合并 | ✅ | 第 8 轮 | diff-items 样本：各取所改 + 双方新增保留，两端一致 |
 | G | 两端同时改同一条目冲突处理 | ✅ | 第 8 轮 | 17 组样本一致；冲突副本 history 对齐 Android（f81bc56） |
 | G | 字节级往返 + 保存-重开-再保存幂等 | ✅ | 第 12 轮 | 超长字符串样本 Android 重编码扩展 decode 摘要一致（verify-long-android.txt）；unicode 第 9 轮 |
@@ -182,12 +185,13 @@
 ## 两端测试总数基线
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 408 | 2026-12-31 | v1.17.30 / versionCode 108 |
-| 浏览器扩展 | 825（9 套件：fields 80 / vault-ops 119 / favicon 35 / update 32 / kdbx-roundtrip 80 / webdav 56 / edge-cases 82 / service-worker 264 / browser-e2e 77） | 2026-12-31 | 0.4.31 |
+| Android 单测 | 409 | 2026-12-31 | v1.17.31 / versionCode 109 |
+| 浏览器扩展 | 833（9 套件：fields 80 / vault-ops 119 / favicon 35 / update 32 / kdbx-roundtrip 88 / webdav 56 / edge-cases 82 / service-worker 264 / browser-e2e 77） | 2026-12-31 | 0.4.32 |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2026-12-31 | 78d3fdf(E)、0e27499(A) | ext-v0.4.32、v1.17.31 | ext run 52871315818 ✓；v1.17.31 run 52871768528 ✓ | ext zip 845a020a… 一致、zip 与 dist 17/17、雨见 16/16（备份 0.4.31）；APK digest a65e9f8b… 一致、签名 a071dacd…、16384 v1.17.31/109 保留数据、无 FATAL/ANR；扩展 833 / Android 409；证据 round-20261231-0828/ |
 | 2026-12-31 | tools/bw_mock_server 加 PUT/DELETE + .pvault 样本刷新（无产品改动） | 无发版 | 无 | 无产品改动不发版；扩展 825 / Android 408 全绿；16384：卸载重装首启建库、Bitwarden 登录/拉取/推送/退出端到端、无 FATAL/ANR；证据 round-20261231-0215/ |
 | 2026-12-31 | 测试样本更新+BulkImportTest（无产品改动） | 无发版 | 无 | 无产品改动不发版；扩展 825 / Android 408 全绿；16384 v1.17.30/108：冷启动 1220ms、PSS 68.7MB、深色/字体 1.3/横屏 0 FATAL/ANR；证据 round-20261231-0145/ |
 | 2026-12-31 | 811cd55(E)+CrossEndLongFieldTest | ext-v0.4.31 | ext run 52800467162 ✓ | ext zip 43d8927c… 一致、manifest 0.4.31、zip 与 dist 17/17、雨见 16/16（备份 0.4.30）；Android 无新包（v1.17.30，16384 v1.17.30/108 无 FATAL/ANR）；扩展 825 / Android 407；证据 round-20261231-0109/ |
