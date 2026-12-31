@@ -235,6 +235,12 @@ class BwClient(serverBase: String) {
         }.orEmpty()
         val msg = listOf(desc, detail).filter { it.isNotBlank() }.joinToString("；")
         throw when {
+            // 验证码错误（"Invalid two factor token." / "Invalid TOTP."）也含 "two factor"，
+            // 必须先于「需要两步验证」判断，否则会再次弹 2FA 弹窗提示「请填入验证码」误导用户
+            desc.contains("Invalid two factor", ignoreCase = true) ||
+                desc.contains("Invalid TOTP", ignoreCase = true) ||
+                detail.contains("Invalid two factor", ignoreCase = true) ->
+                BwApiException("两步验证码错误或已过期，请重新输入")
             desc.contains("Two factor", ignoreCase = true) || json.containsKey("TwoFactorProviders") ->
                 BwTwoFactorRequired()
             desc.contains("captcha", ignoreCase = true) || err.contains("HCaptcha", ignoreCase = true) ->

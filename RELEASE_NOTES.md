@@ -1,3 +1,18 @@
+# PassVault v1.17.34
+
+修复三处 Android 问题：本机存储写失败（只读/写满）时保存无明确提示、压缩炸弹 KDBX 导入 OOM 闪退、Bitwarden 两步验证码输错提示误导。
+
+## 修复
+
+- **本机存储写入失败时静默丢数据**：`files/` 不可写（只读/写满）时，编辑页仍 toast「已添加/已保存」并返回首页，落盘失败只在首页顶部留一行被截断的灰色小字，重启后条目丢失。现在 `persist()` 落盘失败额外 toast「保存失败：修改未写入本机存储（原因），请检查存储空间或权限」并记入运行日志（`localSaveFailureMessage`）。
+- **200MB 压缩炸弹 KDBX 导入 OOM 闪退**：206KB 文件解压出 200MB XML，kotpass 解码分配 206MB 字符数组失败抛 `OutOfMemoryError`，`decodeResult` 只 catch `Exception`，OOM 冒到主线程 FATAL EXCEPTION（16384 实测闪退）。现在 `decodeResult` 外层 `guardKdbxDecodeMemory` 把 OOM 转成 `KdbxException`（「KDBX 内容过大，解压后超出本机可用内存，已拒绝打开」），导入/同步路径按普通错误提示，不再崩溃。
+- **Bitwarden 两步验证码输错提示误导**：服务端对错误验证码返回 `Invalid two factor token.`（含 "two factor"），被 `parseTokenResponse` 判成 `BwTwoFactorRequired`，弹窗提示「该账户开启了两步验证，请填入验证码后重试」——用户明明已填 6 位验证码。现在先判 `Invalid two factor` / `Invalid TOTP` → 提示「两步验证码错误或已过期，请重新输入」。
+
+## 测试
+
+- Android 单测 413 → 418 项全过：新增 `AppLocalSaveFailureTest` 2 项、`KdbxOomGuardTest` 2 项、`BwTokenExpiryTest` +1 项。修前红：`Unresolved reference 'localSaveFailureMessage'` / `Unresolved reference 'guardKdbxDecodeMemory'` 编译失败、BwTokenExpiryTest 8 项中 1 失败（AssertionError：错误验证码被当成需要两步验证）。
+- 16384 实测：只读 files 目录保存条目 → toast「保存失败…」；导入 bomb200.kdbx（200MB 解压）→ 不闪退、提示内容过大；Bitwarden 2FA 错误码 → 提示「两步验证码错误或已过期，请重新输入」。
+
 # PassVault v1.17.33
 
 笔记页「按标题」排序改用中文 Collator（与密码页「按名称」同口径），中文/英文/数字混排不再按 UTF-16 码点排；笔记搜索改为「标题 + 摘要 + 标签 + 正文纯文本」，不再搜 isMarkdown/atts 等内部字段与正文 Markdown 原文，与扩展端 matchQuery 一致。

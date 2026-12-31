@@ -87,6 +87,23 @@ class BwTokenExpiryTest {
     }
 
     @Test
+    fun `wrong two factor code is reported as wrong code not another two factor prompt`() {
+        server.enqueue(json("""{"kdf":0,"kdfIterations":100000}"""))
+        val client = BwClient(server.url("/").toString())
+        client.prelogin("test@example.com")
+        // 真实 Bitwarden 对错误邮箱/TOTP 验证码的响应（含 "two factor" 字样，但不是「需要两步验证」）
+        server.enqueue(json("""{"error":"invalid_grant","error_description":"Invalid two factor token."}""", 400))
+        try {
+            client.tokenPassword("test@example.com", "hash", "device-1", "000000")
+            throw IllegalStateException("错误验证码应当报错")
+        } catch (e: BwClient.BwTwoFactorRequired) {
+            throw AssertionError("错误验证码不应被当成「需要两步验证」再次弹窗：" + e.message)
+        } catch (e: BwClient.BwApiException) {
+            assertTrue("应提示验证码错误：" + e.message, e.message!!.contains("验证码错误"))
+        }
+    }
+
+    @Test
     fun `email two factor code request posts expected json`() {
         server.enqueue(json("""{}"""))
         val client = BwClient(server.url("/").toString())

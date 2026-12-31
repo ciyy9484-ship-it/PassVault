@@ -73,6 +73,17 @@ internal fun clearShareCacheDir(cacheDir: File) {
     runCatching { File(cacheDir, "notes_share").deleteRecursively() }
 }
 
+/**
+ * 本地缓存落盘失败时的用户提示。编辑页点保存会先 toast「已添加/已保存」并返回首页，
+ * 落盘在后台异步进行；失败时只在首页顶部留一行灰色小字，用户以为已保存、重启后条目丢失。
+ * 这里给出一条明确的 toast 文案（存储只读/写满/权限被拒都会走到）。
+ */
+internal fun localSaveFailureMessage(err: Throwable?): String {
+    val detail = err?.message?.trim().orEmpty()
+    return if (detail.isEmpty()) "保存失败：修改未写入本机存储，请检查存储空间或权限"
+    else "保存失败：修改未写入本机存储（$detail），请检查存储空间或权限"
+}
+
 /** 全局状态与业务逻辑（同步/合并/持久化） */
 object App {
 
@@ -888,7 +899,11 @@ object App {
                     scheduleSync()
                 }
             } catch (e: Exception) {
-                if (session == authGeneration) syncStatus = "本地保存失败：" + e.message
+                if (session == authGeneration) {
+                    syncStatus = "本地保存失败：" + e.message
+                    AppLog.log("app", "本地缓存写入失败：" + (e.message ?: e.javaClass.simpleName))
+                    toast(localSaveFailureMessage(e))
+                }
             }
         }
     }

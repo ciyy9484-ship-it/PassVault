@@ -31,6 +31,17 @@ import okio.ByteString
 import okio.ByteString.Companion.toByteString
 
 /**
+ * 压缩炸弹 KDBX（206KB 文件解压出 200MB XML）解码时，kotpass 分配解压字符串失败抛 OutOfMemoryError。
+ * decodeResult 只 catch Exception，OOM 会冒到主线程 FATAL EXCEPTION 闪退（导入/同步/解锁路径都会）。
+ * 这里把 OOM 转成 KdbxException，让既有 catch (e: Exception) 提示错误而不是崩溃。
+ */
+internal inline fun <T> guardKdbxDecodeMemory(block: () -> T): T = try {
+    block()
+} catch (e: OutOfMemoryError) {
+    throw KdbxVault.KdbxException("KDBX 内容过大，解压后超出本机可用内存，已拒绝打开", e)
+}
+
+/**
  * Vault ↔ KDBX（KeePass 2.x / KDBX4 + Argon2d）双向转换。
  *
  * 字段约定（对齐 Monica/Keyguard 的兼容思路）：
@@ -358,7 +369,10 @@ object KdbxVault {
 
     fun decode(bytes: ByteArray, password: String): Vault = decodeResult(bytes, password).vault
 
-    fun decodeResult(bytes: ByteArray, password: String): DecodeResult {
+    fun decodeResult(bytes: ByteArray, password: String): DecodeResult =
+        guardKdbxDecodeMemory { decodeResultInner(bytes, password) }
+
+    private fun decodeResultInner(bytes: ByteArray, password: String): DecodeResult {
         assertSafeKdf(bytes)
         val db = try {
             KeePassDatabase.decode(ByteArrayInputStream(bytes), Credentials.from(EncryptedValue.fromString(password)))
