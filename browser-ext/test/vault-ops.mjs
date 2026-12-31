@@ -273,6 +273,30 @@ async function main() {
   assert(interop.looksLikeJson(new TextEncoder().encode(jsonText)) === true && interop.looksLikeCsv(new TextEncoder().encode(csvText)) === true, '格式探测 JSON / CSV');
   assert(interop.looksLikeJson(new TextEncoder().encode(csvText)) === false, 'CSV 不会被误判为 JSON');
 
+  // 空/空白字段导出与导入口径（G 跨端，对齐 Android）：空白 totpSecret 不产生 ?secret= 垃圾 URI；空白字段/空白 id 不留在模型
+  const blankExportVault = {
+    items: [{
+      id: 'b1', type: 'password', title: '空字段', favorite: false, tags: [], deleted: false, createdAt: 0, updatedAt: 0,
+      fields: { username: '', password: '', notes: '', url: '  ', totpSecret: '   ' }, entries: [],
+    }],
+  };
+  const blankJson = JSON.parse(interop.exportBitwardenJson(blankExportVault));
+  const blankLogin = blankJson.items[0].login;
+  assert(blankLogin.totp === null, '空白 totpSecret 导出 JSON totp=null（不产生 ?secret= 垃圾 URI）：' + JSON.stringify(blankLogin.totp));
+  assert(blankLogin.username === null && blankLogin.password === null && blankJson.items[0].notes === null, '空串 username/password/notes 导出 JSON 为 null（与 Android 一致）');
+  assert(blankLogin.uris === null, '空白 url 导出 JSON uris=null');
+  const blankCsv = interop.exportCsv(blankExportVault);
+  assert(!blankCsv.includes('otpauth://') && !blankCsv.includes('?secret='), '空白 totpSecret 导出 CSV 不含 otpauth 垃圾 URI：' + JSON.stringify(blankCsv));
+  const blankImported = interop.importBitwardenJson(JSON.stringify({
+    encrypted: false,
+    items: [{
+      id: '   ', type: 1, name: '空白字段', notes: '   ',
+      login: { username: '   ', password: '\t', totp: '   ', uris: [{ uri: '  ' }] },
+    }],
+  })).items[0];
+  assert(JSON.stringify(blankImported.fields) === '{}', '导入 JSON 纯空白字段全部丢弃（与 Android isNullOrBlank 一致）：' + JSON.stringify(blankImported.fields));
+  assert(blankImported.id !== '   ' && blankImported.id.length >= 8, '导入 JSON 空白 id 生成 UUID：' + JSON.stringify(blankImported.id));
+
   // 标签与纯文本字段规范化：内存与 KDBX 写入（addEntry 把 ;,: 换成空格、kotpass 会 trim）保持一致
   const vSave = { items: [] };
   const saved = vaultops.saveItemIntoVault(

@@ -115,7 +115,7 @@
         login: {
           username: f.username || null,
           password: f.password || null,
-          totp: f.totpSecret ? totpToOtpauth(f.totpSecret, item.title) : null,
+          totp: f.totpSecret && String(f.totpSecret).trim() ? totpToOtpauth(f.totpSecret, item.title) : null,
           uris: f.url && String(f.url).trim() ? [{ uri: f.url }] : null,
         },
         fields: fields.length ? fields : null,
@@ -144,7 +144,9 @@
     if (!name.trim()) return null;
     const notes = opt(obj, 'notes');
     const favorite = opt(obj, 'favorite') === 'true' || obj.favorite === true;
-    const id = opt(obj, 'id') || crypto.randomUUID();
+    const rawId = opt(obj, 'id');
+    // 空白 id 与 Android ifBlank 一致生成 UUID，不把纯空白当条目 id
+    const id = rawId.trim() ? rawId : crypto.randomUUID();
     const item = {
       id,
       type: 'password',
@@ -211,7 +213,8 @@
       if (key.trim()) item.entries.push({ key, value: opt(f, 'value'), secret: opt(f, 'type') === '1' });
     }
     for (const k of Object.keys(item.fields)) {
-      if (item.fields[k] == null || item.fields[k] === '') delete item.fields[k];
+      // 与 Android isNullOrBlank 一致：纯空白字段同样不留在模型里（否则跨端指纹/导出不同）
+      if (item.fields[k] == null || String(item.fields[k]).trim() === '') delete item.fields[k];
     }
     item.createdAt = parseIsoMillis(opt(obj, 'creationDate'));
     item.updatedAt = parseIsoMillis(opt(obj, 'revisionDate'));
@@ -395,7 +398,7 @@
           f.url || '',
           f.username || '',
           f.password || '',
-          f.totpSecret ? totpToOtpauth(f.totpSecret, item.title) : '',
+          f.totpSecret && String(f.totpSecret).trim() ? totpToOtpauth(f.totpSecret, item.title) : '',
         ];
       }
       lines.push(row.map(csvEscape).join(','));

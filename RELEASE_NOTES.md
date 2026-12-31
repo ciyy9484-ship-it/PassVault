@@ -1,3 +1,17 @@
+# PassVault v0.4.38
+
+Bitwarden JSON/CSV 导出导入的空字段口径与 Android 端对齐（同一份库两端导出/导入结果一致）。
+
+## 修复
+
+- **空白 TOTP 密钥导出成垃圾 `otpauth://...?secret=` URI**：`exportBitwardenJson` / `exportCsv` 只判真值，纯空白密钥（`"   "`）被当成有效密钥包成 `otpauth://totp/<标题>?secret=`，导入 Bitwarden 会得到空密钥 TOTP。现在 trim 后为空就不导出（JSON 为 `null`、CSV 为空列），与 Android 一致。
+- **导入 Bitwarden JSON 时纯空白字段留在模型里**：字段清理只删空串，`"   "` / `"\t"` 的 username/password/url 被保留，而 Android `isNullOrBlank()` 会删除——同一份 JSON 两端导入后字段集/指纹不同。现在同样 trim 判空删除。
+- **空白条目 id 被原样保留**：`id: "   "` 时把纯空白当条目 id，Android `ifBlank` 生成 UUID；现在 trim 后为空同样生成 UUID。
+
+## 测试
+
+- 扩展 881 → 885 项全过（9 套件）：`vault-ops` 119 → 125，新增 6 项断言（空白 totpSecret 导出 JSON `totp=null`、空串 username/password/notes 导出 `null`、空白 url 导出 `uris=null`、空白 totpSecret 导出 CSV 无 `otpauth://`/`?secret=`、导入 JSON 纯空白字段全丢弃、导入 JSON 空白 id 生成 UUID）。修前红：4 失败（空白 totpSecret 导出 JSON/CSV 含 `?secret=`、导入保留 `{"username":"   ","password":"\t","url":"  "}`、空白 id 保留 `"   "`）。
+
 # PassVault v0.4.37
 
 自动填充匹配列表的排序与显示标题与 Android 端逐项对齐（同一库同一站点，两端候选顺序和标题一致）。
