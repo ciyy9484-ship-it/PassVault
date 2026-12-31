@@ -1522,6 +1522,18 @@ async function main() {
         'type="__proto__" 与 fields["__proto__"] 导入后保留：' + JSON.stringify(itProto && { type: itProto.type, fields: itProto.fields }),
       );
 
+      // item 级畸形类型：createdAt 字符串 / updatedAt 小数 / noteOrder 字符串经 .pvault 导入规范化为数字（Android InteropPvaultTest 同向量）
+      const itemTypeJson = '{"app":"passvault","format":1,"rev":1,"updatedAt":1798800000000,"items":[{"id":"item-top-1","type":"password","title":"item 级类型","favorite":"false","deleted":"0","createdAt":"1798800000000","updatedAt":123.9,"noteOrder":"3","fields":{"username":"u","password":"p"},"entries":[]}]}';
+      const itemTypeBytes = await pvlt.encrypt(PASSWORD, itemTypeJson);
+      const impItemType = await sendToSw({ type: 'pv:import', format: 'pvault', data: Buffer.from(itemTypeBytes).toString('base64'), password: PASSWORD });
+      assert(impItemType.ok === true && impItemType.count === 1, '含 item 级畸形类型的 .pvault 导入成功：' + JSON.stringify(impItemType));
+      const itemTypeDetail = await sendToSw({ type: 'pv:item-get', id: 'item-top-1' });
+      const itType = itemTypeDetail && itemTypeDetail.item;
+      assert(
+        !!itType && itType.createdAt === 1798800000000 && itType.updatedAt === 123 && itType.noteOrder === 3,
+        'item 级畸形类型规范化为数字：' + JSON.stringify(itType && { createdAt: itType.createdAt, updatedAt: itType.updatedAt, noteOrder: itType.noteOrder }),
+      );
+
       // 保存登录与导入的控制字符同样清洗（内存与 KDBX 一致）
       const ctrlLogin = await sendToSw({
         type: 'pv:save-login',

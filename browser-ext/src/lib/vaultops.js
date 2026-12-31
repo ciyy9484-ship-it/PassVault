@@ -212,6 +212,18 @@
     return v;
   }
 
+  // item 级畸形类型规范化（与 Android Interop.parsePvaultJson 的 pvaultTruthy/pvaultTopNumber 同一规则，
+  // 共享向量 interop/pvault-item-cases.json）：favorite/deleted → JS !!（Boolean）；createdAt/updatedAt → topNumber（缺省 0）；
+  // noteOrder 缺失/null → null，否则 topNumber。
+  function normalizeVaultItemTop(item) {
+    item.favorite = !!item.favorite;
+    item.deleted = !!item.deleted;
+    item.createdAt = topNumber(item.createdAt);
+    item.updatedAt = topNumber(item.updatedAt);
+    item.noteOrder = item.noteOrder == null ? null : topNumber(item.noteOrder);
+    return item;
+  }
+
   /** 详情：完整条目 + 解析后的密码历史 / 附件 / 图片 id（字段值含密码明文，只发给扩展页面） */
   function itemDetail(item) {
     const t = types();
@@ -379,6 +391,7 @@
     trimPlainFields,
     cleanFields,
     normalizeVaultTop,
+    normalizeVaultItemTop,
     itemBrief,
     listItems,
     parseHistory,

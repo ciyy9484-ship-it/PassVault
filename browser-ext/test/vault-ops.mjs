@@ -381,6 +381,16 @@ async function main() {
     assert(ok, '.pvault 顶层 ' + tc.name + ' => ' + JSON.stringify({ app: v.app, format: v.format, rev: v.rev, updatedAt: tc.updatedAt === 'now' ? 'now' : v.updatedAt }));
   }
 
+  // item 级畸形类型规范化（与 Android InteropPvaultTest 同读共享向量 interop/pvault-item-cases.json）
+  const itemCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/pvault-item-cases.json', 'utf8'));
+  assert(Array.isArray(itemCases) && itemCases.length >= 25, '.pvault item 级共享向量条数：' + (itemCases && itemCases.length));
+  for (const tc of itemCases) {
+    const it = vaultops.normalizeVaultItemTop({ ...tc.item });
+    const ok = it.favorite === tc.favorite && it.deleted === tc.deleted && it.createdAt === tc.createdAt && it.updatedAt === tc.updatedAt &&
+      (tc.noteOrder === null ? it.noteOrder === null : it.noteOrder === tc.noteOrder);
+    assert(ok, '.pvault item ' + tc.name + ' => ' + JSON.stringify({ favorite: it.favorite, deleted: it.deleted, createdAt: it.createdAt, updatedAt: it.updatedAt, noteOrder: it.noteOrder }));
+  }
+
   console.log(`\n${failed === 0 ? '✓' : '❌'} vault-ops: ${passed} 通过, ${failed} 失败`);
   process.exit(failed === 0 ? 0 : 1);
 }

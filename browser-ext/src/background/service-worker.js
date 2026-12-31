@@ -467,6 +467,8 @@ function normalizeVault(vault) {
         return { key, value: e.secret ? value : value.trim(), secret: !!e.secret };
       });
     item.tags = vo.cleanTags(item.tags);
+    // item 级畸形类型规范化（对齐 Android parsePvaultJson，共享向量 interop/pvault-item-cases.json）
+    vo.normalizeVaultItemTop(item);
   }
   return v;
 }

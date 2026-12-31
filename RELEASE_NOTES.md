@@ -1,3 +1,17 @@
+# PassVault v0.4.50
+
+`.pvault` item 级字段类型规范化（对齐 Android）：`favorite`/`deleted`/`createdAt`/`updatedAt`/`noteOrder` 为字符串/数组/对象等畸形类型时两端解析一致。
+
+## 修复
+
+- **扩展 `normalizeVault` 不规范化 item 级 `favorite`/`deleted`/`createdAt`/`updatedAt`/`noteOrder`（保留原值），Android `parsePvaultJson` 用 `pvaultTruthy`/`pvaultLong` 强类型 → 两端不一致（第 55 轮候选，P2）**：畸形 `.pvault` 的 `favorite:"false"`/`createdAt:"1798800000000"` 在扩展里保持字符串，`new Date(item.createdAt)` 等展示/比较与 Android 不同。新增 `vaultops.normalizeVaultItemTop`（与 Android `pvaultTruthy`/`pvaultTopNumber` 同一规则）：`favorite`/`deleted` → JS `!!`（Boolean）；`createdAt`/`updatedAt` → `topNumber`（有限数字或十进制数字字符串 trunc，缺省 0）；`noteOrder` 缺失/null → null，否则 `topNumber`。`normalizeVault` 逐条调用。
+
+## 测试
+
+- 共享向量 `android/app/src/test/resources/interop/pvault-item-cases.json`（28 条，两端同读）：扩展 `vault-ops` +29 项（174 → 203）、`service-worker` +2 项（298 → 300）；Android `InteropPvaultTest.itemLevelTypesMatchExtensionNormalize` 1 项（477 → 478）。
+- 反向验证：扩展 `normalizeVaultItemTop` 改回 `return item` → 27 条红；Android 回退 `Interop.kt` → 新测试 FAILED（Infinity 2 条）。
+- 扩展 9 套件 1100 → 1131 项全通过。
+
 # PassVault v1.17.61
 
 `.pvault` 顶层字段类型规范化对齐扩展：畸形顶层 `app`/`format`/`rev`/`updatedAt` 两端解析一致（含 Infinity/NaN 边界）。
