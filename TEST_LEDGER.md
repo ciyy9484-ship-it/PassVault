@@ -23,6 +23,7 @@
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| **KDBX 解码空字段清理两端口径不一致**：`KdbxVault` 用 Kotlin `isNullOrBlank`——BOM 在 JS trim 是空白、Kotlin 不是；U+001C-1F 相反 → 两端 fields 集合不同、往返不幂等 | 改走 `JsText.isBlank`（JS trim 语义）；新增 `kdbxDecodeEmptyFieldCleanupFollowsJsTrim`，修前红 1 项 → 修后全量 459 项 0 失败 | 1dfe240 | v1.17.52（待发） |
 | 扩展自动锁定（maybeAutoLock 不在写锁内）× 在途慢同步/慢保存：pv:status 已返回已锁定，同步/保存完成后旧会话又被写回（pvSession/pvSessionMeta/pvSessionPersist 复活，重启也能解锁） | setSession 写回无会话代数校验；新增 sessionEpoch + setSessionChecked（sync/saveLogin/mutate/changePassword） | d53cf3e | ext-v0.4.46 |
 | Android BwImport 用 copyOfRange 拆 64B 用户密钥为 32B enc/mac 临时副本后未清零（pushNew/updateCiphers/mapSync/条目密钥/unwrapUserKey stretchKey/loginPull masterKey），明文密钥驻留堆 | 无清零路径；新增 withUserKeyParts（finally fill(0)），mapSync 条目密钥拆完清零 | 7dc3757 | v1.17.51 |
 | **KDBX 解码空字段清理两端口径不一致**：`KdbxVault` 用 Kotlin `isNullOrBlank`——BOM 在 JS trim 是空白、Kotlin 不是；U+001C-1F 相反 → 两端 fields 集合不同、往返不幂等 | 改走 `JsText.isBlank`（JS trim 语义）；新增 `kdbxDecodeEmptyFieldCleanupFollowsJsTrim`，修前红 1 项 → 修后全量 459 项 0 失败 | 1dfe240 | v1.17.52（待发） |
