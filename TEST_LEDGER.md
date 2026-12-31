@@ -10,7 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
-| 2026-12-31 15:24–15:58 | 第 28 轮 | B/A：空/空白 TOTP 与空白字段导出/导入口径、密码历史条件两端对齐（ext-v0.4.38、v1.17.39）。G（必选）：16384 清空 TOTP 导出 JSON/CSV 无 ?secret= 8/8 + KDBX 3069B 扩展 decode 11/11。C（必选）：双击保存不重复、force-stop 冷启动 5 密码+1 笔记。F（◐）：TOTP 跨 30s 换码 502536→827709 | 修 3；扩展 885、Android 435；round-20261231-1524/ |
+| 2026-12-31 15:24–15:58 | 第 28 轮 | B/A：空/空白 TOTP 与空白字段导出/导入口径、密码历史条件两端对齐（ext-v0.4.38、v1.17.39）。G（必选）：16384 清空 TOTP 导出 JSON/CSV 无 ?secret= 8/8 + KDBX 3069B 扩展 decode 11/11。C（必选）：双击保存不重复、force-stop 冷启动 5 密码+1 笔记。F（◐）：TOTP 跨 30s 换码 502536→827709 | 修 3；扩展 887、Android 435；round-20261231-1524/ |
 | 2026-12-31 14:54–15:10 | 第 27 轮 | A（◐）：自动填充匹配排序/标题回退对齐 Android（ext-v0.4.37）。G（必选）：16384 端到端 r27-e2e 新建→双击保存→编辑→TOTP→删除→恢复→导出 2925B 扩展 decode 12 项一致。C（必选）：双击保存不重复、force-stop 冷启动。F（◐）：导出 rwxrwxrwx/SAF 0B。D 写满 blocked：/data 余 116GB | 修 1（ext-v0.4.37）；扩展 881、Android 427；round-20261231-1454/ |
 | 2026-12-31 14:17–15:00 | 第 26 轮 | B（◐）：CSV 裸引号吞行/裸 \r 拆记录/ISO 时间戳口径两端对齐（ext-v0.4.36、v1.17.38）。E（◐）：雨见 0.4.35→0.4.36 热覆盖 16 文件 cmp 一致。G（必选）：16384 端到端 r26-e2e 新建→编辑→TOTP→删除→恢复→导出 2653B 扩展 decode 13 项一致。C（必选）：force-stop 冷启动 4 项在 | 修 3（ext-v0.4.36、v1.17.38）；扩展 874、Android 425；round-20261231-1425/ |
 | 2026-12-31 13:35–14:20 | 第 25 轮 | B（◐）：CSV 纯空白字段导入两端不一致（扩展保留 "   "，Android 删）→ 扩展 importCsv trim 判空（ext-v0.4.35，41089ab）。E（◐）：雨见热覆盖 0.4.35 16 文件 cmp 一致。G（必选）：0.4.35 导入空白 CSV→导出无空白→再导入幂等 12/12。C（必选）：16384 冷启动解锁 2 密码+1 笔记 | 修 1（ext-v0.4.35）；扩展 852、Android 422；round-20261231-1335/ |
@@ -163,12 +163,12 @@
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
 | Android 单测 | 435 | 2026-12-31 | v1.17.39 / versionCode 117（+InteropEmptyFieldsTest 2、CrossEndHistoryRuleTest 4、BrowserLoginHistoryTest 2，83172b9） |
-| 浏览器扩展 | 885（9 套件：fields 80 / vault-ops 125 / favicon 35 / update 32 / kdbx-roundtrip 88 / webdav 56 / edge-cases 114 / service-worker 280 / browser-e2e 77） | 2026-12-31 | ext-v0.4.38 |
+| 浏览器扩展 | 887（9 套件：fields 80 / vault-ops 125 / favicon 35 / update 32 / kdbx-roundtrip 88 / webdav 56 / edge-cases 114 / service-worker 280 / browser-e2e 77） | 2026-12-31 | ext-v0.4.38 |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
-| 2026-12-31 | 29917bc(E)、83172b9(A) | ext-v0.4.38、v1.17.39 | ext 52924591979 ✓；APK 52925035099 ✓ | ext zip 247292B 15fcde2a…、雨见 16/16（备份 0.4.37）；APK 10443247B 020b600a…、签名 a071dacd…、16384/117：r28 清空 TOTP 导出 JSON/CSV 8/8、KDBX decode 11/11、双击保存、force-stop；扩展 885/Android 435；round-20261231-1524/ |
+| 2026-12-31 | 29917bc(E)、83172b9(A) | ext-v0.4.38、v1.17.39 | ext 52924591979 ✓；APK 52925035099 ✓ | ext zip 247292B 15fcde2a…、雨见 16/16（备份 0.4.37）；APK 10443247B 020b600a…、签名 a071dacd…、16384/117：r28 清空 TOTP 导出 JSON/CSV 8/8、KDBX decode 11/11、双击保存、force-stop；扩展 887/Android 435；round-20261231-1524/ |
 | 2026-12-31 | 22fb2aa(E)、033260f(测试) | ext-v0.4.37 | ext 52919851095 ✓ | ext zip 247280B 5d363012… 一致、zip 17 与 dist 一致、雨见 16/16（备份 0.4.36）；Android 无新包（v1.17.38/116）；16384 端到端 r27-e2e+导出 2925B decode 12 项一致；双击保存不重复；扩展 881/Android 427；round-20261231-1454/ |
 | 2026-12-31 | 011fb6b(E)、8cc8cdb(A) | ext-v0.4.36、v1.17.38 | ext 52916108656 ✓；v1.17.38 52916474110 ✓ | ext zip f6c457a9… 一致、zip 17 与 dist 一致、雨见 16/16（备份 0.4.35）；APK b18f61cf… 一致、签名 a071dacd…、16384 v1.17.38/116；端到端 r26-e2e+导出 2653B decode 13 项一致；扩展 874/Android 425；round-20261231-1425/ |
 | 2026-12-31 | 41089ab(E)、20ea918(测试) | ext-v0.4.35 | ext run 52910820839 ✓ | ext zip 246882B sha256 7833fc85… 与 digest 一致、manifest 0.4.35、zip 17 文件与 dist 一致、雨见 16/16 cmp 一致（备份 0.4.34）；扩展 849→852、Android 421→422；dist 0.4.35 导入空白 CSV 实测 12/12；16384 冷启动 2 密码+1 笔记；round-20261231-1335/ |

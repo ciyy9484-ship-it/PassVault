@@ -11,7 +11,7 @@ Bitwarden JSON/CSV 导出空字段与密码修改历史记录条件对齐扩展�
 ## 测试
 
 - Android 单测 427 → 435 项全过：`InteropEmptyFieldsTest`（空/空白 totpSecret 不导出垃圾 URI、空串标准字段导出 null 与扩展一致）、`CrossEndHistoryRuleTest`（历史记录条件 4 组）、`BrowserLoginHistoryTest`（首次设密码不记历史、改密码仍记旧值）。修前红：`InteropEmptyFieldsTest` 2 项 + `CrossEndHistoryRuleTest` 3 项失败。
-- 扩展 881 → 885 项全过（9 套件），`ext-v0.4.38` 已先发。
+- 扩展 881 → 887 项全过（9 套件），`ext-v0.4.38` 已先发。
 
 # PassVault v0.4.38
 
@@ -25,7 +25,7 @@ Bitwarden JSON/CSV 导出导入的空字段口径与 Android 端对齐（同一�
 
 ## 测试
 
-- 扩展 881 → 885 项全过（9 套件）：`vault-ops` 119 → 125，新增 6 项断言（空白 totpSecret 导出 JSON `totp=null`、空串 username/password/notes 导出 `null`、空白 url 导出 `uris=null`、空白 totpSecret 导出 CSV 无 `otpauth://`/`?secret=`、导入 JSON 纯空白字段全丢弃、导入 JSON 空白 id 生成 UUID）。修前红：4 失败（空白 totpSecret 导出 JSON/CSV 含 `?secret=`、导入保留 `{"username":"   ","password":"\t","url":"  "}`、空白 id 保留 `"   "`）。
+- 扩展 881 → 887 项全过（9 套件）：`vault-ops` 119 → 125，新增 6 项断言（空白 totpSecret 导出 JSON `totp=null`、空串 username/password/notes 导出 `null`、空白 url 导出 `uris=null`、空白 totpSecret 导出 CSV 无 `otpauth://`/`?secret=`、导入 JSON 纯空白字段全丢弃、导入 JSON 空白 id 生成 UUID）。修前红：4 失败（空白 totpSecret 导出 JSON/CSV 含 `?secret=`、导入保留 `{"username":"   ","password":"\t","url":"  "}`、空白 id 保留 `"   "`）。
 
 # PassVault v0.4.37
 
