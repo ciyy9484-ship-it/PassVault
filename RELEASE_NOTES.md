@@ -1,3 +1,15 @@
+# PassVault v0.4.47
+
+导出 Bitwarden JSON/CSV 排除 `bwFolderId` 记账字段（对齐 Android `Interop`）。
+
+## 修复
+
+- **`interop.js` 内部字段排除列表缺 `bwFolderId`**：Android 拉取 Bitwarden 时把文件夹 id 记在条目 `fields["bwFolderId"]` 并在推送 PUT 时带回（避免恒写 `folderId:null` 清掉远端文件夹）；扩展导出 Bitwarden JSON/CSV 时会把该内部字段当业务自定义字段带出 → `BW_MAPPED_FIELDS` 加入 `bwFolderId`，与 Android `Interop.BW_MAPPED_FIELDS` 一致。
+
+## 测试
+
+- 扩展 9 套件 959 项全过：`edge-cases [6c]` 新增 2 条断言（导出 JSON `fields` 为 null、CSV 不含 `bwFolderId`；修前红 2 项 → 修后绿）。
+
 # PassVault v1.17.52
 
 KDBX 解码/编码空字段清理对齐扩展 kdbx.js：BOM/NBSP-only 非空字段保留、空串删除，跨端往返一致。

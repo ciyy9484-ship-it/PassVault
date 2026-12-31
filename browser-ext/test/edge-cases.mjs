@@ -321,6 +321,10 @@ async function main() {
     const mk = (f) => ({ id: 'w', type: 'password', title: 't', favorite: false, tags: [], deleted: false, createdAt: 0, updatedAt: 0, fields: f, entries: [] });
     const out = JSON.parse(interop.exportBitwardenJson({ items: [mk({ username: 'u', password: 'p', totpSecret: bom, url: bom, custom: bom, sep: sep })] })).items[0];
     assert(out.login.totp === null && out.login.uris === null && out.fields.length === 1 && out.fields[0].name === 'sep', 'JSON 导出：BOM-only 字段/2FA/url 不写、U+001C-only 保留');
+    const bwOut = JSON.parse(interop.exportBitwardenJson({ items: [mk({ username: 'u', password: 'p', bwId: 'c1', bwDirty: '1', bwDeleted: '1', bwFolderId: 'f1' })] })).items[0];
+    assert(bwOut.fields === null && bwOut.folderId === null, 'JSON 导出：bwFolderId 等 Bitwarden 记账字段不进自定义字段（对齐 Android Interop）');
+    const csvBw = interop.exportCsv({ items: [mk({ username: 'u', password: 'p', bwFolderId: 'f1' })] });
+    assert(!csvBw.includes('bwFolderId'), 'CSV 导出：bwFolderId 不进自定义字段列');
     const csvBom = interop.exportCsv({ items: [mk({ username: 'u', password: 'p', totpSecret: bom, custom: bom })] }).split('\n')[1];
     assert(csvBom === ',0,login,t,,,0,,u,p,', 'CSV 导出：BOM-only totp/字段列为空');
     const csvSep = interop.exportCsv({ items: [mk({ username: 'u', password: 'p', totpSecret: sep, custom: sep })] }).split('\n')[1];

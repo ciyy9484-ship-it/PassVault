@@ -7,7 +7,7 @@
 
   const BW_MAPPED_FIELDS = new Set([
     'username', 'password', 'url', 'notes', 'content', 'totpSecret',
-    'atts', 'isMarkdown', 'bwId', 'bwDirty', 'bwDeleted', 'conflictOf', 'history', '_pvNoteOrder',
+    'atts', 'isMarkdown', 'bwId', 'bwDirty', 'bwDeleted', 'bwFolderId', 'conflictOf', 'history', '_pvNoteOrder',
   ]);
   const BW_SECRET_FIELDS = new Set(['cardNumber', 'cvv', 'pin', 'accountNumber', 'documentNumber', 'key']);
   const CSV_HEADER = ['folder', 'favorite', 'type', 'name', 'notes', 'fields', 'reprompt', 'login_uri', 'login_username', 'login_password', 'login_totp'];
