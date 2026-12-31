@@ -21,6 +21,10 @@ export const EMAIL = "test@example.com";
 export const MASTER_PASSWORD = "pv-test-1234";
 export const ITERS = 100000;
 
+// 两步验证（邮箱验证码）：启动时加 --2fa 或设 BW_MOCK_2FA=1 开启，固定验证码 123456
+export const TWO_FACTOR = process.argv.includes("--2fa") || process.env.BW_MOCK_2FA === "1";
+export const TWO_FACTOR_CODE = "123456";
+
 // 固定密钥材料，保证向量可复现
 const USER_KEY_HEX =
   "1111111111111111111111111111111111111111111111111111111111111111" +
@@ -315,12 +319,34 @@ function serve(port) {
         if (body.email !== EMAIL) return json(res, 200, { kdf: 0, kdfIterations: ITERS });
         return json(res, 200, { kdf: 0, kdfIterations: ITERS });
       }
+      if (req.method === "POST" && url.pathname === "/api/two-factor/send-email-login") {
+        const body = JSON.parse(await readBody(req));
+        console.log(`[bw-mock] send-email-login: email=${body.email ?? "-"} device=${body.deviceIdentifier ?? "-"}`);
+        return json(res, 200, {});
+      }
       if (req.method === "POST" && url.pathname === "/identity/connect/token") {
         const form = new URLSearchParams(await readBody(req));
         if (form.get("grant_type") === "password") {
           const expected = account.masterHashB64;
           if (form.get("username") !== EMAIL || form.get("password") !== expected) {
             return json(res, 400, { error: "invalid_grant", error_description: "Username or password incorrect." });
+          }
+          if (TWO_FACTOR) {
+            const tf = form.get("twoFactorToken");
+            if (!tf) {
+              console.log("[bw-mock] password ok, 2FA required");
+              return json(res, 400, {
+                error: "invalid_grant",
+                error_description: "Two factor required.",
+                TwoFactorProviders: [1],
+                TwoFactorProviders2: { 1: { Email: EMAIL } },
+              });
+            }
+            if (tf !== TWO_FACTOR_CODE) {
+              console.log(`[bw-mock] wrong 2FA code: ${tf}`);
+              return json(res, 400, { error: "invalid_grant", error_description: "Invalid two factor token." });
+            }
+            console.log(`[bw-mock] 2FA ok (provider=${form.get("twoFactorProvider")})`);
           }
           return json(res, 200, {
             access_token: "mock-token-abc",
