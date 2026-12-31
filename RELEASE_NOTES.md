@@ -1,3 +1,17 @@
+# PassVault v0.4.37
+
+自动填充匹配列表的排序与显示标题与 Android 端逐项对齐（同一库同一站点，两端候选顺序和标题一致）。
+
+## 修复
+
+- **自动填充匹配列表同分条目排序与 Android 不一致**：`matchByDomain` 在分数/收藏/更新时间都相同时用 `displayTitle(...).localeCompare(...)` 兜底——依赖运行环境 locale（Node 与浏览器结果不同），且与 Android `AutofillMatcher.match` 的 `thenBy { it.displayTitle.lowercase(Locale.ROOT) }` 码点序不同（中文标题排在拉丁前、中文按拼音；Android 为码点序：拉丁在前）。现在扩展改用同样的 UTF-16 码点序（`compareTitle`），同一组中英混合条目两端顺序逐项一致。
+- **显示标题/副标题回退规则与 Android 不一致**：`displayTitle` 用 `title || username || normalizeDomain(url) || 'passvault'`——空白标题（`"   "`）不回退、回退 url 时取域名而非原始值、全空回退小写 `passvault`；Android `MatchedCredential.displayTitle` 是 `title.ifBlank { username.ifBlank { url.ifBlank { "PassVault" } } }`（返回原始值不 trim）。`subtitle` 同样用 `||` 未判空白。现在扩展按 Android 规则逐项回退（空白标题 → 原始 username → 原始 url → `PassVault`；空白 username 的 subtitle 回退域名）。
+
+## 测试
+
+- 扩展 874 → 881 项全过（9 套件）：`edge-cases` 107 → 114，新增 7 项断言（中英混合同分条目码点序 `Apple,apple,Zebra,中文,测试,香蕉`、空白标题回退原始 url、全空回退 PassVault、空白标题回退原始 username、正常标题原样、空白 username 的 subtitle 回退域名、matchByDomain 标题）。修前红：5 失败（`测试,香蕉,中文,Apple,apple,Zebra` 等）。
+- Android 单测 425 → 427 项全过：`AutofillLogicTest` 新增 `matcher_tieBreaksByTitleCodepointOrderLikeExtension`（同组 6 条中英混合条目顺序与扩展一致）与 `displayTitleAndSubtitleFallBackLikeExtension`（空白标题/用户名/url 回退与扩展一致，作为跨端口径锚点）。
+
 # PassVault v0.4.36
 
 CSV 导入/导出与 Bitwarden JSON 时间戳解析的三处边界修复，与 Android 端逐项对齐。

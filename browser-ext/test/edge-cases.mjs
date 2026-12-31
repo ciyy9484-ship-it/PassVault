@@ -193,6 +193,18 @@ async function main() {
   assert(match.isFillable(null) === false, 'isFillable(null) 为 false');
   noThrow(() => match.matchByDomain([], ''), 'matchByDomain 空库/空域名不抛错');
   noThrow(() => match.search([], ''), 'search 空数组不抛错');
+  // 自动填充匹配排序与 Android AutofillMatcher 对齐：tie-break 用 UTF-16 码点序（不用依赖运行环境的 localeCompare）
+  const sameTime = (id, title) => ({ id, type: 'password', title, favorite: false, tags: [], deleted: false, createdAt: 0, updatedAt: 1000, fields: { username: 'u' + id, password: 'p', url: 'https://example.com' }, entries: [] });
+  const mixedTitles = [sameTime('1', '测试'), sameTime('2', '中文'), sameTime('3', 'Apple'), sameTime('4', 'apple'), sameTime('5', '香蕉'), sameTime('6', 'Zebra')];
+  const mixedOrder = match.matchByDomain(mixedTitles, 'example.com').map((m) => m.title).join(',');
+  assert(mixedOrder === 'Apple,apple,Zebra,中文,测试,香蕉', 'matchByDomain 同分同时间按码点序（与 Android 一致）：' + mixedOrder);
+  assert(match.displayTitle({ title: '   ', fields: { username: '', url: 'https://example.com/login' } }) === 'https://example.com/login', '空白标题回退原始 url（与 Android 一致）');
+  assert(match.displayTitle({ title: '', fields: { username: ' ', url: '' } }) === 'PassVault', '全空回退 PassVault（与 Android 一致）');
+  assert(match.displayTitle({ title: '  ', fields: { username: ' bob ', url: 'https://x.com' } }) === ' bob ', '空白标题回退原始 username（与 Android 一致）');
+  assert(match.displayTitle({ title: '正常标题', fields: { username: 'u' } }) === '正常标题', '正常标题原样返回');
+  const blankUserMatch = match.matchByDomain([{ id: 's', type: 'password', title: 'T', favorite: false, tags: [], deleted: false, createdAt: 0, updatedAt: 1, fields: { username: '   ', password: 'p', url: 'https://example.com/login' }, entries: [] }], 'example.com');
+  assert(blankUserMatch[0].subtitle === 'example.com', '空白 username 的 subtitle 回退域名（与 Android 一致）：' + blankUserMatch[0].subtitle);
+  assert(blankUserMatch[0].title === 'T', 'matchByDomain 返回标题');
   noThrow(() => fields.classifyField(null), 'classifyField(null) 不抛错');
   noThrow(
     () => fields.classifyField({ signals: ['<script>alert(1)</script>'], autofillHints: [], htmlAutocomplete: 'x'.repeat(10000) }),

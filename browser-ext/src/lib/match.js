@@ -127,9 +127,23 @@
     return best;
   }
 
+  // 与 Android 端 MatchedCredential.displayTitle 对齐：空白标题/空白用户名依次回退（返回原始值不 trim），全空为 PassVault
   function displayTitle(item) {
     const f = item.fields || {};
-    return item.title || f.username || normalizeDomain(f.url) || 'passvault';
+    const title = item.title == null ? '' : String(item.title);
+    if (title.trim() !== '') return title;
+    const username = f.username == null ? '' : String(f.username);
+    if (username.trim() !== '') return username;
+    const url = f.url == null ? '' : String(f.url);
+    if (url.trim() !== '') return url;
+    return 'PassVault';
+  }
+
+  /** 与 Android 端 `thenBy { it.displayTitle.lowercase(Locale.ROOT) }` 相同的 UTF-16 码点序（不用依赖运行环境 locale 的 localeCompare） */
+  function compareTitle(a, b) {
+    const x = displayTitle(a).toLowerCase();
+    const y = displayTitle(b).toLowerCase();
+    return x < y ? -1 : x > y ? 1 : 0;
   }
 
   /**
@@ -155,14 +169,16 @@
         const upA = a.item.updatedAt || 0;
         const upB = b.item.updatedAt || 0;
         if (upB !== upA) return upB - upA;
-        return displayTitle(a.item).toLowerCase().localeCompare(displayTitle(b.item).toLowerCase());
+        return compareTitle(a.item, b.item);
       })
       .slice(0, limit)
       .map((m) => ({
         item: m.item,
         score: m.score,
         title: displayTitle(m.item),
-        subtitle: (m.item.fields || {}).username || normalizeDomain((m.item.fields || {}).url) || '',
+        subtitle: String((m.item.fields || {}).username == null ? '' : (m.item.fields || {}).username).trim()
+          ? (m.item.fields || {}).username
+          : normalizeDomain((m.item.fields || {}).url) || '',
         hasTotp: !isEmpty((m.item.fields || {}).totpSecret),
       }));
   }
@@ -213,6 +229,7 @@
     shouldAutoFill,
     search,
     displayTitle,
+    compareTitle,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
