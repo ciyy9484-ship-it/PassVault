@@ -56,8 +56,6 @@
 | Bitwarden JSON 导入字段类型不对会丢整条或整个导入失败；扩展 `opt()` 对对象返回 `"[object Object]"` | Android `parseBwJsonItem` 直接抛异常；扩展 `opt()` 口径不一致 | b2d4e43（A）、c56b854（E） | v1.17.26 / ext-v0.4.24 |
 | 扩展慢 WebDAV 同步中「清空本机数据」，清空后会话/缓存/同步基线又被写回；解锁途中清空同样被写回 | `pv:clear-local` / `pv:unlock` 不在 `withVaultWriteLock` 写锁里 | c56b854 | ext-v0.4.24 |
 | Android 导入 Bitwarden JSON/CSV 后 `fields` 残留空字符串，与扩展不一致，可能误判「双方都改」产生冲突副本 | `Interop.parseBwJsonItem` / `importCsv` 未清理空字段 | 8e5759f | v1.17.25 |
-| 不支持 MOVE 的 WebDAV 服务器每次上传残留 `passvault.kdbx.upload-*` 临时文件 | `putKdbx` MOVE 失败回退 PUT 成功后未删临时文件 | e1d1288 | ext-v0.4.23 |
-| 扩展 popup「自动识别导入 KDBX」必然失败（报缺少 PVLT 标识） | `isKdbxBytes` 检查 `03 9F 02 00` 而非 KDBX 魔数 `03 D9 A2 9A` | e1d1288 | ext-v0.4.23 |
 
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
@@ -199,11 +197,5 @@
 | 2026-12-30 | f81bc56(E)+Android 测试样本 | ext-v0.4.28 | ext run 52776792048 ✓ | ext zip digest 63919031… 一致、manifest 0.4.28、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.27）；Android 无新包（v1.17.28 不变，16384 versionName 1.17.28/106 无 FATAL）；扩展 804 / Android 384 全绿；证据 round-20261230-2255/ |
 | 2026-12-30 | ee45759(E) | ext-v0.4.27 | ext run 52772519828 ✓ | ext zip digest 0bb0e684… 一致、manifest 0.4.27、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.26）；Android 无改动（v1.17.28）；扩展 787 / Android 382 全绿；证据 round-20261230-2240/ |
 
-| 2026-12-30 | 01f9cf6(E)、24c9109(A) | ext-v0.4.25、v1.17.27 | ext-v0.4.25 run 52753940843 ✓；v1.17.27 run 52754551595 ✓ | ext zip digest f7eb47ff… 一致、manifest 0.4.25、雨见 16/16 与 dist 17/17 一致；APK digest 82a9da30… 一致、签名 a071dacd…、16384 versionName 1.17.27/105、无 FATAL/ANR；证据 round-20261230-2039/ |
-| 2026-12-30 | e1d1288(E)、8e5759f(A) | ext-v0.4.23、v1.17.25 | ext run 52743069501 ✓；v1.17.25 run 52743568910 ✓ | ext digest 4157e27f… 一致、manifest 0.4.23；APK digest 0d2b23b1… 一致、签名 a071dacd…、16384 versionName 1.17.25/103、无 FATAL/ANR；证据 round-20261230-1932/ |
-| 2026-12-30 | c56b854(E)、b2d4e43(A) | ext-v0.4.24、v1.17.26 | ext run 52748605700 ✓；v1.17.26 run 52749148875 ✓ | ext digest 8912771f… 一致、manifest 0.4.24、雨见 16 文件与 dist 一致；APK digest cf3b22e5… 一致、签名 a071dacd…、16384 versionName 1.17.26/104、无 FATAL/ANR；证据 round-20261230-2009/ |
-| 2026-12-30 | 6ec6cda(E) | ext-v0.4.26 | ext run 52759489492 ✓ | ext zip digest 7b755723… 一致、manifest 0.4.26、zip 与 dist 17/17、雨见 16/16 一致（备份 0.4.25）；Android 无新包（v1.17.27）；16384 导入 kdbx31-external.kdbx 后缓存 13 条，外部登录/笔记 id 与扩展一致、无 FATAL/ANR；证据 round-20261230-2110/ |
-| 2026-12-30 | 1db20e0(A) | v1.17.28 | run 52763988137 ✓ | APK digest 90009692… 一致、签名 a071dacd…、16384 versionName 1.17.28/106 覆盖安装保留数据；Release 同含扩展 zip v0.4.26 digest 01bc2b43… 与 dist 17/17 一致；16384 实测：冷却 ±1h 不绕过/不延长、KDBX/.pvault 兜底 2861B/3050B 可解、无 FATAL/ANR；证据 round-20261230-2145/ |
-| 2026-12-30 | 875b6bf（仅测试） | 无发版 | 无 | 无产品改动不发版；扩展 768 / Android 382 全绿；16384 实测：force-stop 冷启动解锁、lock_min=1 后台 70s 自动锁定、无 FATAL/ANR；证据 round-20261230-2218/ |
 
 > 更早记录见 `docs/ledger-archive/2026-Q4.md`（第 1–8 轮覆盖记录、第 1–17 轮已排查无问题已归档）。

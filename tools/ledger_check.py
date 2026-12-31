@@ -171,10 +171,21 @@ def main():
     else:
         warns.append("没有找到「覆盖率速查」行")
 
-    # 7.5 轮次记录：git 里每个 tag 都必须在「轮次记录」表出现（防止发了版却没记）
+    # 7.5 轮次记录：git 里每个 tag 都必须「有记录」——在主台账 OR 归档文件里（防止发了版却没记）
     m = re.search(r"## 轮次记录[^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)
     if m:
         recorded = set(re.findall(r"(?:ext-v\d+\.\d+\.\d+|v1\.\d+\.\d+)", m.group(1)))
+        # 归档文件里出现过的 tag 也算已记录（归档是正常生命周期，不是丢失）
+        arch_dir = os.path.join(os.path.dirname(os.path.abspath(args.ledger)) or ".", "docs", "ledger-archive")
+        archived = set()
+        if os.path.isdir(arch_dir):
+            for fn in os.listdir(arch_dir):
+                if fn.endswith(".md"):
+                    try:
+                        archived.update(re.findall(r"(?:ext-v\d+\.\d+\.\d+|v1\.\d+\.\d+)",
+                                                   read_text(os.path.join(arch_dir, fn))))
+                    except Exception:
+                        pass
         try:
             tags = subprocess.run(["git", "tag", "--sort=creatordate"],
                                   capture_output=True, text=True, timeout=10).stdout.split()
@@ -183,9 +194,9 @@ def main():
         # 只核对台账建立之后（v1.17.25 起）的 tag，早期 tag 不在本台账范围
         recent = [t for t in tags if re.search(r"v0\.4\.(2[3-9]|[3-9]\d)$", t)
                   or re.search(r"v1\.17\.(2[5-9]|[3-9]\d)$", t)]
-        missing = [t for t in recent if t not in recorded]
+        missing = [t for t in recent if t not in recorded and t not in archived]
         if missing:
-            problems.append("轮次记录缺少 tag（发过版但没记）：%s" % ", ".join(missing))
+            problems.append("轮次记录缺少 tag（主台账和归档里都没有）：%s" % ", ".join(missing))
 
     # 8. strict：未覆盖率
     rate = (uncovered / total) if total else 0
