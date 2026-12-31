@@ -205,12 +205,14 @@ object BwImport {
      * 备注、收藏、自定义字段一并推送：只推一半的话，下一次拉取会拿这份「缺字段的副本」把本地覆盖掉。
      */
     fun buildCipherJson(item: VaultItem, enc: ByteArray, mac: ByteArray): String {
-        fun enc2(v: String?) = v?.takeIf { it.isNotBlank() }?.let {
+        // 空白口径对齐 Interop/扩展导出：username/password/notes/title 非空串即写（BOM、U+001C 保留），
+        // url/totp 按 JsText 判空（BOM 算空白不写、U+001C 不算空白写）；Kotlin isNotBlank/ifBlank 恰好相反
+        fun enc2(v: String?) = v?.takeIf { it.isNotEmpty() }?.let {
             "\"" + BwCrypto.encryptToString(it, enc, mac) + "\""
         }
-        val name = enc2(item.title.ifBlank { "未命名" })
+        val name = enc2(item.title.ifEmpty { "未命名" })
         // 0=文本 1=隐藏（密）；拉取时按同样的规则还原 secret 标记
-        val fieldsJson = item.entries.filter { it.key.isNotBlank() }.joinToString(",", "[", "]") { entry ->
+        val fieldsJson = item.entries.filter { it.key.isNotEmpty() }.joinToString(",", "[", "]") { entry ->
             val n = enc2(entry.key) ?: "\"\""
             val v = enc2(entry.value) ?: "\"\""
             "{\"type\":${if (entry.secret) 1 else 0},\"name\":$n,\"value\":$v}"
@@ -223,7 +225,7 @@ object BwImport {
         val password = enc2(item.fields["password"])
         // 空/空白 totpSecret 不写 totp（与 Interop 导出、KdbxVault 导出同口径 JsText/JS trim：BOM 算空白、U+001C–1F 不算）：否则会生成空密钥 otpauth 推到 Bitwarden
         val totp = enc2(item.fields["totpSecret"]?.takeIf { !com.passvault.app.data.JsText.isBlank(it) }?.let { com.passvault.app.data.KdbxVault.totpToOtpauth(it, item.title) })
-        val uri = enc2(item.fields["url"])
+        val uri = enc2(item.fields["url"]?.takeIf { !com.passvault.app.data.JsText.isBlank(it) })
         val notes = enc2(item.fields["notes"])
         val loginObj = buildString {
             append("{")
@@ -385,13 +387,13 @@ object BwImport {
                     item.entries.add(FieldEntry("有效期", exp.joinToString("/"), false))
                 }
                 addEntry(item, "安全码", ds(card?.code), true)
-                ds(c.notes)?.takeIf { it.isNotBlank() }?.let { item.fields["notes"] = it }
+                ds(c.notes)?.takeIf { !com.passvault.app.data.JsText.isBlank(it) }?.let { item.fields["notes"] = it }
             }
             4 -> {
                 val idn = c.identity
                 val first = ds(idn?.firstName).orEmpty()
                 val last = ds(idn?.lastName).orEmpty()
-                addEntry(item, "姓名", (first + " " + last).trim(), false)
+                addEntry(item, "姓名", com.passvault.app.data.JsText.trim(first + " " + last), false)
                 addEntry(item, "邮箱", ds(idn?.email), false)
                 addEntry(item, "电话", ds(idn?.phone), false)
                 addEntry(item, "公司", ds(idn?.company), false)
@@ -403,19 +405,19 @@ object BwImport {
                     ds(idn?.state),
                     ds(idn?.postalCode),
                     ds(idn?.country),
-                ).filter { it.isNotBlank() }.joinToString(" ")
+                ).filter { !com.passvault.app.data.JsText.isBlank(it) }.joinToString(" ")
                 addEntry(item, "地址", addr, false)
                 addEntry(item, "证件号", ds(idn?.ssn), true)
                 addEntry(item, "护照号", ds(idn?.passportNumber), true)
                 addEntry(item, "执照号", ds(idn?.licenseNumber), true)
-                ds(c.notes)?.takeIf { it.isNotBlank() }?.let { item.fields["notes"] = it }
+                ds(c.notes)?.takeIf { !com.passvault.app.data.JsText.isBlank(it) }?.let { item.fields["notes"] = it }
             }
         }
 
         // Bitwarden 自定义字段 → entries（0=文本 1=隐藏 2=布尔）
         for (f in c.fields) {
-            val k = ds(f.name).orEmpty().trim()
-            if (k.isBlank()) continue
+            val k = com.passvault.app.data.JsText.trim(ds(f.name).orEmpty())
+            if (com.passvault.app.data.JsText.isBlank(k)) continue
             val v = ds(f.value).orEmpty()
             when (f.type) {
                 1 -> item.entries.add(FieldEntry(k, v, true))

@@ -1,3 +1,17 @@
+# PassVault v1.17.49
+
+Bitwarden 推送/拉取的空白判定对齐 Interop/扩展导出（JS trim）：BOM 算空白、U+001C–U+001F 不算空白。
+
+## 修复
+
+- **Bitwarden 推送 `buildCipherJson` 空白判定仍用 Kotlin `isNotBlank`/`ifBlank`**：Interop/扩展导出对 username/password/notes/title 用非空串判断（BOM、U+001C 保留）、url/totp 用 JS trim（BOM 算空白不写、U+001C 不算空白写）；推送用 Kotlin `isNotBlank`/`ifBlank`（U+001C–U+001F 算空白、BOM 不算）恰好相反：U+001C-only 用户名/密码/备注/自定义字段键漏推、U+001C-only 标题被改成「未命名」、BOM-only url 却推送。现在 `buildCipherJson` 改走 `isNotEmpty`/`ifEmpty`（username/password/notes/title/entries）与 `JsText.isBlank`（url/totp）。
+- **Bitwarden 拉取 `mapSync` 空白判定仍用 Kotlin `isBlank`/`trim`**：自定义字段键、卡片/身份备注、身份姓名与地址拼接的空白判断与扩展 `parseBwJsonItem` 的 JS trim 相反（U+001C-only 键被丢弃、BOM-only 备注保留）。现在改走 `JsText.isBlank`/`JsText.trim`。
+
+## 测试
+
+- Android 单测 454 → 455 项全过：`BwImportFlowTest` 新增 `pushed field whitespace follows export rules`（修前红：`ComparisonFailure` BwImportFlowTest.kt:309「U+001C 标题应原样推送」；修后绿，11/11）。
+- 扩展测试 942 项不变（扩展代码未改）。
+
 # PassVault v0.4.44
 
 扩展读取 KDBX 时严格解析 `PV_CreatedAt`/`PV_UpdatedAt`（含 `"0"`），编辑过的导入条目 `createdAt=0` 不再被改成 `updatedAt`。

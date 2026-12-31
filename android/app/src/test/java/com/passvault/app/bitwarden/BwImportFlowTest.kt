@@ -284,6 +284,47 @@ class BwImportFlowTest {
     }
 
     @Test
+    fun `pushed field whitespace follows export rules`() {
+        // 与 Interop/扩展导出同口径：username/password/notes 非空串即写（BOM/U+001C 保留），
+        // url 按 JsText 判空（BOM 算空白不写、U+001C 写），title 非空原样（U+001C 不回落「未命名」）；
+        // Kotlin isNotBlank/ifBlank 恰好相反（U+001C 算空白、BOM 不算）
+        val enc = ByteArray(32) { (it + 1).toByte() }
+        val mac = ByteArray(32) { (it + 41).toByte() }
+        val item = com.passvault.app.data.VaultItem(
+            id = "local-ws",
+            type = "password",
+            title = "",
+            fields = mutableMapOf(
+                "username" to "",
+                "password" to "﻿",
+                "url" to "﻿",
+                "notes" to "",
+            ),
+        )
+        item.entries.add(com.passvault.app.data.FieldEntry("", "v", false))
+        val json = BwImport.buildCipherJson(item, enc, mac)
+        val cipher = bwJson.decodeFromString(BwCipher.serializer(), json).copy(id = "c-ws")
+        val back = BwImport.mapSync(BwSync(ciphers = listOf(cipher)), enc + mac, null).mapped.single()
+        assertEquals("U+001C 标题应原样推送（不回落未命名）", "", back.title)
+        assertEquals("U+001C 用户名应推送（导出 isNotEmpty 口径）", "", back.fields["username"])
+        assertEquals("BOM 密码应推送", "﻿", back.fields["password"])
+        assertEquals("U+001C 备注应推送", "", back.fields["notes"])
+        assertTrue("BOM-only url 不应推送（导出 JsText 口径）", back.fields["url"].isNullOrEmpty())
+        assertTrue("U+001C-only 字段键应推送", back.entries.any { it.key == "" })
+
+        val sepUrl = com.passvault.app.data.VaultItem(
+            id = "local-ws-url",
+            type = "password",
+            title = "SEP URL",
+            fields = mutableMapOf("username" to "u", "password" to "p", "url" to ""),
+        )
+        val sepJson = BwImport.buildCipherJson(sepUrl, enc, mac)
+        val sepCipher = bwJson.decodeFromString(BwCipher.serializer(), sepJson).copy(id = "c-ws2")
+        val sepBack = BwImport.mapSync(BwSync(ciphers = listOf(sepCipher)), enc + mac, null).mapped.single()
+        assertEquals("U+001C-only url 应推送（JS 不把 U+001C 当空白）", "", sepBack.fields["url"])
+    }
+
+    @Test
     fun `deleting a cipher moves it to the bitwarden trash`() {
         server.enqueue(
             MockResponse()
