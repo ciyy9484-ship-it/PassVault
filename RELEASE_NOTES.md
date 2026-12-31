@@ -1,3 +1,15 @@
+# PassVault v1.17.40
+
+推送条目到 Bitwarden 时，空/空白 TOTP 密钥不再写成空密钥 `otpauth://...?secret=`。
+
+## 修复
+
+- **`BwImport.buildCipherJson` 未对 `totpSecret` 判空**：空串或纯空白密钥（`""`/`"   "`）经 `KdbxVault.totpToOtpauth` 生成 `otpauth://totp/<标题>?secret=` 非空 URI 并加密写进 `login.totp`/顶层 `totp` 推到 Bitwarden（Bitwarden 端会显示空密钥 TOTP）；导出 JSON/CSV（`Interop`）与 KDBX（`KdbxVault`）同口径已按 `isNotBlank` 判空，推送路径漏了。现在与导出一致：trim 后为空不写 `totp`。
+
+## 测试
+
+- Android 435 → 436 项全过：`BwImportFlowTest` 新增 1 项（空串/空白/制表符+空格 totpSecret 推送 JSON 无 `totp` 键、`login.totp == null`；有效密钥仍写 `totp`）。修前红：1 失败（`pushed item with blank totp secret omits totp field` AssertionError）。
+
 # PassVault v0.4.39
 
 空白 TOTP 密钥导出 KDBX 时不再写入垃圾 `otpauth://...?secret=` 字段（与 Android 端一致）。

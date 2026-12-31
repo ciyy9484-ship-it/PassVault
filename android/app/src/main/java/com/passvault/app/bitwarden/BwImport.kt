@@ -221,7 +221,8 @@ object BwImport {
         }
         val username = enc2(item.fields["username"])
         val password = enc2(item.fields["password"])
-        val totp = enc2(item.fields["totpSecret"]?.let { com.passvault.app.data.KdbxVault.totpToOtpauth(it, item.title) })
+        // 空/空白 totpSecret 不写 totp（与 Interop 导出、KdbxVault 导出同口径）：否则会生成 otpauth://totp/<标题>?secret= 空密钥 URI 推到 Bitwarden
+        val totp = enc2(item.fields["totpSecret"]?.takeIf { it.isNotBlank() }?.let { com.passvault.app.data.KdbxVault.totpToOtpauth(it, item.title) })
         val uri = enc2(item.fields["url"])
         val notes = enc2(item.fields["notes"])
         val loginObj = buildString {

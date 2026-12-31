@@ -222,6 +222,42 @@ class BwImportFlowTest {
     }
 
     @Test
+    fun `pushed item with blank totp secret omits totp field`() {
+        // 空/纯空白 totpSecret 不能生成 otpauth://totp/<标题>?secret= 空密钥 URI 推到 Bitwarden：
+        // 导出 JSON/CSV（Interop）与 KDBX（KdbxVault）都按 isNotBlank 判空，推送路径（buildCipherJson）漏了
+        val enc = ByteArray(32) { (it + 1).toByte() }
+        val mac = ByteArray(32) { (it + 41).toByte() }
+        for (secret in listOf("", "   ", "\t ")) {
+            val item = com.passvault.app.data.VaultItem(
+                id = "local-blank-totp",
+                type = "password",
+                title = "空白 TOTP",
+                fields = mutableMapOf(
+                    "username" to "u",
+                    "password" to "p",
+                    "totpSecret" to secret,
+                ),
+            )
+            val json = BwImport.buildCipherJson(item, enc, mac)
+            assertTrue("空白 totpSecret 不应写顶层 totp：$json", !json.contains("\"totp\""))
+            val cipher = bwJson.decodeFromString(BwCipher.serializer(), json)
+            assertEquals(null, cipher.login?.totp)
+        }
+        val real = com.passvault.app.data.VaultItem(
+            id = "local-real-totp",
+            type = "password",
+            title = "真实 TOTP",
+            fields = mutableMapOf(
+                "username" to "u",
+                "password" to "p",
+                "totpSecret" to "JBSWY3DPEHPK3PXP",
+            ),
+        )
+        val realJson = BwImport.buildCipherJson(real, enc, mac)
+        assertTrue("有效 totpSecret 仍应写 totp", realJson.contains("\"totp\""))
+    }
+
+    @Test
     fun `deleting a cipher moves it to the bitwarden trash`() {
         server.enqueue(
             MockResponse()
