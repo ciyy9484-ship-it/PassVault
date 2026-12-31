@@ -68,6 +68,11 @@ internal fun bwShouldPersistRefreshToken(saveSession: Boolean, refreshToken: Str
 internal fun bwSessionMayBeWritten(requestEpoch: Long, currentEpoch: Long): Boolean =
     requestEpoch == currentEpoch
 
+/** 清掉 cache/notes_share 下打开附件时写出的解密明文副本（锁定/回前台/启动/清空数据都调用） */
+internal fun clearShareCacheDir(cacheDir: File) {
+    runCatching { File(cacheDir, "notes_share").deleteRecursively() }
+}
+
 /** 全局状态与业务逻辑（同步/合并/持久化） */
 object App {
 
@@ -232,7 +237,7 @@ object App {
      * （外部应用已经打开的文件描述符不受影响）。
      */
     private fun clearShareCache() {
-        runCatching { File(appContext.cacheDir, "notes_share").deleteRecursively() }
+        clearShareCacheDir(appContext.cacheDir)
     }
 
     /** 回到前台：后台停留超过阈值就立即锁定；解锁状态下太久没同步则先拉一次 */
@@ -513,6 +518,8 @@ object App {
         bwPushPending = false
         discardNoteEdit()
         com.passvault.app.ui.clearSensitiveClipboard(appContext)
+        // 打开附件时写到 cache/notes_share 的解密明文副本也一并清掉（手动锁定也要清）
+        clearShareCache()
         clearMasterPassword()
         // 笔记图片的解密位图缓存也在内存里，锁定时一并清掉
         com.passvault.app.data.NoteImages.clearMemory()
