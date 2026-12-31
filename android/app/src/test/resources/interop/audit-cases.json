@@ -344,10 +344,100 @@
     "totpSecret": "JBSWY3DPEHPK3PXP"
    },
    "entries": []
+  },
+  {
+   "id": "emoji-mixed-a",
+   "type": "password",
+   "title": "emoji-mixed-a",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "😀😀😀😀a",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "emoji-mixed-1",
+   "type": "password",
+   "title": "emoji-mixed-1",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "😀😀😀😀1",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "emoji-cjk",
+   "type": "password",
+   "title": "emoji-cjk",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "𠀀𠀀𠀀𠀀a",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "nbsp-reuse-a",
+   "type": "password",
+   "title": "nbsp-reuse-a",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "  ",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "nbsp-reuse-b",
+   "type": "password",
+   "title": "nbsp-reuse-b",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "  ",
+    "totpSecret": "JBSWY3DPEHPK3PXP"
+   },
+   "entries": []
+  },
+  {
+   "id": "bom-totp",
+   "type": "password",
+   "title": "bom-totp",
+   "favorite": false,
+   "tags": [],
+   "deleted": false,
+   "createdAt": 1735689600000,
+   "updatedAt": 1735689600000,
+   "fields": {
+    "password": "B0m!Totp#Strong1",
+    "totpSecret": "﻿"
+   },
+   "entries": []
   }
  ],
  "expected": {
-  "total": 21,
+  "total": 27,
   "weak": [
    "weak-short",
    "weak-oneclass",
@@ -356,7 +446,12 @@
    "weak-chinese",
    "blank-pw",
    "arabic-digits",
-   "emoji"
+   "emoji",
+   "emoji-mixed-a",
+   "emoji-mixed-1",
+   "emoji-cjk",
+   "nbsp-reuse-a",
+   "nbsp-reuse-b"
   ],
   "reused": [
    [
@@ -375,8 +470,9 @@
   ],
   "no2fa": [
    "no2fa-empty",
-   "no2fa-blank"
+   "no2fa-blank",
+   "bom-totp"
   ],
-  "todoCount": 12
+  "todoCount": 17
  }
 }

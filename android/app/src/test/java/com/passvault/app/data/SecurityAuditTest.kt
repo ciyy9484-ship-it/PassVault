@@ -35,6 +35,17 @@ class SecurityAuditTest {
     }
 
     @Test
+    fun `weak password counts unicode code points like the extension`() {
+        // 代理对（emoji / CJK 扩展 B）按 Unicode 码点去重，与扩展 new Set(p) 一致
+        assertTrue(SecurityAudit.isWeak("😀😀😀😀a"))
+        assertTrue(SecurityAudit.isWeak("😀😀😀😀1"))
+        assertTrue(SecurityAudit.isWeak("𠀀𠀀𠀀𠀀a"))
+        assertFalse(SecurityAudit.isWeak("😀😀😀😀ab"))
+        // Other_Lowercase 字母（ª）在扩展 \p{Ll} 里不算小写类，两端仍一致判弱
+        assertTrue(SecurityAudit.isWeak("ªbcdefgh"))
+    }
+
+    @Test
     fun `audit finds weak reused stale and no-2fa among password items only`() {
         val now = 1_000_000_000_000L
         val day = 24L * 3600 * 1000

@@ -1,3 +1,17 @@
+# PassVault v1.17.43
+
+安全体检弱密码判定按 Unicode 码点对齐扩展（emoji / CJK 扩展 B 等代理对算一个字符），空白判定对齐 JS `trim()`（NBSP、BOM 算空白）。
+
+## 修复
+
+- **含 emoji 的混合密码两端弱密码判定不一致**：扩展 `audit.js` 的 `isWeak` 用 `new Set(p)`（按 Unicode 码点，`😀😀😀😀a` 只有 2 种字符 → 判弱），Android `SecurityAudit.isWeak` 用 `password.toSet()`（按 UTF-16 Char，代理对拆成高低两个 Char → 3 种 → 不判弱）；`😀😀😀😀a`、`😀😀😀😀1`、`𠀀𠀀𠀀𠀀a` 扩展判弱、Android 判不弱。现在 Android 按 `codePoints()` 判定字符类别（`Character.getType == LOWERCASE_LETTER / UPPERCASE_LETTER`，与扩展 `\p{Ll}`/`\p{Lu}` 一致；数字/非字母数字同口径）并按码点去重，与扩展逐字对齐。
+- **NBSP / BOM 空白判定两端不一致**：扩展重复密码分组与「未绑定 2FA」用 `String.prototype.trim()` 判空（NBSP U+00A0、BOM U+FEFF、Zs 空格都算空白），Android 用 `isNullOrBlank()`（Java `Character.isWhitespace` 不含 NBSP/BOM）：密码为 NBSP 的条目在 Android 被分进重复组、totpSecret 为 BOM 的条目在 Android 不算缺 2FA。现在 `SecurityAudit` 用与 JS `trim()` 同口径的 `isJsBlank`。
+
+## 测试
+
+- Android 单测 439 → 440 项全过：`SecurityAuditTest` 新增 `weak password counts unicode code points like the extension`（修前红：`AssertionError`；修后绿）。
+- 跨端样本 `audit-cases.json` 23 → 29 条（新增 `emoji-mixed-a`/`emoji-mixed-1`/`emoji-cjk`/`nbsp-reuse-a`/`nbsp-reuse-b`/`bom-totp`），`SecurityAuditTest` 共享样本断言与扩展 `edge-cases` 读取同一份样本两端一致（修前红：共享样本断言失败；修后绿）。
+
 # PassVault v0.4.42
 
 扩展深色模式适配补齐：系统/浏览器处于深色模式（`prefers-color-scheme: dark`）时，页面里的填充浮层、保存提示条、密码强度条与设置页（options）跟随深色配色，与 popup 已有的深色主题一致；浅色配色不变。

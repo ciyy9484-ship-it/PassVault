@@ -34,31 +34,46 @@ object SecurityAudit {
     fun isWeak(password: String): Boolean {
         if (password.isEmpty()) return false
         if (password.length < MIN_LENGTH) return true
+        // 按 Unicode 码点判定字符类别与去重，对齐扩展（\p{Ll}/\p{Lu}/\p{Nd}/[^\p{L}\p{Nd}] 与 new Set(p)）：
+        // 代理对（emoji / CJK 扩展 B）算一个字符，不能被拆成高低两个 Char
+        val cps = password.codePoints().toArray()
         val classes = listOf(
-            password.any { it.isLowerCase() },
-            password.any { it.isUpperCase() },
-            password.any { it.isDigit() },
-            password.any { !it.isLetterOrDigit() },
+            cps.any { Character.getType(it) == Character.LOWERCASE_LETTER.toInt() },
+            cps.any { Character.getType(it) == Character.UPPERCASE_LETTER.toInt() },
+            cps.any { Character.isDigit(it) },
+            cps.any { !Character.isLetterOrDigit(it) },
         ).count { it }
         // 只用了一种字符类型（如纯小写单词）且不算长
         if (classes <= 1 && password.length < 12) return true
         // 几乎全是同一种字符（如 aaaaaaa1）
-        if (password.toSet().size <= 2) return true
+        if (cps.toSet().size <= 2) return true
         return password.lowercase() in COMMON
+    }
+
+    /** 与扩展 String.prototype.trim() 判空口径一致：NBSP(U+00A0)、BOM(U+FEFF)、Zs 空格与行终止符都算空白 */
+    private fun isJsBlank(s: String?): Boolean {
+        if (s == null) return true
+        for (c in s) {
+            val ws = c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r' ||
+                c == ' ' || c == '\u00A0' || c == '\uFEFF' || c == '\u2028' || c == '\u2029' ||
+                Character.getType(c) == Character.SPACE_SEPARATOR.toInt()
+            if (!ws) return false
+        }
+        return true
     }
 
     fun audit(items: List<VaultItem>, now: Long = System.currentTimeMillis()): Report {
         val passwords = items.filter { !it.deleted && it.type == "password" }
         val weak = passwords.filter { isWeak(it.fields["password"].orEmpty()) }
         val reused = passwords
-            .filter { !it.fields["password"].isNullOrBlank() }
+            .filter { !isJsBlank(it.fields["password"]) }
             .groupBy { it.fields["password"]!! }
             .values
             .filter { it.size >= 2 }
             .sortedByDescending { it.size }
         val cut = now - STALE_DAYS * DAY_MS
         val stale = passwords.filter { it.updatedAt in 1 until cut }
-        val no2fa = passwords.filter { it.fields["totpSecret"].isNullOrBlank() }
+        val no2fa = passwords.filter { isJsBlank(it.fields["totpSecret"]) }
         return Report(passwords.size, weak, reused, stale, no2fa)
     }
 }
