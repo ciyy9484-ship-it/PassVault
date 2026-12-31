@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const md = require('../src/lib/markdown.js');
-require('../src/lib/totp.js');
+const totp = require('../src/lib/totp.js');
 const types = require('../src/lib/types.js');
 const pwgen = require('../src/lib/pwgen.js');
 const interop = require('../src/lib/interop.js');
@@ -328,6 +328,21 @@ async function main() {
     const imp = interop.importCsv('folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,0,login,' + bom + ',,0,,u,p,\n,0,login,' + sep + ',,0,,u,p,\n');
     assert(imp.length === 1 && imp[0].title === sep, 'CSV 导入：BOM 标题行跳过、U+001C 标题行保留');
     assert(interop.looksLikeJson(new TextEncoder().encode(bom + '{"items":[],"name":"x"}')) && !interop.looksLikeJson(new TextEncoder().encode(sep + '{"items":[],"name":"x"}')), 'looksLikeJson 只按 JS trimStart 跳过空白');
+  }
+
+  console.log('[6d] TOTP 归一化/otpauth 空白口径（BOM/NBSP/U+001C，与 Android Totp/JsText 对齐）');
+  {
+    const bom = '\uFEFF';
+    const nbsp = '\u00A0';
+    const sep = '\u001C';
+    assert(totp.otpauthToSecret(bom + 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP') === 'JBSWY3DPEHPK3PXP', 'BOM 前导 otpauth 仍按 otpauth 解析（JS trim）');
+    assert(totp.otpauthToSecret('otpauth://totp/x?secret=' + nbsp + 'JBSWY3DPEHPK3PXP') === 'JBSWY3DPEHPK3PXP', 'secret 中 NBSP 被去掉（JS \\s）');
+    assert(totp.otpauthToSecret('otpauth://totp/steam' + nbsp + 'user?secret=JBSWY3DPEHPK3PXP') === 'steam://JBSWY3DPEHPK3PXP', 'label steam+NBSP 按 Steam（JS \\s）');
+    assert(totp.otpauthToSecret('otpauth://totp/steam' + sep + 'user?secret=JBSWY3DPEHPK3PXP') === 'JBSWY3DPEHPK3PXP', 'label steam+U+001C 不按 Steam');
+    assert((await totp.code(bom + 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP', 1700000000)) === '324550', 'BOM 前导 otpauth 出码 324550');
+    assert((await totp.code('otpauth://totp/steam' + nbsp + 'user?secret=JBSWY3DPEHPK3PXP', 1700000000)) === '2KM2P', 'steam+NBSP label 出 Steam 码 2KM2P');
+    assert(totp.toOtpauth('JBSWY3DPEHPK3PXP', nbsp) === 'otpauth://totp/%C2%A0?secret=JBSWY3DPEHPK3PXP', 'NBSP-only 标题不回退 PassVault');
+    assert(totp.toOtpauth(' ' + nbsp + 'JBSWY3DPEHPK3PXP ', 't') === 'otpauth://totp/t?secret=JBSWY3DPEHPK3PXP', 'secret 两端空白/NBSP 清掉');
   }
 
   console.log('[7] PVLT 加解密边界');

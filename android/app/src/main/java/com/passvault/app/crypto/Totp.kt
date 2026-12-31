@@ -1,5 +1,6 @@
 package com.passvault.app.crypto
 
+import com.passvault.app.data.JsText
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.pow
@@ -14,10 +15,9 @@ object Totp {
     private const val STEAM_PREFIX = "steam://"
     private const val STEAM_ALPHABET = "23456789BCDFGHJKMNPQRTVWXY"
     private const val STEAM_DIGITS = 5
-    private val STEAM_LABEL = Regex("^steam([:\\s]|$)", RegexOption.IGNORE_CASE)
 
     fun base32Decode(s: String): ByteArray {
-        val clean = s.uppercase().replace("=", "").replace(Regex("\\s+"), "")
+        val clean = JsText.removeWhitespace(s.uppercase().replace("=", ""))
         var bits = 0
         var value = 0
         val out = ArrayList<Byte>(clean.length * 5 / 8 + 1)
@@ -34,9 +34,17 @@ object Totp {
         return out.toByteArray()
     }
 
+    /** 扩展 `/^steam([:\s]|$)/i` 的等价判定：\s 按 JS 空白集（含 NBSP/BOM/Zs，不含 U+001C–U+001F） */
+    private fun isSteamLabel(label: String): Boolean {
+        if (!label.startsWith("steam", true)) return false
+        if (label.length == 5) return true
+        val c = label[5]
+        return c == ':' || JsText.isWhitespace(c)
+    }
+
     /** 把 otpauth:// URI、steam:// 前缀与带空格密钥归一化成 code() 可直接使用的形式（与扩展端 otpauthToSecret 一致） */
     fun normalizeSecret(raw: String): String {
-        val t = raw.trim()
+        val t = JsText.trim(raw)
         // Steam Guard：Bitwarden/KeePassXC 用 steam://<base32> 存储令牌
         if (t.startsWith(STEAM_PREFIX, true)) return t.replace(" ", "")
         if (t.startsWith("otpauth://", true)) {
@@ -51,7 +59,7 @@ object Totp {
                     .getOrDefault(it.substring(i + 1))
                 key to value
             }.toMap()
-            val secret = (params["secret"] ?: return "").replace(Regex("\\s+"), "")
+            val secret = JsText.removeWhitespace(params["secret"] ?: return "")
             if (secret.isEmpty()) return ""
             val issuer = params["issuer"].orEmpty()
             val rawLabel = t.substringBefore('?').substringBefore('#').drop(10).substringAfter('/', "")
@@ -59,7 +67,7 @@ object Totp {
             val label = runCatching { java.net.URLDecoder.decode(rawLabel, "UTF-8") }.getOrDefault(rawLabel)
             // issuer=Steam 或 label 以 Steam:/Steam /仅 Steam 开头的 otpauth 码按 Steam 令牌处理；
             // 仅子串包含 steam（如标题「r33-ext-steamlabel」）的普通 TOTP 条目不能误判
-            if (issuer.equals("Steam", true) || STEAM_LABEL.containsMatchIn(label)) {
+            if (issuer.equals("Steam", true) || isSteamLabel(label)) {
                 return STEAM_PREFIX + secret
             }
             return secret
@@ -70,7 +78,7 @@ object Totp {
     fun code(secret: String, atSeconds: Long = System.currentTimeMillis() / 1000): String? {
         val normalized = normalizeSecret(secret)
         val isSteam = normalized.startsWith(STEAM_PREFIX, true)
-        val raw = if (isSteam) normalized.substring(STEAM_PREFIX.length).trim() else normalized
+        val raw = if (isSteam) JsText.trim(normalized.substring(STEAM_PREFIX.length)) else normalized
         // Steam maFile 的 shared_secret 是 Base64；steam:// 约定（Bitwarden/KeePassXC）是 Base32。
         // 含小写字母 → Base64，否则按 Base32。
         val key = if (isSteam && raw.any { it in 'a'..'z' }) {

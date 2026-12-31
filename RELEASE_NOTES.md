@@ -1,3 +1,21 @@
+# PassVault v1.17.46
+
+TOTP 归一化/出码与 otpauth 拼装的空白判定对齐扩展 JS `trim()`/`\s`（BOM 与 NBSP 算空白、U+001C–U+001F 不算空白）。
+
+## 修复
+
+- **TOTP 归一化与 otpauth 拼装空白口径与扩展不一致**：扩展 `totp.js`/`interop.js` 用 JS `trim()`/`\s`（BOM、NBSP、Zs 空格算空白，U+001C–U+001F 不算），Android `Totp.normalizeSecret`/`base32Decode`/`code` 与 `KdbxVault.totpToOtpauth` 用 Kotlin `trim()`/`\s`（BOM 不算空白、U+001C–U+001F 算空白）：
+  - BOM 前导的 `otpauth://...`：扩展仍按 otpauth 解析出密钥并出码，Android 当裸密钥返回原文（出垃圾码）；BOM 前导的 `steam://` 同理。
+  - `secret` 含 NBSP/BOM（如 `?secret= JBS...`）：扩展去掉后归一化，Android 保留在返回值里（导出 otpauth 会带 NBSP）；仅 NBSP 的 secret 扩展得空串、Android 返回 NBSP。
+  - label 为 `steam` + NBSP（如 `steam user`）：扩展按 Steam 令牌（5 位 Steam 码），Android 不识别；`steam` + U+001C 两端都不按 Steam。
+  - `totpToOtpauth`：NBSP-only 标题扩展不回退（label `%C2%A0`）、Android `ifBlank` 回退 `PassVault`；secret 两端空白/NBSP 扩展清掉、Android 只去空格。
+  - 现在 `Totp.kt` 的 `normalizeSecret`/`base32Decode`/`code` 与 `KdbxVault.totpToOtpauth` 全部改用 `data.JsText`（`trim`/`removeWhitespace`/`isWhitespace`，与 JS 空白集一致），Steam label 判定改为 `isSteamLabel`（等价扩展 `/^steam([:\s]|$)/i`）。
+
+## 测试
+
+- Android 单测 450 → 453 项全过：新增 `TotpJsWhitespaceTest`（3 项，期望值取自扩展实测 `probe-totp-ext.txt`/`probe-totp-otpauth-ext.txt`；修前红：3 tests completed, 3 failed；修后绿）。
+- 扩展 `edge-cases` 132 → 140，新增 [6d] 8 项锁定 TOTP 空白基准。
+
 # PassVault v1.17.45
 
 导入/导出（Bitwarden JSON/CSV）与格式探测的空白判定对齐扩展 JS `trim()`（BOM U+FEFF 算空白、U+001C–U+001F 不算空白），与扩展端逐条一致。

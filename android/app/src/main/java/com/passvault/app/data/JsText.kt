@@ -17,6 +17,17 @@ internal object JsText {
 
     fun trimStart(s: String): String = s.trimStart { isWs(it) }
 
+    /** 去掉字符串里所有 JS 空白（等价 JS `s.replace(/\s+/g, '')`） */
+    fun removeWhitespace(s: String): String {
+        if (s.none { isWs(it) }) return s
+        val sb = StringBuilder(s.length)
+        for (c in s) if (!isWs(c)) sb.append(c)
+        return sb.toString()
+    }
+
+    /** 单个字符是否是 JS 空白（等价 JS `\s`） */
+    fun isWhitespace(c: Char): Boolean = isWs(c)
+
     private fun isWs(c: Char): Boolean =
         c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r' ||
             c == ' ' || c == '\u00A0' || c == '\uFEFF' || c == '\u2028' || c == '\u2029' ||

@@ -561,17 +561,19 @@ object KdbxVault {
     // ---------- TOTP 互转：PassVault 存裸 Base32 种子，KeePass 惯例 otpauth:// URI ----------
 
     fun totpToOtpauth(secret: String, title: String): String {
-        if (secret.startsWith("otpauth://", true) || secret.startsWith("steam://", true)) return secret
+        // 与扩展 totp.toOtpauth 一致：先 JS trim 再判断是否已是 otpauth/steam（BOM 算空白、U+001C–1F 不算）
+        val sec = JsText.trim(secret)
+        if (sec.startsWith("otpauth://", true) || sec.startsWith("steam://", true)) return sec
         // label 编码与扩展端 encodeURIComponent（Bitwarden 官方 JS 实现）逐字节一致：
         // URLEncoder 是表单编码（空格→+、! ' ( ) ~ 被编码），其他客户端按 URI 解码会看到字面 + 或过度编码
-        val label = java.net.URLEncoder.encode(title.ifBlank { "PassVault" }, "UTF-8")
+        val label = java.net.URLEncoder.encode(title.ifEmpty { "PassVault" }, "UTF-8")
             .replace("+", "%20")
             .replace("%21", "!")
             .replace("%27", "'")
             .replace("%28", "(")
             .replace("%29", ")")
             .replace("%7E", "~")
-        return "otpauth://totp/$label?secret=${secret.replace(" ", "").uppercase(Locale.ROOT)}"
+        return "otpauth://totp/$label?secret=${JsText.removeWhitespace(sec).uppercase(Locale.ROOT)}"
     }
 
     fun otpauthToSecret(v: String): String = com.passvault.app.crypto.Totp.normalizeSecret(v)
