@@ -1,3 +1,17 @@
+# PassVault v0.4.49
+
+`.pvault` 顶层字段类型规范化（对齐 Android）：`app`/`format`/`rev`/`updatedAt` 为字符串/布尔/数组/对象时两端解析一致。
+
+## 修复
+
+- **扩展 `normalizeVault` 顶层字段保留原值（畸形类型），Android `parsePvaultJson` 强类型规范化 → 两端不一致（第 51 轮候选，P2）**：`app` 为数组/对象/数字、`format`/`rev` 为字符串/布尔、`updatedAt` 为字符串/数组时，扩展保留原值（`v.app = v.app || 'passvault'`），Android 解析为 String/Int/Long。新增 `vaultops.normalizeVaultTop`（与 Android `Interop.pvaultTopNumber`/app 分支同一规则）：`app` 只认非空字符串/非零有限数字（JS `String(number)`）/`true`，其余回退 `passvault`；`format`/`rev`/`updatedAt` 只认有限数字或十进制数字字符串（JS trim 后匹配、`Math.trunc`），`format`/`rev` 为 0 回退 1、`updatedAt` 为 0 回退当前时间；Infinity/NaN/0x/布尔/数组/对象回退默认值。`normalizeVault` 改为调用该函数。
+
+## 测试
+
+- 共享向量 `android/app/src/test/resources/interop/pvault-top-cases.json`（36 条，两端同读）：扩展 `vault-ops` 新增 37 项断言（137 → 174）、Android `InteropPvaultTest.topLevelTypesMatchExtensionNormalize` 1 项（476 → 477）。
+- 反向验证：扩展 `normalizeVaultTop` 改回旧逻辑 → 24 条红；Android 回退 `Interop.kt` → 新测试 FAILED（Infinity 4 条）。
+- 扩展 9 套件 1063 → 1100 项全通过。
+
 # PassVault v1.17.60
 
 Android KDBX 导出不再丢弃未知 `type` 的条目：导入畸形/自定义类型条目后导出、同步均保留，归入「其他」组（对齐扩展）。

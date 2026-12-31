@@ -367,6 +367,20 @@ async function main() {
   assert(totp.otpauthToSecret('otpauth://totp/My Steam:alice?secret=JBSWY3DPEHPK3PXP') === 'JBSWY3DPEHPK3PXP', 'label 中间含 Steam 不按 Steam 处理');
   assert(totp.otpauthToSecret('otpauth://totp/Steam?secret=JBSWY3DPEHPK3PXP') === 'steam://JBSWY3DPEHPK3PXP', 'label 恰为 Steam 仍按 Steam 处理');
 
+  // .pvault 顶层字段类型规范化（与 Android InteropPvaultTest 同读共享向量 interop/pvault-top-cases.json）
+  const topCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/pvault-top-cases.json', 'utf8'));
+  assert(Array.isArray(topCases) && topCases.length >= 30, '.pvault 顶层类型共享向量条数：' + (topCases && topCases.length));
+  for (const tc of topCases) {
+    const before = Date.now();
+    const v = vaultops.normalizeVaultTop(JSON.parse(tc.json));
+    const after = Date.now();
+    const okU = tc.updatedAt === 'now'
+      ? (typeof v.updatedAt === 'number' && v.updatedAt >= before && v.updatedAt <= after)
+      : v.updatedAt === tc.updatedAt;
+    const ok = v.app === tc.app && v.format === tc.format && v.rev === tc.rev && okU && typeof v.updatedAt === 'number';
+    assert(ok, '.pvault 顶层 ' + tc.name + ' => ' + JSON.stringify({ app: v.app, format: v.format, rev: v.rev, updatedAt: tc.updatedAt === 'now' ? 'now' : v.updatedAt }));
+  }
+
   console.log(`\n${failed === 0 ? '✓' : '❌'} vault-ops: ${passed} 通过, ${failed} 失败`);
   process.exit(failed === 0 ? 0 : 1);
 }

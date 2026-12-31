@@ -181,6 +181,37 @@
     return out;
   }
 
+  // .pvault 顶层字段类型规范化（与 Android Interop.parsePvaultJson 同一规则，共享向量 interop/pvault-top-cases.json）：
+  // app 只认非空字符串 / 非零有限数字（JS String(number)）/ true；其余回退 'passvault'。
+  // format/rev/updatedAt 只认有限数字或十进制数字字符串（trim 后匹配、Math.trunc）；format/rev 为 0 回退 1，updatedAt 为 0 回退当前时间。
+  const TOP_NUM_RE = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+
+  function topNumber(x) {
+    if (typeof x === 'number') return Number.isFinite(x) ? Math.trunc(x) : 0;
+    if (typeof x === 'string') {
+      const t = x.trim();
+      if (!TOP_NUM_RE.test(t)) return 0;
+      const n = Number(t);
+      return Number.isFinite(n) ? Math.trunc(n) : 0;
+    }
+    return 0;
+  }
+
+  function normalizeVaultTop(v) {
+    const app = v.app;
+    if (typeof app === 'string') v.app = app || 'passvault';
+    else if (typeof app === 'number') v.app = Number.isFinite(app) && app !== 0 ? String(app) : 'passvault';
+    else if (app === true) v.app = 'true';
+    else v.app = 'passvault';
+    const f = topNumber(v.format);
+    v.format = f !== 0 ? f : 1;
+    const r = topNumber(v.rev);
+    v.rev = r !== 0 ? r : 1;
+    const u = topNumber(v.updatedAt);
+    v.updatedAt = u !== 0 ? u : Date.now();
+    return v;
+  }
+
   /** 详情：完整条目 + 解析后的密码历史 / 附件 / 图片 id（字段值含密码明文，只发给扩展页面） */
   function itemDetail(item) {
     const t = types();
@@ -347,6 +378,7 @@
     cleanTags,
     trimPlainFields,
     cleanFields,
+    normalizeVaultTop,
     itemBrief,
     listItems,
     parseHistory,

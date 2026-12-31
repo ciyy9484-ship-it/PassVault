@@ -444,10 +444,8 @@ async function encodeKdbx(vault, password, baseKdbxBase64, binaryOps, basePasswo
 // 规范化 vault：畸形导入（.pvault / JSON）或异常 KDBX 里的非字符串字段、null 条目、缺失/重复 id 会让列表/搜索/导出崩溃或丢条目，这里统一兜底
 function normalizeVault(vault) {
   const v = vault && typeof vault === 'object' ? vault : {};
-  v.app = v.app || 'passvault';
-  v.format = v.format || 1;
-  v.rev = v.rev || 1;
-  v.updatedAt = v.updatedAt || Date.now();
+  // 顶层 app/format/rev/updatedAt 类型规范化（对齐 Android Interop.parsePvaultJson，共享向量 interop/pvault-top-cases.json）
+  pv().vaultops.normalizeVaultTop(v);
   v.items = (Array.isArray(v.items) ? v.items : []).filter((it) => it && typeof it === 'object');
   const seenIds = new Set();
   for (const item of v.items) {
