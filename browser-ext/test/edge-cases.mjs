@@ -136,6 +136,15 @@ async function main() {
   for (let i = 0; i < 1000; i++) csvLines += 'item' + i + ',https://e.com/' + i + ',u' + i + ',p' + i + '\n';
   const many = interop.importCsv(csvLines);
   assert(many.length === 1000, '1000 行 CSV 全部导入：' + many.length);
+  const blankCsv = [
+    'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp',
+    ',0,login,blank-user, ,,,https://example.com/login,   ,secret123,',
+    ',0,login,blank-password,,, ,https://example.com/2,,   ,',
+  ].join('\n') + '\n';
+  const blankItems = interop.importCsv(blankCsv);
+  assert(blankItems.length === 2, '空白字段 CSV 导入 2 条');
+  assert(JSON.stringify(blankItems[0].fields) === JSON.stringify({ url: 'https://example.com/login', password: 'secret123' }), '空白 username 字段被删除（与 Android 一致）');
+  assert(JSON.stringify(blankItems[1].fields) === JSON.stringify({ url: 'https://example.com/2' }), '空白 password 字段被删除（与 Android 一致）');
 
   console.log('[4] 字段识别与域名匹配边界');
   assert(match.normalizeDomain('') === null, 'normalizeDomain 空串返回 null');

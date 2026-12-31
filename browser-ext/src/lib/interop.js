@@ -438,7 +438,7 @@
         if (notes.trim()) item.fields.notes = notes;
       }
       for (const k of Object.keys(item.fields)) {
-        if (item.fields[k] == null || item.fields[k] === '') delete item.fields[k];
+        if (item.fields[k] == null || String(item.fields[k]).trim() === '') delete item.fields[k];
       }
       for (const fe of parseCsvFields(col(row, ['fields']))) {
         item.entries.push({ key: fe.key, value: fe.value, secret: false });

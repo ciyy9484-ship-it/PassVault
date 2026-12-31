@@ -1,3 +1,16 @@
+# PassVault v0.4.35
+
+CSV 导入（Bitwarden 格式）时纯空白字段（如 `login_username` 只有空格）现在会像 Android 端一样被丢弃，不再作为空白字段残留在条目里。
+
+## 修复
+
+- **CSV 导入后纯空白字段残留（与 Android 端不一致）**：`importCsv` 清理字段只删 `=== ''` 的值，纯空白串（空格/制表符/NBSP 等）会留在 `fields.username` / `fields.password` 等字段；Android `Interop.importCsv` 用 `isNullOrBlank()` 删除全部空白值，同一 CSV 两端导入结果不一致。现在扩展用 `String(v).trim() === ''` 判定，两端导入结果一致。
+
+## 测试
+
+- 扩展 849 → 851 项全过（9 套件）：`edge-cases` 83 → 85，新增 3 项断言（空白 CSV 导入 2 条；空白 username 删除；空白 password 删除）。修前红：2 失败（空白 username / password 字段被删除（与 Android 一致））。
+- Android `CrossEndCsvTest` 新增 `blank csv fields are dropped like extension`（空白字段删除后 fields 与扩展一致），Android 单测 421 → 422 项全过。
+
 # PassVault v1.17.37
 
 笔记图片/附件 id 含点、空格等字符（外部 KDBX / 其他客户端写入，如 `img-img.1`、`att-file.1:doc.pdf`）时，保存或同步触发的媒体回收不再把它们误当孤儿删掉。
