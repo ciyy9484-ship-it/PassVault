@@ -17,6 +17,21 @@ object BwImport {
     open class BwImportException(message: String) : Exception(message)
 
     /**
+     * 把 64B 用户密钥拆成 enc/mac 两份 32B 临时副本；回调结束（含异常）后清零副本。
+     * copyOfRange 出来的明文密钥副本在 GC 前会驻留堆，用 fill(0) 及时擦掉。
+     */
+    internal inline fun <T> withUserKeyParts(userKey: ByteArray, block: (ByteArray, ByteArray) -> T): T {
+        val enc = userKey.copyOfRange(0, 32)
+        val mac = userKey.copyOfRange(32, 64)
+        try {
+            return block(enc, mac)
+        } finally {
+            enc.fill(0)
+            mac.fill(0)
+        }
+    }
+
+    /**
      * prelogin 返回的 KDF 类型必须是我们支持的 PBKDF2（官方 KdfType：0=PBKDF2_SHA256，
      * 1=Argon2id）。任何非 0 值都在派生密钥之前拒绝，不能落到默认分支算出错误密钥再报
      * 「邮箱或主密码错误」误导用户。
@@ -48,11 +63,15 @@ object BwImport {
             throw BwImportException("KDF 迭代数异常：${pre.kdfIterations}")
         }
         val masterKey = BwCrypto.deriveMasterKey(password, email, pre.kdfIterations, pre.kdf)
-        val hash = BwCrypto.masterPasswordHash(masterKey, password, pre.kdf)
-        val (token, refresh) = client.tokenPassword(email, hash, deviceId, totp)
-        val sync = client.sync(token)
-        val userKey = unwrapUserKey(sync.profile.key, masterKey)
-        return mapSync(sync, userKey, refresh)
+        try {
+            val hash = BwCrypto.masterPasswordHash(masterKey, password, pre.kdf)
+            val (token, refresh) = client.tokenPassword(email, hash, deviceId, totp)
+            val sync = client.sync(token)
+            val userKey = unwrapUserKey(sync.profile.key, masterKey)
+            return mapSync(sync, userKey, refresh)
+        } finally {
+            masterKey.fill(0)
+        }
     }
 
     /** 触发向账户邮箱发送两步验证码（供无验证器 App 的用户走邮箱验证） */
@@ -61,8 +80,12 @@ object BwImport {
         val pre = client.prelogin(email)
         requirePbkdf2(pre.kdf)
         val masterKey = BwCrypto.deriveMasterKey(password, email, pre.kdfIterations, pre.kdf)
-        val hash = BwCrypto.masterPasswordHash(masterKey, password, pre.kdf)
-        client.requestEmailTwoFactorCode(email, hash, deviceId)
+        try {
+            val hash = BwCrypto.masterPasswordHash(masterKey, password, pre.kdf)
+            client.requestEmailTwoFactorCode(email, hash, deviceId)
+        } finally {
+            masterKey.fill(0)
+        }
     }
     /** 用已保存的用户密钥 + refresh_token 重新拉取（免主密码） */
     fun refreshPull(server: String, deviceId: String, userKey: ByteArray, refreshToken: String): BwPullResult {
@@ -97,23 +120,23 @@ object BwImport {
         if (userKey.size != 64) throw BwImportException("本地会话数据失效，请重新登录")
         val client = BwClient(server)
         val (token, newRefresh) = client.tokenRefresh(refreshToken, deviceId)
-        val enc = userKey.copyOfRange(0, 32)
-        val mac = userKey.copyOfRange(32, 64)
-        val ids = mutableMapOf<String, String>()
-        for (item in items) {
-            try {
-                val body = buildCipherJson(item, enc, mac)
-                val resp = client.createCipher(token, body)
-                val cipherId = bwJson.decodeFromString(
-                kotlinx.serialization.json.JsonObject.serializer(), resp
-            )["id"]?.let { (it as kotlinx.serialization.json.JsonPrimitive).content }
-                ?: throw BwImportException("服务端响应缺少条目 id")
-                ids[item.id] = cipherId
-            } catch (e: Exception) {
-                throw PartialPushException(PushResult(ids.toMap(), newRefresh), e)
+        return withUserKeyParts(userKey) { enc, mac ->
+            val ids = mutableMapOf<String, String>()
+            for (item in items) {
+                try {
+                    val body = buildCipherJson(item, enc, mac)
+                    val resp = client.createCipher(token, body)
+                    val cipherId = bwJson.decodeFromString(
+                    kotlinx.serialization.json.JsonObject.serializer(), resp
+                )["id"]?.let { (it as kotlinx.serialization.json.JsonPrimitive).content }
+                    ?: throw BwImportException("服务端响应缺少条目 id")
+                    ids[item.id] = cipherId
+                } catch (e: Exception) {
+                    throw PartialPushException(PushResult(ids.toMap(), newRefresh), e)
+                }
             }
+            PushResult(ids, newRefresh)
         }
-        return PushResult(ids, newRefresh)
     }
 
     /** 批量删除的结果：成功的 cipherId、失败的 cipherId → 原因、新的 refreshToken */
@@ -182,20 +205,20 @@ object BwImport {
         if (userKey.size != 64) throw BwImportException("本地会话数据失效，请重新登录")
         val client = BwClient(server)
         val (token, newRefresh) = client.tokenRefresh(refreshToken, deviceId)
-        val enc = userKey.copyOfRange(0, 32)
-        val mac = userKey.copyOfRange(32, 64)
-        val done = mutableSetOf<String>()
-        val failed = mutableMapOf<String, String>()
-        for (item in items) {
-            val id = item.fields["bwId"] ?: continue
-            try {
-                client.updateCipher(token, id, buildCipherJson(item, enc, mac))
-                done += id
-            } catch (e: Exception) {
-                failed[id] = e.message ?: e.javaClass.simpleName
+        return withUserKeyParts(userKey) { enc, mac ->
+            val done = mutableSetOf<String>()
+            val failed = mutableMapOf<String, String>()
+            for (item in items) {
+                val id = item.fields["bwId"] ?: continue
+                try {
+                    client.updateCipher(token, id, buildCipherJson(item, enc, mac))
+                    done += id
+                } catch (e: Exception) {
+                    failed[id] = e.message ?: e.javaClass.simpleName
+                }
             }
+            UpdateResult(done, failed, newRefresh)
         }
-        return UpdateResult(done, failed, newRefresh)
     }
 
     /**
@@ -247,7 +270,12 @@ object BwImport {
             when (cs.type) {
                 2 -> {
                     val (enc, mac) = BwCrypto.stretchKey(masterKey)
-                    BwCrypto.decrypt(cs, enc, mac)
+                    try {
+                        BwCrypto.decrypt(cs, enc, mac)
+                    } finally {
+                        enc.fill(0)
+                        mac.fill(0)
+                    }
                 }
                 0, 1 -> BwCrypto.decrypt(cs, masterKey, null)
                 else -> throw BwImportException("不支持的用户密钥格式 ${cs.type}")
@@ -261,79 +289,85 @@ object BwImport {
 
     // ---------- 条目解密与映射 ----------
 
-    /** sync 响应 → 映射为 PassVault 条目（登录路径与刷新路径共用） */
-    fun mapSync(sync: BwSync, userKey: ByteArray, refresh: String?): BwPullResult {
-        val uEnc = userKey.copyOfRange(0, 32)
-        val uMac = userKey.copyOfRange(32, 64)
-
-        // 非空密文解密失败必须抛异常：静默置空会把「密码变空」的副本当成远端更新，
-        // 在 revisionDate 较新时覆盖本地真实密码。调用方按条目整体跳过并计数。
-        fun ds(csText: String?, enc: ByteArray = uEnc, mac: ByteArray = uMac): String? {
-            if (csText.isNullOrBlank()) return null
-            return BwCrypto.decryptToString(BwCrypto.parseCipherString(csText), enc, mac)
-        }
-
-        val folderNames = mutableMapOf<String, String>()
-        var err = 0
-        for (f in sync.folders) {
-            val id = f.id ?: continue
-            val name = try {
-                ds(f.name)
-            } catch (_: Exception) {
-                err++
-                null
+    /** sync 响应 → 映射为 PassVault 条目（登录路径与刷新路径共用）；uEnc/uMac 与条目密钥临时副本用完即清零 */
+    fun mapSync(sync: BwSync, userKey: ByteArray, refresh: String?): BwPullResult =
+        withUserKeyParts(userKey) { uEnc, uMac ->
+            // 非空密文解密失败必须抛异常：静默置空会把「密码变空」的副本当成远端更新，
+            // 在 revisionDate 较新时覆盖本地真实密码。调用方按条目整体跳过并计数。
+            fun ds(csText: String?, enc: ByteArray = uEnc, mac: ByteArray = uMac): String? {
+                if (csText.isNullOrBlank()) return null
+                return BwCrypto.decryptToString(BwCrypto.parseCipherString(csText), enc, mac)
             }
-            if (!name.isNullOrBlank()) folderNames[id] = name
-        }
 
-        val mapped = mutableListOf<VaultItem>()
-        val revisions = mutableMapOf<String, Long>()
-        var org = 0
-        var trash = 0
-
-        for (c in sync.ciphers) {
-            if (c.organizationId != null) { org++; continue }
-            if (c.deletedDate != null) { trash++; continue }
-            val id = c.id ?: continue
-
-            // 条目密钥：未单独提供时使用用户密钥
-            var kEnc = uEnc
-            var kMac = uMac
-            if (!c.key.isNullOrBlank()) {
-                try {
-                    val bytes = BwCrypto.decrypt(BwCrypto.parseCipherString(c.key), uEnc, uMac)
-                    if (bytes.size != 64) throw BwCrypto.BwCryptoException("条目密钥长度异常")
-                    kEnc = bytes.copyOfRange(0, 32)
-                    kMac = bytes.copyOfRange(32, 64)
+            val folderNames = mutableMapOf<String, String>()
+            var err = 0
+            for (f in sync.folders) {
+                val id = f.id ?: continue
+                val name = try {
+                    ds(f.name)
                 } catch (_: Exception) {
-                    err++; continue
-                }
-            }
-
-            // 整个条目任何字段解密失败都按「跳过该条」计数，不产出半空条目
-            val item = try {
-                val name = ds(c.name, kEnc, kMac)
-                if (name == null) {
                     err++
-                    continue
+                    null
                 }
-                buildItem(c, name, id, kEnc, kMac, folderNames)
-            } catch (_: Exception) {
-                err++
-                continue
+                if (!name.isNullOrBlank()) folderNames[id] = name
             }
 
-            mapped.add(item)
-            parseRevision(c.revisionDate)?.let { revisions[id] = it }
-        }
+            val mapped = mutableListOf<VaultItem>()
+            val revisions = mutableMapOf<String, Long>()
+            var org = 0
+            var trash = 0
 
-        return BwPullResult(
-            mapped = mapped,
-            skippedOrg = org, skippedTrash = trash, skippedErr = err,
-            userKey = userKey, refreshToken = refresh,
-            revisions = revisions,
-        )
-    }
+            for (c in sync.ciphers) {
+                if (c.organizationId != null) { org++; continue }
+                if (c.deletedDate != null) { trash++; continue }
+                val id = c.id ?: continue
+
+                // 条目密钥：未单独提供时使用用户密钥；单独提供的解出来是临时 64B 明文，拆完清零
+                var kEnc = uEnc
+                var kMac = uMac
+                var ownKey = false
+                if (!c.key.isNullOrBlank()) {
+                    try {
+                        val bytes = BwCrypto.decrypt(BwCrypto.parseCipherString(c.key), uEnc, uMac)
+                        if (bytes.size != 64) throw BwCrypto.BwCryptoException("条目密钥长度异常")
+                        kEnc = bytes.copyOfRange(0, 32)
+                        kMac = bytes.copyOfRange(32, 64)
+                        bytes.fill(0)
+                        ownKey = true
+                    } catch (_: Exception) {
+                        err++; continue
+                    }
+                }
+                try {
+                    // 整个条目任何字段解密失败都按「跳过该条」计数，不产出半空条目
+                    val item = try {
+                        val name = ds(c.name, kEnc, kMac)
+                        if (name == null) {
+                            err++
+                            continue
+                        }
+                        buildItem(c, name, id, kEnc, kMac, folderNames)
+                    } catch (_: Exception) {
+                        err++
+                        continue
+                    }
+                    mapped.add(item)
+                    parseRevision(c.revisionDate)?.let { revisions[id] = it }
+                } finally {
+                    if (ownKey) {
+                        kEnc.fill(0)
+                        kMac.fill(0)
+                    }
+                }
+            }
+
+            BwPullResult(
+                mapped = mapped,
+                skippedOrg = org, skippedTrash = trash, skippedErr = err,
+                userKey = userKey, refreshToken = refresh,
+                revisions = revisions,
+            )
+        }
 
     /** 单个 cipher → VaultItem。字段解密失败会抛异常，由 mapSync 统一跳过并计数 */
     private fun buildItem(

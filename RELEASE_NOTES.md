@@ -1,3 +1,15 @@
+# PassVault v1.17.51
+
+Bitwarden 临时密钥副本用完清零：避免明文 enc/mac 密钥在堆上残留。
+
+## 修复
+
+- **`BwImport` 把 64B 用户密钥用 `copyOfRange` 拆成 enc/mac 32B 副本后从未清零**（`pushNew`、`updateCiphers`、`mapSync` 及 `mapSync` 解出的条目密钥、`unwrapUserKey` 的 `stretchKey` 副本、`loginPull`/`requestEmailCode` 派生的主密钥）：GC 前明文密钥驻留堆。新增 `withUserKeyParts(userKey) { enc, mac -> … }`（`finally` 里 `fill(0)`，异常路径同样清零），上述路径全部改走它；`mapSync` 条目密钥临时 64B 明文拆完即清零。原 userKey 不清零（仍用于会话保存）。
+
+## 测试
+
+- Android 单测 456 → 458 项全过：新增 `BwImportKeyZeroizeTest`（2 项）：`withUserKeyParts` 正常/异常路径 enc/mac 副本清零且原 userKey 不受影响（修前红：`Unresolved reference 'withUserKeyParts'`；修后绿）。
+
 # PassVault v0.4.46
 
 扩展自动锁定与在途慢同步/慢保存并发：锁定后会话不再被写回复活。
