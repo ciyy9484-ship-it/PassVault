@@ -64,4 +64,17 @@ class CrossEndCsvTest {
         val again = Interop.importCsv(reExported)
         assertEquals("CSV 再导出再导入应幂等", normElement(imported), normElement(again))
     }
+
+    @Test
+    fun `blank csv fields are dropped like extension`() {
+        val csv = listOf(
+            "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp",
+            ",0,login,blank-user, ,,,https://example.com/login,   ,secret123,",
+            ",0,login,blank-password,,, ,https://example.com/2,,   ,",
+        ).joinToString("\n") + "\n"
+        val items = Interop.importCsv(csv)
+        assertEquals("空白字段应被删除（与扩展一致）", 2, items.size)
+        assertEquals(mapOf("url" to "https://example.com/login", "password" to "secret123"), items[0].fields)
+        assertEquals(mapOf("url" to "https://example.com/2"), items[1].fields)
+    }
 }
