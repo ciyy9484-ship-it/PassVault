@@ -258,6 +258,32 @@ class BwImportFlowTest {
     }
 
     @Test
+    fun `pushed totp secret whitespace follows js trim`() {
+        // 与 Interop/KdbxVault 导出同口径（JsText，对齐扩展 JS trim）：BOM(U+FEFF) 算空白不写 totp，
+        // U+001C–U+001F 不算空白（仍写 totp，secret 保留）；Kotlin isNotBlank 恰好相反
+        val enc = ByteArray(32) { (it + 1).toByte() }
+        val mac = ByteArray(32) { (it + 41).toByte() }
+        for (secret in listOf("﻿", " ﻿ ")) {
+            val item = com.passvault.app.data.VaultItem(
+                id = "local-bom-totp",
+                type = "password",
+                title = "BOM TOTP",
+                fields = mutableMapOf("username" to "u", "password" to "p", "totpSecret" to secret),
+            )
+            val json = BwImport.buildCipherJson(item, enc, mac)
+            assertTrue("BOM-only totpSecret 不应写 totp：$json", !json.contains("\"totp\""))
+        }
+        val sep = com.passvault.app.data.VaultItem(
+            id = "local-sep-totp",
+            type = "password",
+            title = "SEP TOTP",
+            fields = mutableMapOf("username" to "u", "password" to "p", "totpSecret" to ""),
+        )
+        val sepJson = BwImport.buildCipherJson(sep, enc, mac)
+        assertTrue("U+001C totpSecret 应写 totp（JS 不把 U+001C 当空白）", sepJson.contains("\"totp\""))
+    }
+
+    @Test
     fun `deleting a cipher moves it to the bitwarden trash`() {
         server.enqueue(
             MockResponse()

@@ -1,3 +1,16 @@
+# PassVault v1.17.47
+
+Bitwarden 推送的 totpSecret 判空对齐导出/扩展 JS `trim()`（BOM 算空白、U+001C–U+001F 不算空白）。
+
+## 修复
+
+- **Bitwarden 推送的 totpSecret 空白口径仍用 Kotlin isNotBlank**：上一版把 Interop 导出与 KdbxVault.totpToOtpauth 的空白判定改走 JsText（对齐扩展 JS trim）后，`BwImport.buildCipherJson` 仍用 Kotlin `isNotBlank()`：仅 BOM(U+FEFF) 的 totpSecret 会被 `totpToOtpauth` 拼成 `otpauth://totp/<标题>?secret=` 空密钥 URI 推到 Bitwarden（导出 JSON/CSV/KDBX 已不写）；仅 U+001C–U+001F 的 totpSecret 导出仍写、推送却漏掉。现在 `buildCipherJson` 的 totpSecret 判空改走 `JsText.isBlank`（与 Interop/KdbxVault 同口径）。
+
+## 测试
+
+- Android 单测 453 → 454 项全过：`BwImportFlowTest` 新增 `pushed totp secret whitespace follows js trim`（修前红：`AssertionError`；修后绿）。
+- 扩展测试 921 项不变（扩展无 Bitwarden 推送；本轮未改扩展）。
+
 # PassVault v1.17.46
 
 TOTP 归一化/出码与 otpauth 拼装的空白判定对齐扩展 JS `trim()`/`\s`（BOM 与 NBSP 算空白、U+001C–U+001F 不算空白）。

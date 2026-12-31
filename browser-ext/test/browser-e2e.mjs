@@ -39,7 +39,7 @@ function extensionIdFromKey(keyB64) {
 const EXPECTED_EXT_ID = EXT_MANIFEST.key ? extensionIdFromKey(EXT_MANIFEST.key) : '';
 const DAV_PORT = 18330;
 const SITE_PORT = 18331;
-const CDP_PORT = 9336;
+const CDP_PORT = 9346; // 避开 Capy 桌面应用占用的 9335/9336 调试端口
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const EXT_DIST = path.resolve('dist');
 const REPO = path.resolve('..', 'PassVault-v1.14.2');
@@ -321,7 +321,7 @@ async function main() {
       rmSync(profile2, { recursive: true, force: true });
       cpSync(EXT_DIST, copyDir, { recursive: true });
       mkdirSync(profile2, { recursive: true });
-      const CDP_PORT2 = 9338;
+      const CDP_PORT2 = 9348;
       edge2 = spawn(
         EDGE,
         [
