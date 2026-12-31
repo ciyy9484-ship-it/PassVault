@@ -1475,7 +1475,7 @@ async function main() {
         data: Buffer.from(weirdBytes).toString('base64'),
         password: PASSWORD,
       });
-      assert(impWeird.ok === true && impWeird.count === 3, '畸形 .pvault 导入成功（丢弃 null，保留 3 条有效条目）：' + JSON.stringify(impWeird));
+      assert(impWeird.ok === true && impWeird.count === 6, '畸形 .pvault 导入成功（丢弃 null，保留 6 条有效条目）：' + JSON.stringify(impWeird));
       const listWeirdPw = await sendToSw({ type: 'pv:list', tab: 'password', category: 'all', query: '', sort: 'title' });
       const listWeirdNote = await sendToSw({ type: 'pv:list', tab: 'note', category: 'all', query: '', sort: 'title' });
       assert(listWeirdPw.ok === true && listWeirdNote.ok === true, '导入畸形条目后列表不崩溃');
@@ -1485,6 +1485,30 @@ async function main() {
       assert(!!weirdNote && weirdNote.preview.length > 0, '重复 id 的条目都保留（第二个换新 id）');
       const searchWeird = await sendToSw({ type: 'pv:search', query: '678' });
       assert(searchWeird.ok === true && (searchWeird.items || []).length > 0, '畸形导入后搜索不崩溃');
+      // 数字字段按 JS String(number) 规范化、entries 内嵌数组保留空条目、tags 数字转字符串（Android InteropPvaultTest 同断言）
+      const weirdNum = await sendToSw({ type: 'pv:item-get', id: 'num-fields' });
+      const itNum = weirdNum && weirdNum.item;
+      assert(
+        !!itNum && itNum.fields.n === '1' && itNum.fields.e === '100' && itNum.fields.small === '1.5' &&
+          itNum.fields.big === '123456789012345680000' && itNum.fields.neg === '0' && itNum.fields.yes === 'true',
+        '数字字段按 JS String(number) 规范化：' + JSON.stringify(itNum && itNum.fields),
+      );
+      assert(
+        !!itNum && Array.isArray(itNum.entries) && itNum.entries.length === 1 && itNum.entries[0].key === '' &&
+          itNum.entries[0].value === '' && itNum.entries[0].secret === false,
+        'entries 内嵌数组保留空条目：' + JSON.stringify(itNum && itNum.entries),
+      );
+      assert(!!itNum && Array.isArray(itNum.tags) && itNum.tags.join(',') === '1,ok', 'tags 数字转 JS 字符串：' + JSON.stringify(itNum && itNum.tags));
+      const weirdStr = await sendToSw({ type: 'pv:item-get', id: 'str-fields' });
+      assert(
+        !!weirdStr && weirdStr.item && Object.keys(weirdStr.item.fields).length === 0,
+        '字符串 fields 非对象归空：' + JSON.stringify(weirdStr && weirdStr.item && weirdStr.item.fields),
+      );
+      const weirdArr = await sendToSw({ type: 'pv:item-get', id: 'arr-fields' });
+      assert(
+        !!weirdArr && weirdArr.item && weirdArr.item.fields['0'] === '10' && weirdArr.item.fields['1'] === 'x' && !('2' in weirdArr.item.fields),
+        '数组 fields 按索引展开跳过 null：' + JSON.stringify(weirdArr && weirdArr.item && weirdArr.item.fields),
+      );
 
       // 保存登录与导入的控制字符同样清洗（内存与 KDBX 一致）
       const ctrlLogin = await sendToSw({

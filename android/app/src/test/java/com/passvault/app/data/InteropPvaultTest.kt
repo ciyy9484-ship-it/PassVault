@@ -19,8 +19,8 @@ class InteropPvaultTest {
     @Test
     fun weirdPvaultMatchesExtensionNormalize() {
         val v = Interop.parsePvaultJson(weird())
-        // null 条目丢弃，保留 3 条有效条目（与扩展断言 impWeird.count === 3 一致）
-        assertEquals(3, v.items.size)
+        // null 条目丢弃，保留 6 条有效条目（与扩展断言 impWeird.count === 6 一致）
+        assertEquals(6, v.items.size)
         val first = v.items[0]
         assertEquals("dup-id", first.id)
         assertEquals("password", first.type)
@@ -46,10 +46,39 @@ class InteropPvaultTest {
         assertTrue(third.fields.isEmpty())
         assertTrue(third.tags.isEmpty())
         assertTrue(third.entries.isEmpty())
+        // 数字字段按 JS String(number) 规范化；entries 内嵌数组保留空条目；tags 数字转字符串
+        val fourth = v.items[3]
+        assertEquals("num-fields", fourth.id)
+        assertEquals("password", fourth.type)
+        assertEquals("数字字段", fourth.title)
+        assertEquals("1", fourth.fields["n"])
+        assertEquals("100", fourth.fields["e"])
+        assertEquals("1.5", fourth.fields["small"])
+        assertEquals("123456789012345680000", fourth.fields["big"])
+        assertEquals("0", fourth.fields["neg"])
+        assertEquals("true", fourth.fields["yes"])
+        assertEquals(listOf("1", "ok"), fourth.tags)
+        assertEquals(1, fourth.entries.size)
+        assertEquals("", fourth.entries[0].key)
+        assertEquals("", fourth.entries[0].value)
+        assertFalse(fourth.entries[0].secret)
+        // 字符串 fields 非对象归空（与扩展 normalizeVault 一致）
+        val fifth = v.items[4]
+        assertEquals("str-fields", fifth.id)
+        assertEquals("note", fifth.type)
+        assertEquals("字符串字段", fifth.title)
+        assertTrue(fifth.fields.isEmpty())
+        // 非空数组 fields 按索引展开跳过 null（JS Object.keys 口径）
+        val sixth = v.items[5]
+        assertEquals("arr-fields", sixth.id)
+        assertEquals("数组字段", sixth.title)
+        assertEquals("10", sixth.fields["0"])
+        assertEquals("x", sixth.fields["1"])
+        assertFalse(sixth.fields.containsKey("2"))
         // id 全部非空且互不相同
         val ids = v.items.map { it.id }
         assertTrue(ids.all { it.isNotEmpty() })
-        assertEquals(3, ids.toSet().size)
+        assertEquals(6, ids.toSet().size)
         // 顶层字段容错：app/format/rev/updatedAt 保留原值
         assertEquals("passvault", v.app)
         assertEquals(1, v.format)
@@ -69,6 +98,33 @@ class InteropPvaultTest {
         assertEquals(1, v.format)
         assertEquals(1, v.rev)
         assertTrue(v.updatedAt > 0)
+    }
+
+    @Test
+    fun numericFieldsStringifyLikeJsNumberToString() {
+        // JS String(JSON.parse(raw)) 输出（node 生成，见证据 round-20270101-0432/js-number-cases.txt）
+        val cases = listOf(
+            "1.0" to "1", "1e2" to "100", "1.50" to "1.5", "123456789012345678901" to "123456789012345680000",
+            "-0" to "0", "0" to "0", "-1.5" to "-1.5", "1e-7" to "1e-7", "1e-6" to "0.000001",
+            "1e20" to "100000000000000000000", "1e21" to "1e+21", "1.23e21" to "1.23e+21",
+            "0.0001" to "0.0001", "9007199254740993" to "9007199254740992", "1e400" to "Infinity",
+            "1e-400" to "0", "123" to "123", "-123.4500" to "-123.45", "1E+2" to "100", "0.1" to "0.1", "100.0" to "100",
+        )
+        for ((raw, expect) in cases) {
+            val v = Interop.parsePvaultJson("{\"items\":[{\"id\":\"n\",\"title\":\"t\",\"fields\":{\"x\":$raw}}]}")
+            assertEquals("fields.x = $raw", expect, v.items[0].fields["x"])
+        }
+    }
+
+    @Test
+    fun appFalsyDefaultsToPassvault() {
+        // 扩展 normalizeVault: v.app = v.app || 'passvault'（0/false/空串回退 passvault）
+        assertEquals("passvault", Interop.parsePvaultJson("{\"app\":0}").app)
+        assertEquals("passvault", Interop.parsePvaultJson("{\"app\":false}").app)
+        assertEquals("passvault", Interop.parsePvaultJson("{\"app\":\"\"}").app)
+        assertEquals("x", Interop.parsePvaultJson("{\"app\":\"x\"}").app)
+        assertEquals("5", Interop.parsePvaultJson("{\"app\":5}").app)
+        assertEquals("true", Interop.parsePvaultJson("{\"app\":true}").app)
     }
 
     @Test

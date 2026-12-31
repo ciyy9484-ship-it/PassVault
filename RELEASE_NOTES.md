@@ -1,3 +1,20 @@
+# PassVault v1.17.57
+
+.pvault 畸形字段解析补齐（数字/数组 fields/entries 内嵌数组/app falsy）+ 密码生成器长度边界 `gen(0)` 对齐扩展。
+
+## 修复
+
+- **Android `.pvault` 解析与扩展 `normalizeVault` 仍有边界差异**：
+  - 数字字段按 JSON 原文转字符串（`1.0`→`"1.0"`、`1e2`→`"1e2"`、`1.50`→`"1.50"`），扩展按 JS `String(number)` 输出 `"1"`/`"100"`/`"1.5"`（大整数 `123456789012345678901`→`"123456789012345680000"`、`-0`→`"0"`、超范围 `Infinity`/`0`）；新增 `jsNumberString` 复刻 ECMAScript Number::toString（IEEE754 double 最短往返 + JS 阈值 `1e-6..1e21`）。
+  - `fields` 为非空数组时扩展按 `Object.keys` 索引展开成 `{"0":...}`，Android 直接丢弃；`entries` 内嵌数组元素扩展按 `typeof === 'object'` 保留为空条目，Android 跳过；顶层 `app` 为 `0`/`false` 时扩展回退 `passvault`，Android 输出 `"0"`/`"false"`。
+- **`PwGen.gen(0)` 两端不一致**：扩展 `pwgen.js` `Math.max(1, Math.min(256, Math.floor(Number(len) || 16)))` 回退 16 位，Android `len.coerceIn(1, 256)` 得 1 位；改为 `if (len == 0) 16 else len.coerceIn(1, 256)`。
+- 共享向量 `interop/pvault-weird.json` 扩至 6 条（数字字段/数组 fields/字符串 fields）、新增 `interop/pwgen-cases.json`；`InteropPvaultTest` 5 项（修前红 3）、`PwGenTest` 8 项（修前红 1）；扩展 `service-worker` 296 / `edge-cases` 232 同跑。
+
+## 测试
+
+- Android 单测 468 → 471 项全通过（新增 InteropPvaultTest 2 项、PwGenTest 1 项）；扩展 9 套件 1041 → 1054 项全通过（service-worker +5、edge-cases +8 断言）。
+- 设备级验证（16384 v1.17.57）：见证据 round-20270101-0432/。
+
 # PassVault v1.17.56
 
 .pvault 导入容错对齐扩展端：畸形 .pvault（null 条目、非字符串字段、缺失/重复 id）不再整文件导入失败。

@@ -97,6 +97,24 @@ async function main() {
   assert([...symOnly].every((c) => pwgen.SYMBOLS.includes(c)), '仅符号模式只含符号');
   assert(!/[IOlo01]/.test(pwgen.gen(300)), '默认排除易混字符 I/O/l/o/0/1');
   assert(pwgen.gen(16) !== pwgen.gen(16), '两次生成结果不同');
+  // 共享跨端密码生成器长度样本（Android PwGenTest 读同一份）：gen(len) 边界两端一致
+  {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const candidates = [
+      path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/pwgen-cases.json'),
+      path.resolve('android/app/src/test/resources/interop/pwgen-cases.json'),
+    ];
+    const samplePath = candidates.find((p) => fs.existsSync(p));
+    assert(!!samplePath, '找到共享密码生成器长度样本 pwgen-cases.json');
+    if (samplePath) {
+      const raw = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+      for (const c of raw) {
+        const got = pwgen.gen(c.len).length;
+        assert(got === c.expect, '共享样本 gen(' + c.len + ') 长度 === ' + c.expect + '：' + got);
+      }
+    }
+  }
   const all = pwgen.gen(32, { symbols: true });
   assert(
     /[A-Z]/.test(all) && /[a-z]/.test(all) && /[0-9]/.test(all) && [...all].some((c) => pwgen.SYMBOLS.includes(c)),

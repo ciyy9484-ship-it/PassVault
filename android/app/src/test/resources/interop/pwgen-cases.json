@@ -1,0 +1,9 @@
+[
+  {"len": 0, "expect": 16},
+  {"len": 1, "expect": 1},
+  {"len": 10, "expect": 10},
+  {"len": 16, "expect": 16},
+  {"len": 256, "expect": 256},
+  {"len": 300, "expect": 256},
+  {"len": -5, "expect": 1}
+]

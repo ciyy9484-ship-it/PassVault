@@ -1,5 +1,10 @@
 package com.passvault.app.ui
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,6 +54,21 @@ class PwGenTest {
             assertTrue("缺少小写：" + pw, pw.any { it.isLowerCase() })
             assertTrue("缺少数字：" + pw, pw.any { it.isDigit() })
             assertTrue("缺少符号：" + pw, pw.any { it in PwGen.SYMBOLS })
+        }
+    }
+
+    @Test
+    fun `length edge cases match extension shared vector`() {
+        // 共享向量 interop/pwgen-cases.json：扩展 edge-cases.mjs 读同一份
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/pwgen-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) }
+            ?: error("missing resource interop/pwgen-cases.json")
+        val cases = Json.parseToJsonElement(raw).jsonArray
+        for (el in cases) {
+            val o = el.jsonObject
+            val len = o.getValue("len").jsonPrimitive.int
+            val expect = o.getValue("expect").jsonPrimitive.int
+            assertEquals("gen($len) 长度与扩展一致", expect, PwGen.gen(len, PwGen.Opt()).length)
         }
     }
 

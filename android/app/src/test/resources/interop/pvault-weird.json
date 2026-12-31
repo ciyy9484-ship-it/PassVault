@@ -7,6 +7,9 @@
     null,
     { "id": "dup-id", "type": "password", "title": 12345, "fields": { "username": 678, "url": {}, "password": null }, "tags": "x", "entries": [null, { "key": 1, "value": 2 }] },
     { "id": "dup-id", "type": "note", "title": "重复 id 笔记", "fields": { "content": 999 }, "tags": [1, null], "entries": null },
-    { "type": "custom", "title": "缺 id 自定义", "fields": [], "tags": [], "entries": "bad" }
+    { "type": "custom", "title": "缺 id 自定义", "fields": [], "tags": [], "entries": "bad" },
+    { "id": "num-fields", "type": "password", "title": "数字字段", "fields": { "n": 1.0, "e": 1e2, "small": 1.50, "big": 123456789012345678901, "neg": -0, "yes": true }, "tags": [1.0, "ok"], "entries": [[1, 2], 5] },
+    { "id": "str-fields", "type": "note", "title": "字符串字段", "fields": "ab", "tags": [], "entries": [] },
+    { "id": "arr-fields", "type": "note", "title": "数组字段", "fields": [10, "x", null], "tags": [], "entries": [] }
   ]
 }

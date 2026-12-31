@@ -34,7 +34,8 @@ object PwGen {
             if (opt.symbols) add(SYMBOLS)
         }.ifEmpty { listOf(lower + digits) }
         val pool = classes.joinToString("")
-        val n = len.coerceIn(1, 256)
+        // 等价 JS `Math.max(1, Math.min(256, Math.floor(Number(len) || 16)))`：len=0 回退默认 16 位（扩展 pwgen.js）
+        val n = if (len == 0) 16 else len.coerceIn(1, 256)
         val chars = CharArray(n)
         var pos = 0
         classes.take(n).forEach { cls -> chars[pos++] = cls[rnd.nextInt(cls.length)] }

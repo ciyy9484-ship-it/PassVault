@@ -14,6 +14,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.math.BigDecimal
 import java.util.Base64
 import java.util.UUID
 
@@ -431,10 +432,24 @@ object Interop {
     private val PVAULT_PLAIN_TEXT_KEYS = setOf("username", "url", "notes", "content")
     private val PVAULT_TAG_SEPARATORS = Regex("[;,:]")
 
-    /** JS String(el) 口径：null → ""，对象 → "[object Object]"，数组 → 元素逗号连接 */
+    /** JS String(number) 口径（ECMAScript Number::toString）：JSON 数字按 IEEE754 double 最短往返十进制输出 */
+    private fun jsNumberString(content: String): String {
+        val d = content.toDoubleOrNull() ?: return content
+        if (d == 0.0) return "0"
+        if (d.isNaN()) return "NaN"
+        if (d.isInfinite()) return if (d > 0) "Infinity" else "-Infinity"
+        val bd = BigDecimal(d.toString()).stripTrailingZeros()
+        val exp = bd.precision() - bd.scale() - 1
+        if (exp in -6..20) return bd.toPlainString()
+        val digits = bd.unscaledValue().abs().toString()
+        val mant = if (digits.length == 1) digits else digits[0] + "." + digits.substring(1)
+        return (if (bd.signum() < 0) "-" else "") + mant + "e" + (if (exp >= 0) "+" else "") + exp
+    }
+
+    /** JS String(el) 口径：null → ""，对象 → "[object Object]"，数组 → 元素逗号连接，数字 → JS Number::toString */
     private fun pvaultString(el: JsonElement?): String = when (el) {
         null, is JsonNull -> ""
-        is JsonPrimitive -> el.content
+        is JsonPrimitive -> if (el.isString) el.content else jsNumberString(el.content)
         is JsonObject -> "[object Object]"
         is JsonArray -> el.joinToString(",") { if (it is JsonNull) "" else pvaultString(it) }
     }
@@ -473,23 +488,32 @@ object Interop {
             val type = if (typeEl == null || typeEl is JsonNull) "password" else pvaultString(typeEl)
             val title = JsText.trim(sanitizeXmlText(pvaultString(it["title"])))
             val fields = LinkedHashMap<String, String>()
-            (it["fields"] as? JsonObject)?.forEach { (k, v) ->
-                if (v !is JsonNull) {
-                    val key = sanitizeXmlText(k)
-                    var clean = sanitizeXmlText(pvaultString(v))
-                    if (key in PVAULT_PLAIN_TEXT_KEYS) clean = JsText.trim(clean)
-                    fields[key] = clean
-                }
+            fun putField(k: String, v: JsonElement?) {
+                if (v == null || v is JsonNull) return
+                val key = sanitizeXmlText(k)
+                var clean = sanitizeXmlText(pvaultString(v))
+                if (key in PVAULT_PLAIN_TEXT_KEYS) clean = JsText.trim(clean)
+                fields[key] = clean
+            }
+            // normalizeVault 只接受 typeof === 'object' 的 fields：对象按键、非空数组按索引展开（Object.keys），字符串/数字归空
+            when (val fEl = it["fields"]) {
+                is JsonObject -> fEl.forEach { (k, v) -> putField(k, v) }
+                is JsonArray -> fEl.forEachIndexed { idx, v -> putField(idx.toString(), v) }
+                else -> {}
             }
             val entries = ArrayList<FieldEntry>()
             (it["entries"] as? JsonArray)?.forEach { e ->
-                val eo = e as? JsonObject
-                if (eo != null) {
-                    val key = JsText.trim(sanitizeXmlText(pvaultString(eo["key"])))
-                    var value = sanitizeXmlText(pvaultString(eo["value"]))
-                    val secret = pvaultTruthy(eo["secret"])
-                    if (!secret) value = JsText.trim(value)
-                    entries.add(FieldEntry(key, value, secret))
+                when (e) {
+                    is JsonObject -> {
+                        val key = JsText.trim(sanitizeXmlText(pvaultString(e["key"])))
+                        var value = sanitizeXmlText(pvaultString(e["value"]))
+                        val secret = pvaultTruthy(e["secret"])
+                        if (!secret) value = JsText.trim(value)
+                        entries.add(FieldEntry(key, value, secret))
+                    }
+                    // JS filter `e && typeof e === 'object'`：内嵌数组也是对象，保留为空条目
+                    is JsonArray -> entries.add(FieldEntry("", "", false))
+                    else -> {}
                 }
             }
             val tags = ArrayList<String>()
@@ -514,8 +538,16 @@ object Interop {
                 ),
             )
         }
+        // normalizeVault: v.app = v.app || 'passvault'（0/false/空串回退 passvault）
+        val appEl = obj["app"]
+        val app = when {
+            appEl == null || appEl is JsonNull -> "passvault"
+            appEl is JsonPrimitive && appEl.isString -> appEl.content.ifEmpty { "passvault" }
+            appEl is JsonPrimitive -> if (pvaultTruthy(appEl)) jsNumberString(appEl.content) else "passvault"
+            else -> "passvault"
+        }
         return Vault(
-            app = pvaultString(obj["app"]).ifEmpty { "passvault" },
+            app = app,
             format = pvaultLong(obj["format"]).toInt().takeIf { it != 0 } ?: 1,
             rev = pvaultLong(obj["rev"]).toInt().takeIf { it != 0 } ?: 1,
             updatedAt = pvaultLong(obj["updatedAt"]).takeIf { it != 0L } ?: System.currentTimeMillis(),
