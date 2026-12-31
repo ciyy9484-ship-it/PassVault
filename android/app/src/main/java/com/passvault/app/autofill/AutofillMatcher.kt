@@ -1,5 +1,6 @@
 package com.passvault.app.autofill
 
+import com.passvault.app.data.JsText
 import com.passvault.app.data.VaultItem
 import java.net.IDN
 import java.util.Locale
@@ -89,25 +90,10 @@ internal object AutofillMatcher {
         return MULTI_TENANT_SUFFIXES.any { suffix -> clean.length > suffix.length + 1 && clean.endsWith(".$suffix") }
     }
 
-    /** 与扩展 String.prototype.trim() 判空口径一致：NBSP(U+00A0)、BOM(U+FEFF)、Zs 空格与行终止符都算空白 */
-    internal fun isJsBlank(s: String?): Boolean {
-        if (s == null) return true
-        for (c in s) if (!isJsWs(c)) return false
-        return true
-    }
+    /** 与扩展 String.prototype.trim() 判空口径一致（空白集见 data.JsText） */
+    internal fun isJsBlank(s: String?): Boolean = JsText.isBlank(s)
 
-    private fun isJsWs(c: Char): Boolean =
-        c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r' ||
-            c == ' ' || c == '\u00A0' || c == '\uFEFF' || c == '\u2028' || c == '\u2029' ||
-            Character.getType(c) == Character.SPACE_SEPARATOR.toInt()
-
-    internal fun jsTrim(s: String): String {
-        var a = 0
-        var b = s.length
-        while (a < b && isJsWs(s[a])) a++
-        while (b > a && isJsWs(s[b - 1])) b--
-        return s.substring(a, b)
-    }
+    internal fun jsTrim(s: String): String = JsText.trim(s)
 
     /** 列出所有可填充的未删除条目（供选择页搜索使用） */
     fun allFillable(items: List<VaultItem>): List<VaultItem> =

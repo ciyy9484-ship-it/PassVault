@@ -1,3 +1,20 @@
+# PassVault v1.17.45
+
+导入/导出（Bitwarden JSON/CSV）与格式探测的空白判定对齐扩展 JS `trim()`（BOM U+FEFF 算空白、U+001C–U+001F 不算空白），与扩展端逐条一致。
+
+## 修复
+
+- **导入导出的空白判定与扩展不一致（BOM / U+001C–U+001F）**：扩展 `interop.js` 用 JS `trim()` 判空（BOM 算空白、U+001C–U+001F 不算空白），Android `Interop.kt` 用 Kotlin `isBlank()`/`trim()`（不把 BOM 当空白、却把 U+001C–U+001F 当空白）：
+  - JSON 导入：标题仅 BOM 的条目 Android 保留（扩展跳过）、标题仅 U+001C 的条目 Android 跳过（扩展保留）；BOM-only 用户名字段 Android 保留在模型里（扩展清理掉）；自定义字段 key 仅 BOM 时 Android 保留（扩展丢弃）、仅 U+001C 时 Android 丢弃（扩展保留）；folders 空白 id/name 判定也不一致。
+  - JSON/CSV 导出：仅 BOM 的自定义字段值/totpSecret/url Android 仍导出（扩展不导出）、仅 U+001C 的 Android 不导出（扩展导出）；CSV `encodeCsvFields` 的字段名边界空白（BOM 不判歧义、U+001C 判歧义）与扩展相反。
+  - CSV 导入与解析：标题仅 BOM 的行 Android 保留（扩展跳过）、仅 U+001C 的行 Android 跳过（扩展保留）；全 BOM 的空白行 Android 保留（扩展丢弃）；`looksLikeJson`/`looksLikeCsv` 前导 U+001C Android 当空白跳过（扩展不当空白）。
+  - 现在新增 `data/JsText.kt`（与 JS `trim`/`trimStart` 同空白集：TAB/LF/VT/FF/CR/空格、NBSP、BOM、U+2028、U+2029、Zs 空格），`Interop.kt` 的导入/导出/CSV/格式探测全部改走 `JsText`，`AutofillMatcher.isJsBlank/jsTrim` 委托同一实现（行为不变）。`type` 回退 `ifBlank`→`ifEmpty`、JSON fields key 回退 `ifBlank`→`ifEmpty`（对齐扩展 `||` 空串回退）。
+
+## 测试
+
+- Android 单测 441 → 450 项全过：新增 `InteropJsWhitespaceTest`（9 项，期望值取自扩展实测 `probe-interop-ext.txt`；修前红：9 tests completed, 9 failed；修后绿）。
+- 扩展 `edge-cases` 126 → 132，新增 [6c] 6 项锁定 interop 空白基准（BOM 标题跳过/SEP 标题保留、BOM-only 字段/2FA/url 导出不写、SEP-only 保留、CSV 行判空）。
+
 # PassVault v1.17.44
 
 自动填充匹配的空白判定对齐扩展 JS `trim()`（NBSP U+00A0、BOM U+FEFF、Zs 空格都算空白）：标题/用户名/密码/2FA 的空白回退、可填充判定与域名归一化两端一致。

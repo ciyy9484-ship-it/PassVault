@@ -82,7 +82,7 @@ object Interop {
     internal fun exportFieldEntries(item: VaultItem): List<FieldEntry> {
         val extra = item.fields
             .filterKeys { it !in BW_MAPPED_FIELDS }
-            .filterValues { it.isNotBlank() }
+            .filterValues { !JsText.isBlank(it) }
             .map { (k, v) -> FieldEntry(k, v, secret = k in BW_SECRET_FIELDS) }
         return item.entries + extra
     }
@@ -114,8 +114,8 @@ object Interop {
                     login = BwLogin(
                         username = f["username"]?.takeIf { it.isNotEmpty() },
                         password = f["password"]?.takeIf { it.isNotEmpty() },
-                        totp = f["totpSecret"]?.takeIf { it.isNotBlank() }?.let { KdbxVault.totpToOtpauth(it, item.title) },
-                        uris = f["url"]?.takeIf { it.isNotBlank() }?.let { listOf(BwUri(uri = it)) },
+                        totp = f["totpSecret"]?.takeIf { !JsText.isBlank(it) }?.let { KdbxVault.totpToOtpauth(it, item.title) },
+                        uris = f["url"]?.takeIf { !JsText.isBlank(it) }?.let { listOf(BwUri(uri = it)) },
                     ),
                     fields = exportFieldEntries(item).takeIf { it.isNotEmpty() }?.map { fe ->
                         BwFieldEntry(key = fe.key, value = fe.value, type = if (fe.secret) 1 else 0)
@@ -146,7 +146,7 @@ object Interop {
             val obj = f as? JsonObject ?: return@mapNotNull null
             val id = obj.opt("id")
             val name = obj.opt("name")
-            if (id.isBlank() || name.isBlank()) return@mapNotNull null
+            if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
             id to name
         }?.toMap().orEmpty()
         val out = mutableListOf<VaultItem>()
@@ -172,17 +172,18 @@ object Interop {
     }
 
     private fun parseBwJsonItem(obj: JsonObject, folderNames: Map<String, String>): VaultItem? {
-        val type = obj.opt("type").ifBlank { "1" }
+        val type = obj.opt("type").ifEmpty { "1" }
         val name = obj.opt("name")
-        if (name.isBlank()) return null
+        if (JsText.isBlank(name)) return null
         val notes = obj.opt("notes")
         val favorite = obj.opt("favorite") == "true"
-        val id = obj.opt("id").ifBlank { UUID.randomUUID().toString() }
+        val rawId = obj.opt("id")
+        val id = if (JsText.isBlank(rawId)) UUID.randomUUID().toString() else rawId
 
         val item = VaultItem(id = id)
         item.title = name
         item.favorite = favorite
-        obj.opt("folderId").takeIf { it.isNotBlank() }?.let { folderNames[it] }?.let { item.tags = listOf(it) }
+        obj.opt("folderId").takeIf { it.isNotEmpty() }?.let { folderNames[it] }?.let { item.tags = listOf(it) }
         when (type) {
             "2" -> {
                 item.type = "note"
@@ -197,27 +198,27 @@ object Interop {
                 addImportEntry(item, "持卡人", cardField("cardholderName"), false)
                 addImportEntry(item, "卡组织", cardField("brand"), false)
                 addImportEntry(item, "卡号", cardField("number"), true)
-                val exp = listOf(cardField("expYear"), cardField("expMonth")).filter { it.isNotBlank() }
+                val exp = listOf(cardField("expYear"), cardField("expMonth")).filter { !JsText.isBlank(it) }
                 if (exp.isNotEmpty()) addImportEntry(item, "有效期", exp.joinToString("/"), false)
                 addImportEntry(item, "安全码", cardField("code"), true)
-                if (notes.isNotBlank()) item.fields["notes"] = notes
+                if (!JsText.isBlank(notes)) item.fields["notes"] = notes
             }
             "4" -> {
                 // 身份信息 → 自定义条目
                 item.type = "custom"
                 val idn = obj["identity"] as? JsonObject
                 fun idField(key: String) = idn?.opt(key).orEmpty()
-                addImportEntry(item, "姓名", (idField("firstName") + " " + idField("lastName")).trim(), false)
+                addImportEntry(item, "姓名", JsText.trim(idField("firstName") + " " + idField("lastName")), false)
                 addImportEntry(item, "邮箱", idField("email"), false)
                 addImportEntry(item, "电话", idField("phone"), false)
                 addImportEntry(item, "公司", idField("company"), false)
                 val addr = listOf("address1", "address2", "address3", "city", "state", "postalCode", "country")
-                    .map { idField(it) }.filter { it.isNotBlank() }.joinToString(" ")
+                    .map { idField(it) }.filter { !JsText.isBlank(it) }.joinToString(" ")
                 addImportEntry(item, "地址", addr, false)
                 addImportEntry(item, "证件号", idField("ssn"), true)
                 addImportEntry(item, "护照号", idField("passportNumber"), true)
                 addImportEntry(item, "执照号", idField("licenseNumber"), true)
-                if (notes.isNotBlank()) item.fields["notes"] = notes
+                if (!JsText.isBlank(notes)) item.fields["notes"] = notes
             }
             else -> {
                 item.type = "password"
@@ -226,21 +227,21 @@ object Interop {
                     item.fields["username"] = login.opt("username")
                     item.fields["password"] = login.opt("password")
                     val totp = login.opt("totp")
-                    if (totp.isNotBlank()) item.fields["totpSecret"] = KdbxVault.otpauthToSecret(totp)
+                    if (!JsText.isBlank(totp)) item.fields["totpSecret"] = KdbxVault.otpauthToSecret(totp)
                     val uris = login["uris"] as? JsonArray
                     if (uris != null && uris.isNotEmpty()) {
                         item.fields["url"] = (uris.first() as? JsonObject)?.opt("uri").orEmpty()
                     }
                 }
-                if (notes.isNotBlank()) item.fields["notes"] = notes
+                if (!JsText.isBlank(notes)) item.fields["notes"] = notes
             }
         }
         (obj["fields"] as? JsonArray)?.forEach { f ->
             val o = f as? JsonObject ?: return@forEach
             // Bitwarden 官方 JSON 用 name；兼容旧版 PassVault 导出的 key
-            val key = o.opt("name").ifBlank { o.opt("key") }
+            val key = o.opt("name").ifEmpty { o.opt("key") }
             val value = o.opt("value")
-            if (key.isNotBlank()) {
+            if (!JsText.isBlank(key)) {
                 item.entries.add(
                     FieldEntry(key, value, o.opt("type") == "1")
                 )
@@ -248,7 +249,7 @@ object Interop {
         }
         // 与扩展端 parseBwJsonItem 一致：显式 null / 空字符串字段不留在模型里，
         // 否则同一份导出在两端/再读回 KDBX 后指纹不同，合并时会被误判成双方都改了
-        item.fields.keys.removeAll { item.fields[it].isNullOrBlank() }
+        item.fields.keys.removeAll { JsText.isBlank(item.fields[it]) }
         // 时间戳沿用文件里的（官方导出带 creationDate/revisionDate）；没有就置 0，
         // 让合并按「只补回本地缺少的条目」处理——绝不把导入时刻当成最新修改覆盖本地。
         item.createdAt = parseIsoMillis(obj.opt("creationDate")) ?: 0L
@@ -257,7 +258,7 @@ object Interop {
     }
 
     private fun addImportEntry(item: VaultItem, key: String, value: String, secret: Boolean) {
-        if (value.isNotBlank()) item.entries.add(FieldEntry(key, value, secret))
+        if (!JsText.isBlank(value)) item.entries.add(FieldEntry(key, value, secret))
     }
 
     // ================= Bitwarden CSV =================
@@ -281,7 +282,7 @@ object Interop {
                 else -> listOf(
                     item.tags.firstOrNull().orEmpty(), fav(item.favorite), "login", item.title, f["notes"].orEmpty(), fieldsCol, "0",
                     f["url"].orEmpty(), f["username"].orEmpty(), f["password"].orEmpty(),
-                    f["totpSecret"]?.takeIf { it.isNotBlank() }?.let { KdbxVault.totpToOtpauth(it, item.title) }.orEmpty(),
+                    f["totpSecret"]?.takeIf { !JsText.isBlank(it) }?.let { KdbxVault.totpToOtpauth(it, item.title) }.orEmpty(),
                 )
             }
             sb.appendLine(row.joinToString(",") { csvEscape(it) })
@@ -298,10 +299,10 @@ object Interop {
      * retain every character. Other CSV consumers will see the marker for those uncommon fields.
      */
     internal fun encodeCsvFields(entries: List<FieldEntry>): String =
-        entries.filter { it.key.isNotBlank() }.joinToString("\n") { entry ->
+        entries.filter { !JsText.isBlank(it.key) }.joinToString("\n") { entry ->
             val key = entry.key
             val value = entry.value
-            val ambiguous = unescapeFormula(key) != key || key != key.trim() || key.contains(": ") || key.contains('\r') || key.contains('\n') ||
+            val ambiguous = unescapeFormula(key) != key || key != JsText.trim(key) || key.contains(": ") || key.contains('\r') || key.contains('\n') ||
                 value.contains(": ") || value.contains('\r') || value.contains('\n') ||
                 key.startsWith(CSV_FIELD_MARKER) || value.startsWith(CSV_FIELD_MARKER)
             if (ambiguous) {
@@ -328,20 +329,20 @@ object Interop {
         if (length !in 1..(text.length - start)) return null
         val key = text.substring(start, start + length)
         val value = text.substring(start + length)
-        if (key.isBlank() || encodeCsvFields(listOf(FieldEntry(key, value))) != line) return null
+        if (JsText.isBlank(key) || encodeCsvFields(listOf(FieldEntry(key, value))) != line) return null
         return key to value
     }
 
     /** CSV fields keep compatibility with the legacy `key: value` convention. */
     internal fun parseCsvFields(raw: String): List<Pair<String, String>> {
-        if (raw.isBlank()) return emptyList()
+        if (JsText.isBlank(raw)) return emptyList()
         return raw.split("\n").mapNotNull { line ->
             decodeCsvField(line)?.let { return@mapNotNull it }
             // Preserve old literal fields that happen to begin with the reserved marker.
             val i = line.lastIndexOf(": ")
             if (i <= 0) return@mapNotNull null
-            val key = line.substring(0, i).trim()
-            if (key.isBlank()) null else key to line.substring(i + 2)
+            val key = JsText.trim(line.substring(0, i))
+            if (JsText.isBlank(key)) null else key to line.substring(i + 2)
         }
     }
 
@@ -349,7 +350,7 @@ object Interop {
     fun importCsv(text: String): List<VaultItem> {
         val rows = parseCsv(text.removePrefix("﻿"))
         if (rows.isEmpty()) return emptyList()
-        val header = rows.first().map { it.trim().lowercase() }
+        val header = rows.first().map { JsText.trim(it).lowercase() }
         fun col(row: List<String>, vararg names: String): String {
             for (name in names) {
                 val i = header.indexOf(name)
@@ -360,12 +361,12 @@ object Interop {
         val out = mutableListOf<VaultItem>()
         for (row in rows.drop(1)) {
             val name = col(row, "name")
-            if (name.isBlank()) continue
-            val type = col(row, "type").ifBlank { "login" }.lowercase()
+            if (JsText.isBlank(name)) continue
+            val type = col(row, "type").ifEmpty { "login" }.lowercase()
             val item = VaultItem(id = UUID.randomUUID().toString())
             item.title = name
             item.favorite = col(row, "favorite") == "true" || col(row, "favorite") == "1"
-            col(row, "folder").takeIf { it.isNotBlank() }?.let { item.tags = listOf(it) }
+            col(row, "folder").takeIf { !JsText.isBlank(it) }?.let { item.tags = listOf(it) }
             when (type) {
                 "note" -> {
                     item.type = "note"
@@ -376,7 +377,7 @@ object Interop {
                     // 银行卡 / 身份信息：Bitwarden 的 CSV 只把明细放在 fields 列，映射成自定义条目而不是空密码
                     item.type = "custom"
                     val notes = col(row, "notes")
-                    if (notes.isNotBlank()) item.fields["notes"] = notes
+                    if (!JsText.isBlank(notes)) item.fields["notes"] = notes
                 }
                 else -> {
                     item.type = "password"
@@ -384,9 +385,9 @@ object Interop {
                     item.fields["username"] = col(row, "login_username", "username")
                     item.fields["password"] = col(row, "login_password", "password")
                     val totp = col(row, "login_totp")
-                    if (totp.isNotBlank()) item.fields["totpSecret"] = KdbxVault.otpauthToSecret(totp)
+                    if (!JsText.isBlank(totp)) item.fields["totpSecret"] = KdbxVault.otpauthToSecret(totp)
                     val notes = col(row, "notes", "note")
-                    if (notes.isNotBlank()) item.fields["notes"] = notes
+                    if (!JsText.isBlank(notes)) item.fields["notes"] = notes
                 }
             }
             // 自定义字段列（导出时由 encodeCsvFields 写入；Bitwarden 官方 CSV 也用这一列）
@@ -394,7 +395,7 @@ object Interop {
                 item.entries.add(FieldEntry(k, v, false))
             }
             // 与扩展端 importCsv 一致：空列不留在 fields 里（url/username/password 等）
-            item.fields.keys.removeAll { item.fields[it].isNullOrBlank() }
+            item.fields.keys.removeAll { JsText.isBlank(item.fields[it]) }
             // CSV 没有时间来源：置 0，重复导入只补缺不覆盖本地较新的内容
             item.createdAt = 0L
             item.updatedAt = 0L
@@ -407,7 +408,7 @@ object Interop {
 
     /** Bitwarden JSON 探测（无需密码即可导入） */
     fun looksLikeJson(bytes: ByteArray): Boolean = try {
-        val s = String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8).removePrefix("﻿").trimStart()
+        val s = JsText.trimStart(String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8).removePrefix("﻿"))
         s.startsWith("{") && s.contains("\"items\"") && s.contains("\"name\"")
     } catch (_: Exception) {
         false
@@ -415,7 +416,7 @@ object Interop {
 
     /** Bitwarden/Chrome CSV 探测（无需密码即可导入） */
     fun looksLikeCsv(bytes: ByteArray): Boolean = try {
-        val s = String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8).removePrefix("﻿").trimStart()
+        val s = JsText.trimStart(String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8).removePrefix("﻿"))
         val head = s.lineSequence().firstOrNull()?.lowercase().orEmpty()
         head.startsWith("folder,favorite") ||
             head.contains("login_username") ||
@@ -461,14 +462,14 @@ object Interop {
                 // 只有字段开头的引号才是引用包裹；未加引号字段中间的裸引号按字面保留（RFC 4180）
                 c == '"' && field.isEmpty() -> inQuotes = true
                 c == ',' -> { cur += field.toString(); field = StringBuilder() }
-                c == '\n' -> { cur += field.toString(); field = StringBuilder(); if (cur.any { it.isNotBlank() }) rows += cur; cur = mutableListOf() }
+                c == '\n' -> { cur += field.toString(); field = StringBuilder(); if (cur.any { !JsText.isBlank(it) }) rows += cur; cur = mutableListOf() }
                 else -> field.append(c)
             }
             i++
         }
         if (field.isNotEmpty() || cur.isNotEmpty()) {
             cur += field.toString()
-            if (cur.any { it.isNotBlank() }) rows += cur
+            if (cur.any { !JsText.isBlank(it) }) rows += cur
         }
         return rows
     }

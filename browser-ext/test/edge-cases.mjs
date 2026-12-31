@@ -309,6 +309,27 @@ async function main() {
     assert(match.normalizeDomain(nbsp + 'example.com') === 'example.com', 'normalizeDomain 去前导 NBSP（JS trim 口径）');
   }
 
+  console.log('[6c] 导入导出空白口径（BOM/U+001C，与 Android Interop/JsText 对齐）');
+  {
+    const bom = '\uFEFF';
+    const sep = '\u001C';
+    const r = interop.importBitwardenJson(JSON.stringify({ items: [
+      { type: 1, name: bom, login: { username: 'u', password: 'p' } },
+      { type: 1, name: sep, login: { username: 'u', password: 'p' } },
+    ] }));
+    assert(r.skipped === 1 && r.items.length === 1 && r.items[0].title === sep, 'JSON 导入：BOM 标题跳过、U+001C 标题保留');
+    const mk = (f) => ({ id: 'w', type: 'password', title: 't', favorite: false, tags: [], deleted: false, createdAt: 0, updatedAt: 0, fields: f, entries: [] });
+    const out = JSON.parse(interop.exportBitwardenJson({ items: [mk({ username: 'u', password: 'p', totpSecret: bom, url: bom, custom: bom, sep: sep })] })).items[0];
+    assert(out.login.totp === null && out.login.uris === null && out.fields.length === 1 && out.fields[0].name === 'sep', 'JSON 导出：BOM-only 字段/2FA/url 不写、U+001C-only 保留');
+    const csvBom = interop.exportCsv({ items: [mk({ username: 'u', password: 'p', totpSecret: bom, custom: bom })] }).split('\n')[1];
+    assert(csvBom === ',0,login,t,,,0,,u,p,', 'CSV 导出：BOM-only totp/字段列为空');
+    const csvSep = interop.exportCsv({ items: [mk({ username: 'u', password: 'p', totpSecret: sep, custom: sep })] }).split('\n')[1];
+    assert(csvSep === ',0,login,t,,custom: \u001C,0,,u,p,otpauth://totp/t?secret=\u001C', 'CSV 导出：U+001C-only 保留');
+    const imp = interop.importCsv('folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,0,login,' + bom + ',,0,,u,p,\n,0,login,' + sep + ',,0,,u,p,\n');
+    assert(imp.length === 1 && imp[0].title === sep, 'CSV 导入：BOM 标题行跳过、U+001C 标题行保留');
+    assert(interop.looksLikeJson(new TextEncoder().encode(bom + '{"items":[],"name":"x"}')) && !interop.looksLikeJson(new TextEncoder().encode(sep + '{"items":[],"name":"x"}')), 'looksLikeJson 只按 JS trimStart 跳过空白');
+  }
+
   console.log('[7] PVLT 加解密边界');
   const roundtrip = async (text) => pvlt.decrypt('pw-主密码-123', await pvlt.encrypt('pw-主密码-123', text));
   assert((await roundtrip(JSON.stringify(''))) === '', 'PVLT 空字符串往返');
