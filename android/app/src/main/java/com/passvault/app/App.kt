@@ -254,6 +254,8 @@ object App {
     /** 回到前台：后台停留超过阈值就立即锁定；解锁状态下太久没同步则先拉一次 */
     fun onAppForeground() {
         clearShareCache()
+        // force-stop 会取消剪贴板清除 alarm：回前台按记录时刻兜底（到期即清，未到期重排）
+        com.passvault.app.ui.resumePendingClipClear(appContext)
         val min = Prefs.lockMin(appContext)
         if (unlocked && backgroundAt > 0 &&
             shouldAutoLock(android.os.SystemClock.elapsedRealtime(), backgroundAt, min)

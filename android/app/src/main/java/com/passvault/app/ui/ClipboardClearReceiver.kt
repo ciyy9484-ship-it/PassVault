@@ -15,6 +15,7 @@ class ClipboardClearReceiver : BroadcastReceiver() {
         runCatching {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
             clearOwnClipboard(cm)
+            com.passvault.app.data.Prefs.setClipPendingUntil(context.applicationContext, 0)
         }
     }
 

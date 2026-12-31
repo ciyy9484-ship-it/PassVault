@@ -330,9 +330,12 @@ fun copySensitive(context: android.content.Context, text: String): Boolean = try
         clipClearTask?.let { clipHandler.removeCallbacks(it) }
         val delayMs = com.passvault.app.data.ClipClear.clearSec(com.passvault.app.data.Prefs.clipClearSec(context)) * 1000L
         val appCtx = context.applicationContext
+        // 记下应清除的单调时钟时刻：force-stop 会取消 AlarmManager，回前台时据此兜底清除
+        com.passvault.app.data.Prefs.setClipPendingUntil(appCtx, android.os.SystemClock.elapsedRealtime() + delayMs)
         val task = Runnable {
             cancelClipAlarm(appCtx)
             runCatching { clearOwnClipboard(cm) }
+            com.passvault.app.data.Prefs.setClipPendingUntil(appCtx, 0)
         }
         clipClearTask = task
         // 清除时间可在「设置 → 安全 → 剪贴板」里调整（默认 45 秒）；Handler 前台准时清除，AlarmManager 兜底进程被杀/休眠
@@ -349,8 +352,38 @@ fun clearSensitiveClipboard(context: android.content.Context) {
     clipClearTask?.let { clipHandler.removeCallbacks(it) }
     clipClearTask = null
     cancelClipAlarm(context.applicationContext)
+    com.passvault.app.data.Prefs.setClipPendingUntil(context.applicationContext, 0)
     runCatching {
         val cm = context.getSystemService(android.content.ClipboardManager::class.java) ?: return
         clearOwnClipboard(cm)
+    }
+}
+
+/**
+ * 回前台兜底：复制敏感内容后若在「设置 → 强行停止」里停掉 App，系统会取消 AlarmManager
+ * 且进程不再运行，剪贴板明文不会被清除。每次回前台按记录的触发时刻处理：
+ * 已到期立即清除；未到期重新排程 Handler + Alarm（只清 label 为 PassVault 的内容）。
+ */
+fun resumePendingClipClear(context: android.content.Context) {
+    val appCtx = context.applicationContext
+    val until = com.passvault.app.data.Prefs.clipPendingUntil(appCtx)
+    val action = com.passvault.app.data.ClipClear.pendingAction(until, android.os.SystemClock.elapsedRealtime())
+    if (action < 0) return
+    runCatching {
+        val cm = appCtx.getSystemService(android.content.ClipboardManager::class.java) ?: return
+        if (action == 0L) {
+            clearOwnClipboard(cm)
+            com.passvault.app.data.Prefs.setClipPendingUntil(appCtx, 0)
+        } else {
+            clipClearTask?.let { clipHandler.removeCallbacks(it) }
+            val task = Runnable {
+                cancelClipAlarm(appCtx)
+                runCatching { clearOwnClipboard(cm) }
+                com.passvault.app.data.Prefs.setClipPendingUntil(appCtx, 0)
+            }
+            clipClearTask = task
+            clipHandler.postDelayed(task, action)
+            scheduleClipAlarm(appCtx, action)
+        }
     }
 }

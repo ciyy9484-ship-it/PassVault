@@ -29,6 +29,7 @@ object Prefs {
     private const val K_PASSWORD_SORT = "password_sort"
     private const val K_TAG_ORDER = "tag_order"
     private const val K_CLIP_CLEAR_SEC = "clip_clear_sec"
+    private const val K_CLIP_PENDING = "clip_pending_until" // 待清除的敏感剪贴板触发时刻（单调时钟毫秒）
     private const val K_SYNC_PASS = "sync_pass" // 同步库密码（加密 WebDAV 上的 KDBX），Keystore wrap 后 Base64
     private const val K_BW_SERVER = "bw_server"
     private const val K_BW_EMAIL = "bw_email"
@@ -85,6 +86,11 @@ object Prefs {
 
     fun setClipClearSec(ctx: Context, sec: Int) =
         sp(ctx).edit().putInt(K_CLIP_CLEAR_SEC, ClipClear.clearSec(sec)).apply()
+
+    /** 待清除的敏感剪贴板触发时刻（SystemClock.elapsedRealtime 毫秒，0=无记录） */
+    fun clipPendingUntil(ctx: Context): Long = sp(ctx).getLong(K_CLIP_PENDING, 0L)
+
+    fun setClipPendingUntil(ctx: Context, v: Long) = sp(ctx).edit().putLong(K_CLIP_PENDING, v).apply()
 
     val CLIP_CLEAR_OPTIONS = listOf(15, 30, 45, 90)
 

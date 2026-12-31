@@ -1,3 +1,16 @@
+# PassVault v1.17.35
+
+修复 Android 复制敏感内容（密码/验证码/私钥）后在「设置 → 强行停止」里停掉 App 时剪贴板明文不再被清除（AlarmManager 被系统取消，进程也不再运行）。
+
+## 修复
+
+- **强行停止后剪贴板明文残留**：`copySensitive` 只靠主线程 Handler + AlarmManager 清除；force-stop 进入 stopped state 后系统取消 alarm，45 秒后剪贴板仍保留验证码/密码明文（16384 实测：复制动态码 374915 → `am force-stop` → 等 47 秒 → 重启解锁粘贴仍是 374915）。现在复制时把应清除的单调时钟时刻记到 `Prefs.clip_pending_until`，每次回前台 `resumePendingClipClear`：已到期立即清（只清 label=PassVault 的内容），未到期重新排程 Handler + Alarm；清除路径（Handler / 广播 / 锁库清空）都会清掉记录。
+
+## 测试
+
+- Android 单测 418 → 419 项全过：`ClipClearTest` 新增 1 项（`pendingAction`：无记录 -1、到期 0、未到期返回剩余毫秒、重启回绕/异常大值 0）。修前红：`Unresolved reference 'pendingAction'` 编译失败。
+- 16384 实测：复制动态码 → `am force-stop` → 等 47 秒 → 重启解锁 → 搜索框粘贴为空（修复前粘贴出 374915）。
+
 # PassVault v1.17.34
 
 修复三处 Android 问题：本机存储写失败（只读/写满）时保存无明确提示、压缩炸弹 KDBX 导入 OOM 闪退、Bitwarden 两步验证码输错提示误导。
