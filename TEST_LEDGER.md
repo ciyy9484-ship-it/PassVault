@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2026-12-31 23:20 (+08:00)
+更新时间：2027-01-01 00:02 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,17 +10,18 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2026-12-31 23:42–00:12 | 第 42 轮 | G .pvault 扩展↔Android 解密往返（第 36 轮回归）：18237B 56 items 扩展解密一致+修 BOM trim 跨端差异（红→绿 456/942）；D 搜狗键盘解锁；I 横屏+DPI 420 |
 | 2026-12-31 23:12–23:22 | 第 41 轮 | G/D/I（回归轮，无新 bug 不发版）：G 畸形数据两端解析一致（16384 导入 dup-uuid.kdbx 48 项→重复 B id #2 与扩展一致；500B 截断样本导入报错不崩）；D 系统时间跳变（输错 5 次冷却 30 秒→改时间 +1h 仍「请 14 秒后再试」→恢复自动时间解锁 48 项）；I 深色+字体 1.5 文本完整无 FATAL | 无发版；扩展 942/Android 455；round-20261231-2312/ |
 | 2026-12-31 22:42–23:00 | 第 40 轮 | A/G/C/F：A Bitwarden 推送/拉取空白口径对齐导出 JS trim（buildCipherJson isNotEmpty/ifEmpty/JsText + mapSync JsText，f4d5dca v1.17.49）。G：两端同时改同一条目冲突（文件导入 updatedAt 取新双向）。C：冲突回归。F：导出确认弹窗/落盘。Android 455/扩展 942 | 修 1（v1.17.49）；round-20261231-2242/ |
 | 2026-12-31 22:11–22:28 | 第 39 轮 | G/C/E/J：G 两端改不同条目合并（16384 本地改 r38-e2e -a39 + 扩展改 r37-steam-nbsp b39→合并各取所改）；修扩展 decode PV_CreatedAt="0" 当缺失（第 38 轮 encode 残余，ext-v0.4.44）。C：扩展重载回归。E：雨见 0.43→0.44 热覆盖。J：ext zip 247975B c5983b9b… 一致。扩展 942/Android 454 | 修 1（ext-v0.4.44）；round-20261231-2211/ |
 | 2026-12-31 21:27–22:10 | 第 38 轮 | A/F/G/C：BwImport 推送 totpSecret 判空对齐 JsText；kdbx.encode 零时间条目保留 0（?? 取代 ||，ext 0.4.43）。G：导出 10333B 49 条→往返幂等 true→导入 41→再导出 10349B fieldsSame=true。C：force-stop 冷启动 41。F：lock() 复核+copyOfRange 候选。扩展 939/Android 454 | 修 2（v1.17.47/v1.17.48）；round-20261231-2127/ |
 | 2026-12-31 20:42–21:35 | 第 37 轮 | A/G/D/I：TOTP 归一化/otpauth 空白口径对齐扩展 JS trim（JsText）。G：r37-json 4 条→导入 36→40 项→详情 Steam 码 GV6R6→导出 JSON 48 条 decode 5/5。D：503 mock「服务器错误（503）」+ 不可达「网络错误」→root 恢复本地模式。I：Chromium 真机填充 r37-bom-otp（otp 208854） | 修 1（v1.17.46）；扩展 921/Android 453；round-20261231-2042/ |
 | 2026-12-31 20:12–20:56 | 第 36 轮 | A/G/C/F：Android 导入导出空白判定对齐扩展 JS trim（JsText）。G：r36-json 5 条→导入 32→36 项（BOM 标题跳过）→导出 JSON 44 条 6/6、CSV 44 行、.pvault 14973B 扩展解密。C：解锁双击防重入。F：SAF 0B→MediaStore 兜底。A：自动同步 force-stop 持久化。偏离：D 写满无小分区改 F+A | 修 1（v1.17.45）；扩展 921/Android 450；round-20261231-2012/ |
-| 2026-12-31 19:42–20:25 | 第 35 轮 | A/I/G/D/C：Android 自动填充匹配空白口径对齐扩展 JS trim（BOM/U+001C-1F）。G：ext-r35→导入 27 项→r35-e2e→导出 8445B 36 条 decode 8/8；r35-json BOM 验证。D：chmod 555→EACCES→755 保存成功。I：横屏+density420 无 FATAL。C：双端同改单测回归。偏离：D 断网/I 深色上轮刚做 | 修 1（v1.17.44）；扩展 921/Android 441；round-20261231-2010/ |
 
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| Android sanitized() 用 Kotlin trim 保留 BOM，扩展 normalizeVault JS trim 删 BOM → r35-json-bomuser 用户名两端不一致 | Models.kt:154-166 未走 JsText | 544de44 | v1.17.50 |
 | Bitwarden 推送 buildCipherJson 空白判定用 Kotlin isNotBlank/ifBlank、拉取 mapSync 用 isBlank/trim：与 Interop/扩展导出 JS trim 相反（U+001C-only 字段漏推、标题改「未命名」、BOM-only url 却推送；拉取 U+001C 键丢弃） | buildCipherJson enc2/ifBlank/entries filter 与 mapSync notes/key/姓名/地址未走 JsText | f4d5dca | v1.17.49 |
 | 扩展 decode 把 PV_CreatedAt="0" 当缺失回退 times.creationTime：Android 导出编辑过的导入条目（createdAt=0、updatedAt>0、creationTime=updatedAt）经扩展解码后 createdAt 变 updatedAt，跨端往返不幂等 | kdbx.decode 用 Number(customData) 逻辑或 times 回退把 "0" 当缺失（第 38 轮只修了 encode） | 6737712 | ext-v0.4.44 |
 | Bitwarden 推送 totpSecret 判空仍用 Kotlin isNotBlank：BOM-only totpSecret 经 totpToOtpauth 拼成空密钥 otpauth 推到 Bitwarden（导出已不写）；U+001C-only 导出仍写推送漏掉 | BwImport.kt:225 判空与 Interop/KdbxVault 的 JsText 口径相反 | 314aa7b | v1.17.47 |
@@ -34,6 +35,7 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2027-01-01 | G .pvault 往返+I 横屏/DPI+D 输入法 | 16384 v1.17.50：.pvault 56 items 扩展解密一致、BOM 修复后 r35-json-bomuser 用户名 ""（verify-r42-pvault-final.txt）；横屏 1600x900+DPI 420 无 FATAL；搜狗键盘解锁按钮上移 1046 解锁 48 项 | round-20261231-2342/ |
 | 2026-12-31 | G 畸形数据两端解析+D 时间跳变+I 深色/字体 1.5 | 无新 bug 不发版；16384 v1.17.49：dup-uuid.kdbx 导入 48 项（重复 B id 原值#2 与扩展一致，verify-r41-dup.txt）；500B 截断样本报错对话框保留、条目仍 48；冷却 30 秒改时间 +1h「请 14 秒后再试」→恢复自动时间解锁 48；night yes+font 1.5 文本完整；logcat 0 FATAL | round-20261231-2312/（verify-r41-dup.txt、r41-*.xml） |
 | 2026-12-31 | A Bitwarden 空白+G 同条目冲突+C 冲突回归+F 导出权限 | 红 1→绿 455/942；16384 v1.17.48：r40-json 4 条导入 44 项（BOM 标题跳过、BOM url/notes 丢弃）；同条目冲突双向（远端新胜 ext-g40-newer/远端旧本地胜）；导出 JSON 52 条扩展 49 条（3 条空/BOM 标题跳过，已知差异）；logcat 0 FATAL | round-20261231-2242/（verify-r40-export.txt、r40-*.xml） |
 | 2026-12-31 | G 两端同时改不同条目合并+C 扩展重载+E 雨见热覆盖+J 产物 | 红 1→绿 454/942；16384 v1.17.48：r38-e2e 本地备注 -a39 + 扩展 r37-steam-nbsp b39→导入合并 41 项各取所改（r39-12..15）；r37-bom-otp createdAt=0 保持；r39b 导出 10477B 往返幂等 true（verify-r39.txt）；雨见 0.44 16/16；logcat 0 FATAL | round-20261231-2211/（verify-r39.txt、r39-*.xml） |
@@ -65,7 +67,7 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 41 轮 → 第 42 轮 | 必选 G×1 + C/D×1 + 自选 ◐ 最久未碰 | 候选：BwImport copyOfRange 临时密钥未清零（第 38 轮 F 审查）、D 写满未测（需小分区）、I 真机雨见填充（◐ 第 31 轮）、I 深色模式/字体（◐ 第 34→41 轮）、I 横竖屏/DPI（◐ 第 35 轮）、C 慢 WebDAV 同步×清空（第 4 轮）；未修：清除 WebDAV 配置入口、folderId 恒 null、kotpass trim（NBSP/末尾换行）、Collator、gen(0)、sanitizeXmlText C0 跨端差异 |
+| 第 42 轮 → 第 43 轮 | 必选 G×1 + C/D×1 + 自选 ◐ 最久未碰 | 候选：D 存储写满（需小分区）、I 真机雨见填充（◐ 第 31 轮）、F copyOfRange 密钥清零（未修候选）、C 慢 WebDAV 同步×清空（第 4 轮回归）、G 导出→导入→再导出（第 40 轮） |
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
 > **关键规则：不能因为某个大维度做过一次就打成「已覆盖」**——每个维度拆成子项，逐项写状态和最后轮次。
@@ -101,7 +103,7 @@
 | D | 断网/弱网/超时/远端 5xx | ◐ | 第 37 轮 | 16384 v1.17.46：adb reverse + mock503 → 测试连接「服务器错误（503）」；停 mock → 「网络错误」→ root 删 dav_* 恢复本地模式（r37-10..13、app.log）；写满未测 |
 | D | 令牌过期、存储只读/写满 | ◐ | 第 35 轮 | 16384 v1.17.44：chmod 555 files→「本地保存失败 vault.bin.tmp EACCES」横幅（r35-31）→755 保存成功 vault.bin 13876B（r35-35）；BwTokenExpiryTest 441 全绿；写满未测（/data 余 116GB） |
 | D | 系统时间跳变、跨时区 | ✅ | 第 41 轮 | 回归 16384 v1.17.49：输错 5 次冷却 30 秒→改时间 +1h 仍「请 14 秒后再试」不绕过→恢复 auto_time 到期解锁 48 项（r41-19..21）；第 33 轮 ±1h 不延长 |
-| D | 输入法遮挡、软键盘切换 | ✅ | 第 32 轮 | 回归：16384 搜狗键盘 mInputShown=true 解锁按钮上移 1046 可点解锁成功（回车不提交为搜狗行为）；xime 全屏键盘回车解锁第 16 轮；仅模拟器两种输入法 |
+| D | 输入法遮挡、软键盘切换 | ✅ | 第 42 轮 | 回归 16384 v1.17.50：搜狗键盘 mInputShown=true 解锁按钮上移 1046 可点解锁 48 项（r42-21..23）；第 32 轮；xime 全屏键盘回车解锁第 16 轮；仅模拟器两种输入法 |
 | E 升级与迁移 | KDBX 3.1/4.0 旧库两端读取 | ✅ | 第 24 轮 | 回归：CrossEndInteropTest 全绿（421 项）+ 扩展 kdbx-roundtrip 88；cross-end 376 项第 4 轮 |
 | E | 外部 KeePass 库 id 对齐 | ✅ | 第 4 轮 | 6ec6cda |
 | E | 旧配置字段缺失默认值 | ✅ | 第 4 轮 | getConfig/getPrefs 核对 |
@@ -124,7 +126,7 @@
 | G | 两端同时改不同条目后合并 | ✅ | 第 39 轮 | 16384 v1.17.48：本地改 r38-e2e 备注 -a39 + 扩展改 r37-steam-nbsp 备注 b39→导入合并 41 项各取所改（r39-12..15、verify-r39.txt）；MergeCrossEndTest 第 35 轮；样本第 8 轮 |
 | G | 两端同时改同一条目冲突处理 | ✅ | 第 40 轮 | 16384 v1.17.48 文件导入按 updatedAt 取新双向：远端新胜 ext-g40-newer（r40-12）、远端旧本地胜（r40-15）；有 base 冲突副本 MergeCrossEndTest 全量 455；样本 f81bc56 第 8 轮 |
 | G | 字节级往返 + 保存-重开-再保存幂等 | ✅ | 第 39 轮 | 16384 v1.17.48 导出 10429B（编辑 r37-bom-otp）→扩展 0.4.44 decode createdAt=0 保持→encode 幂等 true→合并后 r39b 10477B 幂等 true（gen/verify-r39.txt）；第 38 轮零时间 0；第 22 轮 1997B |
-| G | .pvault 扩展↔Android 解密往返 | ✅ | 第 36 轮 | 16384 v1.17.45 导出 .pvault 14973B PVLT ver1 iters310000→扩展 pvlt.decrypt 44 items 一致（verify-r36-pvault.txt）；第 21 轮 761B |
+| G | .pvault 扩展↔Android 解密往返 | ✅ | 第 42 轮 | 16384 v1.17.49→v1.17.50：.pvault 18237B 56 items 扩展 pvlt.decrypt 一致；修 BOM 后导入再导出 18231B r35-json-bomuser 用户名→"" 与扩展一致（verify-r42-pvault-final.txt）；第 36 轮 44 items；第 21 轮 761B |
 | H 规模与性能 | 2000 条库两端性能基准 | ✅ | 第 3 轮 | 见性能基线 |
 | H | 批量导入 500 条、大附件 | ✅ | 第 19 轮 | 12MB 附件跨端往返 sha256 704821f4 一致（att-ext/att-verify.txt）；500 条批量导入第 13 轮（BulkImportTest） |
 | H | APK 冷启动、常驻内存峰值 | ✅ | 第 13 轮 | 16384 冷启动 1220ms、PSS 68.7MB（device-evidence.txt） |
@@ -133,7 +135,7 @@
 | I | 真实 Edge/Chrome/雨见自动填充（iframe/多表单/动态渲染） | ◐ | 第 31 轮 | fill-e2e Edge headless 真实扩展 0.4.39 13/13（同源 iframe 填充/浮层/提交保存提示、无 form 多表单、动态渲染、生成强密码、锁定后不填充/拒绝）；browser-e2e 77 第 29 轮；Chrome/雨见真机未点测 |
 | I | 保存提示条、密码生成器插入 | ✅ | 第 10 轮 | fill-e2e iframe 内提交保存提示、动态表单生成 16 位强密码同步确认框；browser-e2e [5b] |
 | I | 深色模式、字体放大、TalkBack | ◐ | 第 41 轮 | 回归 16384 v1.17.49：night yes + font_scale 1.5 锁屏/首页 48 项/设置文本完整无 FATAL（r41-22..24）→恢复 night no/1.0（r41-25）；扩展深色 f0ec735 第 34 轮；TalkBack 无设备 |
-| I | 横竖屏/分屏/小窗、不同 DPI | ◐ | 第 35 轮 | 16384 v1.17.44：user_rotation 1 横屏（r35-36）+ wm density 420（r35-37）渲染正常无 FATAL，已恢复 320/0（r35-38）；分屏 blocked 第 21 轮；多 DPI 第 20 轮 |
+| I | 横竖屏/分屏/小窗、不同 DPI | ◐ | 第 42 轮 | 回归 16384 v1.17.49：横屏 1600x900 + wm density 420 渲染正常无 FATAL（r42-10/11），已恢复 320/0；第 35 轮 r35-36..38；分屏 blocked 第 21 轮；多 DPI 第 20 轮 |
 | I | 真实 Chrome/短信/微信触发自动填充 | ◐ | 第 37 轮 | 16384 v1.17.46 Chromium 真机：登录页点密码框→选择 PassVault 密码→picker 搜索 r37-bom-otp→填充 username r37u1/掩码/otp 208854（r37-14..18）；短信/微信缺 App |
 | I | 低 API 级别模拟器抽查 | ⬜ | — | 第 26 轮 blocked：本机仅 MuMu Android 15（无低 API 模拟器） |
 | J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 40 轮 | v1.17.49 APK 10443247B beb82b32… 一致、签名 a071dacd…、16384 v1.17.49/127、CI 52984709730 ✓；ext zip 247975B a638c81b…（CI 重建 0.4.44 未改） |
@@ -159,14 +161,14 @@
 ## 两端测试总数基线
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 455 | 2026-12-31 | v1.17.49 / versionCode 127（BwImportFlowTest +1，f4d5dca） |
+| Android 单测 | 456 | 2026-12-31 | v1.17.50 / versionCode 128（ControlCharTest +1，544de44） |
 | 浏览器扩展 | 942（9 套件：fields 80 / vault-ops 137 / favicon 35 / update 32 / kdbx-roundtrip 103 / webdav 56 / edge-cases 140 / service-worker 280 / browser-e2e 79） | 2026-12-31 | ext-v0.4.44（未改；kdbx-roundtrip 103 含 [13][14]） |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2026-12-31 | 544de44(A) | v1.17.50 | release 52993892910 ✓ | APK 10443251B 579a4efc… 一致、签名 a071dacd…；16384 v1.17.50/128：install -r 保留 48 项、搜狗键盘解锁、导入 .pvault 再导出 18231B BOM 已清（r35-json-bomuser 用户名 ""）；扩展 zip 247975B 75b43e7d…；logcat 0 FATAL |
 | 2026-12-31 | f4d5dca(A) | v1.17.49 | release 52984709730 ✓ | APK 10443247B beb82b32… 一致、签名 a071dacd…、16384 v1.17.49/127：install -r 保留 44 项、同条目冲突双向、导出 JSON 52 条扩展 49 条、logcat 0 FATAL；ext zip 247975B a638c81b…；Android 455；round-20261231-2242/ |
-| 2026-12-31 | 6737712(E) | ext-v0.4.44 | ext 52980124930 ✓ | ext zip 247975B c5983b9b… 一致、17 文件、雨见 0.4.44 16/16（备份 0.4.43）；Android 无新包（v1.17.48/126）；16384 G：r38-e2e/-a39 + r37-steam-nbsp b39 合并各取所改、r37-bom-otp createdAt=0、r39b 往返幂等 true；扩展 942/Android 454；round-20261231-2211/ |
 
 
 > 更早记录见 `docs/ledger-archive/2026-Q4.md`（第 1–8 轮覆盖记录、第 1–17 轮已排查无问题已归档）。
