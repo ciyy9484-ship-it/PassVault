@@ -1,5 +1,5 @@
 {
- "generatedBy": "browser-ext 0.4.29 src/lib/totp.js",
+ "generatedBy": "browser-ext 0.4.41 src/lib/totp.js",
  "cases": [
   {
    "secret": "JBSWY3DPEHPK3PXP",
@@ -630,6 +630,86 @@
    "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&secret=GEZDGNBVGY3TQOJQ",
    "at": 4102444800,
    "code": "149829"
+  },
+  {
+   "secret": "otpauth://totp:abc/l?secret=%ZZ",
+   "at": 1700000000,
+   "code": "372073"
+  },
+  {
+   "secret": "otpauth://Steam:user?secret=JBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "otpauth://totp/label#frag?secret=JBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "steam://abc-def_ghij",
+   "at": 1700000000,
+   "code": null
+  },
+  {
+   "secret": "steam://abc\tdefg",
+   "at": 1700000000,
+   "code": null
+  },
+  {
+   "secret": "steam://abcdefg",
+   "at": 1700000000,
+   "code": "23354"
+  },
+  {
+   "secret": "steam://MDEyMzQ1Njc4OWFiY2RlZg",
+   "at": 1700000000,
+   "code": "8CNXV"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=%41BC",
+   "at": 1700000000,
+   "code": "501315"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=AB%20CD%ZZ",
+   "at": 1700000000,
+   "code": "332250"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSW%20Y3DP",
+   "at": 1700000000,
+   "code": "229775"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSW+Y3DP",
+   "at": 1700000000,
+   "code": "229775"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&secret=GEZDGNBVGY3TQOJQ",
+   "at": 1700000000,
+   "code": "017492"
+  },
+  {
+   "secret": "otpauth://totp/r33-ext-steamlabel?secret=JBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "otpauth://totp/My Steam:alice?secret=JBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "324550"
+  },
+  {
+   "secret": "otpauth://totp/Steam Guard:alice?secret=JBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "2KM2P"
+  },
+  {
+   "secret": "otpauth://totp/Steam?secret=JBSWY3DPEHPK3PXP",
+   "at": 1700000000,
+   "code": "2KM2P"
   }
  ],
  "remaining": [

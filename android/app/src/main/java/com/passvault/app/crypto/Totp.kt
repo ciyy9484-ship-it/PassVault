@@ -14,6 +14,7 @@ object Totp {
     private const val STEAM_PREFIX = "steam://"
     private const val STEAM_ALPHABET = "23456789BCDFGHJKMNPQRTVWXY"
     private const val STEAM_DIGITS = 5
+    private val STEAM_LABEL = Regex("^steam([:\\s]|$)", RegexOption.IGNORE_CASE)
 
     fun base32Decode(s: String): ByteArray {
         val clean = s.uppercase().replace("=", "").replace(Regex("\\s+"), "")
@@ -56,8 +57,9 @@ object Totp {
             val rawLabel = t.substringBefore('?').substringBefore('#').drop(10).substringAfter('/', "")
             // label 与参数一样做 URL 解码（扩展端 decodeURIComponent）：`%53team:user` 也是 Steam 令牌；非法编码保留原文
             val label = runCatching { java.net.URLDecoder.decode(rawLabel, "UTF-8") }.getOrDefault(rawLabel)
-            // issuer=Steam 的 otpauth 码同样按 Steam 令牌处理
-            if (issuer.equals("Steam", true) || label.contains("Steam", true)) {
+            // issuer=Steam 或 label 以 Steam:/Steam /仅 Steam 开头的 otpauth 码按 Steam 令牌处理；
+            // 仅子串包含 steam（如标题「r33-ext-steamlabel」）的普通 TOTP 条目不能误判
+            if (issuer.equals("Steam", true) || STEAM_LABEL.containsMatchIn(label)) {
                 return STEAM_PREFIX + secret
             }
             return secret

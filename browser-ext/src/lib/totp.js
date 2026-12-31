@@ -36,8 +36,11 @@
 
   function base64Decode(input) {
     try {
-      const clean = String(input || '').replace(/\s+/g, '');
-      const binary = atob(clean.replace(/-/g, '+').replace(/_/g, '/'));
+      const clean = String(input || '');
+      // 与 Android java.util.Base64.getDecoder() 一致：只接受标准字母表与末尾 padding，
+      // 拒绝 URL-safe 字符（- _）与内部空白（atob 会忽略空白，这里先按字符集拦掉）
+      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) return new Uint8Array(0);
+      const binary = atob(clean);
       const out = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
       return out;
@@ -46,37 +49,49 @@
     }
   }
 
-  /** otpauth://totp/...?secret=XXX → 裸 secret；steam:// 原样保留；issuer=Steam 或 Steam: 标签的 otpauth 转 steam://（对齐 Android 端） */
+  /** 参数值解码：与 Android URLDecoder.decode 一致（+ 变空格、%XX 解码；非法编码保留原文） */
+  function decodeParam(v) {
+    try {
+      return decodeURIComponent(String(v).replace(/\+/g, ' '));
+    } catch (_) {
+      return String(v);
+    }
+  }
+
+  /**
+   * otpauth://totp/...?secret=XXX → 裸 secret；steam:// 原样保留；issuer=Steam 或 Steam: 标签的 otpauth 转 steam://。
+   * 手工解析 query/label（不依赖 new URL：畸形 authority 时 new URL 会抛异常），逐条对齐 Android Totp.normalizeSecret：
+   * - query = ? 之后、# 之前（# 在 ? 前时忽略 #），按 & 拆，key 小写，重复 key 取后者
+   * - label = ?/# 之前去掉 otpauth:// 后第一个 / 之后的部分；无 / 视为空
+   * - secret 去掉所有空白；非法百分号编码保留原文
+   */
   function otpauthToSecret(raw) {
     const t = String(raw || '').trim();
-    if (/^steam:\/\//i.test(t)) return t.replace(/\s+/g, '');
+    if (/^steam:\/\//i.test(t)) return t.replace(/ /g, '');
     if (!/^otpauth:\/\//i.test(t)) return t;
+    const q = t.indexOf('?');
+    const h = t.indexOf('#');
+    let query = '';
+    if (q >= 0) query = t.slice(q + 1, h > q ? h : t.length);
     let secret = '';
-    let isSteam = false;
-    try {
-      const url = new URL(t);
-      // 参数名大小写不敏感（?SECRET= / ?Issuer= 也要认，对齐 Android 端）
-      let s = '';
-      let issuer = '';
-      for (const [k, v] of url.searchParams) {
-        const key = k.toLowerCase();
-        if (key === 'secret') s = v;
-        else if (key === 'issuer') issuer = v;
-      }
-      secret = s ? s.replace(/\s+/g, '') : '';
-      let label = url.pathname.replace(/^\//, '');
-      try {
-        label = decodeURIComponent(label);
-      } catch (_) {
-        /* 保留原始 label */
-      }
-      isSteam = issuer.toLowerCase() === 'steam' || /steam/i.test(label);
-    } catch (_) {
-      const m = /[?&]secret=([^&]+)/i.exec(t);
-      secret = m ? decodeURIComponent(m[1]).replace(/\s+/g, '') : '';
-      isSteam = /steam/i.test(t);
+    let issuer = '';
+    for (const part of query.split('&')) {
+      const i = part.indexOf('=');
+      if (i <= 0) continue;
+      const key = part.slice(0, i).toLowerCase();
+      const value = decodeParam(part.slice(i + 1));
+      if (key === 'secret') secret = value;
+      else if (key === 'issuer') issuer = value;
     }
+    secret = secret.replace(/\s+/g, '');
     if (!secret) return '';
+    let head = q >= 0 ? t.slice(0, q) : t;
+    const hh = head.indexOf('#');
+    if (hh >= 0) head = head.slice(0, hh);
+    const path = head.slice(10);
+    const slash = path.indexOf('/');
+    const label = decodeParam(slash >= 0 ? path.slice(slash + 1) : '');
+    const isSteam = issuer.toLowerCase() === 'steam' || /^steam([:\s]|$)/i.test(label);
     return isSteam ? 'steam://' + secret : secret;
   }
 

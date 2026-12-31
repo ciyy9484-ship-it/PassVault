@@ -345,6 +345,28 @@ async function main() {
   const bareSteam = await totp.code('steam://JBSWY3DPEHPK3PXP', 1700000000);
   assert(steamCode === bareSteam && steamCode.length === 5 && /^[23456789BCDFGHJKMNPQRTVWXY]+$/.test(steamCode), 'Steam otpauth 生成 5 位 Steam 字母码: ' + steamCode);
 
+  // 畸形/边界 otpauth 与 Steam Base64 对齐 Android Totp.normalizeSecret（手工解析，不再依赖 new URL）
+  assert(totp.otpauthToSecret('otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&secret=GEZDGNBVGY3TQOJQ') === 'GEZDGNBVGY3TQOJQ', '重复 secret 取后者（对齐 Android toMap）');
+  assert(totp.otpauthToSecret('otpauth://totp/x?secret=JBSW%20Y3DP') === 'JBSWY3DP', 'secret 百分号编码解码后去空白（对齐 Android URLDecoder）');
+  assert(totp.otpauthToSecret('otpauth://Steam:user?secret=JBSWY3DPEHPK3PXP') === 'JBSWY3DPEHPK3PXP', '无 / 路径的 otpauth（Steam:user 在 authority 位）不按 Steam 处理');
+  assert((await totp.code('otpauth://Steam:user?secret=JBSWY3DPEHPK3PXP', 1700000000)) === '324550', 'otpauth://Steam:user?... 生成 6 位数字码（对齐 Android）');
+  assert((await totp.code('otpauth://totp/label#frag?secret=JBSWY3DPEHPK3PXP', 1700000000)) === '324550', 'fragment 在 ? 前仍能取 secret（对齐 Android）');
+  let malformedCode = null;
+  try {
+    malformedCode = await totp.code('otpauth://totp:abc/l?secret=%ZZ', 1700000000);
+  } catch (e) {
+    malformedCode = 'THROW ' + ((e && e.message) || e);
+  }
+  assert(typeof malformedCode === 'string' && /^[0-9]{6}$/.test(malformedCode), '畸形 otpauth secret=%ZZ 返回 6 位码不抛异常: ' + malformedCode);
+  assert((await totp.code('steam://abc-def_ghij', 1700000000)) === null, 'Steam URL-safe Base64 字符按 Android 口径拒绝（null）');
+  assert((await totp.code('steam://abc\tdefg', 1700000000)) === null, 'Steam Base64 内部 tab 按 Android 口径拒绝（null）');
+
+  // 普通 TOTP 条目标题含 steam 子串（导出 otpauth label 用标题）不能被误判成 Steam 令牌
+  assert(totp.otpauthToSecret('otpauth://totp/r33-ext-steamlabel?secret=JBSWY3DPEHPK3PXP') === 'JBSWY3DPEHPK3PXP', '标题含 steam 子串（非 Steam: 前缀）不按 Steam 处理');
+  assert((await totp.code('otpauth://totp/r33-ext-steamlabel?secret=JBSWY3DPEHPK3PXP', 1700000000)) === '324550', '标题含 steam 子串的 otpauth 生成 6 位数字码');
+  assert(totp.otpauthToSecret('otpauth://totp/My Steam:alice?secret=JBSWY3DPEHPK3PXP') === 'JBSWY3DPEHPK3PXP', 'label 中间含 Steam 不按 Steam 处理');
+  assert(totp.otpauthToSecret('otpauth://totp/Steam?secret=JBSWY3DPEHPK3PXP') === 'steam://JBSWY3DPEHPK3PXP', 'label 恰为 Steam 仍按 Steam 处理');
+
   console.log(`\n${failed === 0 ? '✓' : '❌'} vault-ops: ${passed} 通过, ${failed} 失败`);
   process.exit(failed === 0 ? 0 : 1);
 }

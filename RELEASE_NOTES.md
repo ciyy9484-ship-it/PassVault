@@ -1,3 +1,31 @@
+# PassVault v1.17.42
+
+TOTP 标题含 `steam` 子串的普通条目不再被误判为 Steam 令牌（与扩展 0.4.41 对齐）：`Totp.normalizeSecret` 的 label 判定从「包含 Steam」收紧为「以 `Steam:` / `Steam ` 开头或恰为 `Steam`」，`issuer=Steam` 不变。
+
+## 修复
+
+- **标题含 `steam` 子串的普通 TOTP 条目导出→导入后变 Steam 5 位码**：`Totp.normalizeSecret` 用 `label.contains("Steam", true)` 判断 Steam 令牌，而导出 KDBX 时 `totpToOtpauth` 用条目标题做 label（`otpauth://totp/<标题>?secret=...`）；标题如 `r33-ext-steamlabel`、`My Steam notes` 的普通 6 位 TOTP 条目经导出→再导入后被归一化成 `steam://`，生成 5 位 Steam 字母码（16384 实测：导入显示 6 位数字码，导出后扩展 decode 变 5 位码）。现在仅 `issuer=Steam` 或 label 以 `Steam:`/`Steam ` 开头（或恰为 `Steam`）才按 Steam 令牌处理，与扩展 0.4.41 的 `/^steam([:\s]|$)/i` 逐字对齐。
+
+## 测试
+
+- Android 单测 438 → 439 项全过：`TotpSteamTest` 新增 `title containing steam substring is not a steam token`（修前红：`ComparisonFailure`；修后绿）。
+- 跨端样本 `totp-cases.json` 138 → 142 条（新增 `r33-ext-steamlabel`、`My Steam:alice`、`Steam Guard:alice`、`Steam` 四条），`CrossEndTotpTest` 142 条逐条一致。
+
+# PassVault v0.4.41
+
+TOTP 畸形 otpauth URI 与 Steam Base64 解析对齐 Android，且标题含 `steam` 子串的普通条目不误判 Steam：扩展 `totp.js` 改手工解析 query/label（不再依赖 `new URL`），`code()` 对畸形密钥不再抛异常；Steam Base64 严格按标准字母表解码。
+
+## 修复
+
+- **畸形 `otpauth://` URI 两端解析不一致**：`otpauth://Steam:user?secret=...`（无 `/` 路径、label 在 authority 位）扩展 `new URL` 抛异常后走 catch 分支按整串含 `steam` 判成 Steam 令牌（5 位字母码），Android 只看 issuer 与 `/` 后的 label（6 位数字码）；`#` 在 `?` 前（`otpauth://totp/label#frag?secret=...`）扩展把 `?secret=` 当 fragment 得空密钥，Android 仍取到 secret；`secret=%ZZ` 等非法百分号编码扩展 `decodeURIComponent` 抛 `URIError`（`code()` reject，popup 无响应），Android 保留原文继续生成码。现在 `otpauthToSecret` 逐条对齐 Android `Totp.normalizeSecret`：query 取 `?` 后 `#` 前、按 `&` 拆且 key 小写后者覆盖、非法编码保留原文、label 取 `?`/`#` 前去 `otpauth://` 后第一个 `/` 之后（无 `/` 为空）、`steam://` 只去空格。
+- **Steam Base64 解码口径不一致**：扩展 `base64Decode` 把 `-`/`_` 映射为 `+`/`/` 并去空白，Android `java.util.Base64.getDecoder()` 只接受标准字母表（`steam://abc-def_ghij` 扩展出码、Android null；内部 tab 同理）。现在扩展先按 `^[A-Za-z0-9+/]*={0,2}$` 校验再 `atob`。
+- **标题含 `steam` 子串的普通 TOTP 条目被误判为 Steam 令牌**：`otpauthToSecret` 用 `/steam/i.test(label)` 判断 Steam 令牌，而导出 KDBX 时 `toOtpauth` 用条目标题做 label；标题如 `r33-ext-steamlabel`、`My Steam notes` 的普通 6 位 TOTP 条目导出→再导入后被归一化成 `steam://`，生成 5 位 Steam 字母码（16384 实测：导入显示 6 位数字码 `483668`，导出后扩展 decode 变 5 位 `2KM2P`）。现在仅 `issuer=Steam` 或 label 以 `Steam:`/`Steam ` 开头（或恰为 `Steam`）才按 Steam 处理（`/^steam([:\s]|$)/i`），与 Android v1.17.42 对齐。
+
+## 测试
+
+- 扩展 895 → 907 项全过（9 套件）：`vault-ops` 125 → 137，新增 12 项断言（重复 secret 后者覆盖、百分号编码去空白、无 `/` 路径不按 Steam、`#` 在 `?` 前取 secret、`secret=%ZZ` 返回 6 位码不抛、URL-safe Base64 与内部 tab 返回 null、标题含 steam 子串不按 Steam、label 中间含 Steam 不按 Steam、label 恰为 Steam 仍按 Steam）。修前红：第一批 6 失败（127 通过/6 失败）、第二批 3 失败（134 通过/3 失败）；修后绿：137 通过/0 失败。
+- 跨端样本 `totp-cases.json` 126 → 142 条（新增畸形 URI/URL-safe Base64/内部空白/Steam label 边界 16 条，由扩展 0.4.41 生成），Android `CrossEndTotpTest` 142 条逐条一致，Android 单测 439 项全过。
+
 # PassVault v0.4.40
 
 空标题条目的 TOTP URI label 对齐 Android：导出 KDBX 的 `otp`/`TOTP` 字段用 `PassVault`（此前为小写 `passvault`）。

@@ -116,6 +116,18 @@ class TotpSteamTest {
     }
 
     @Test
+    fun `title containing steam substring is not a steam token`() {
+        // 普通 TOTP 条目标题含 steam 子串（导出 otpauth label 用标题）不能被误判成 Steam 令牌
+        assertEquals("JBSWY3DPEHPK3PXP", Totp.normalizeSecret("otpauth://totp/r33-ext-steamlabel?secret=JBSWY3DPEHPK3PXP"))
+        assertEquals("JBSWY3DPEHPK3PXP", Totp.normalizeSecret("otpauth://totp/My Steam:alice?secret=JBSWY3DPEHPK3PXP"))
+        assertEquals(Totp.code("JBSWY3DPEHPK3PXP", 1700000000L), Totp.code("otpauth://totp/r33-ext-steamlabel?secret=JBSWY3DPEHPK3PXP", 1700000000L))
+        // Steam: 前缀 / Steam Guard: 前缀 / 仅 Steam 仍按 Steam 令牌
+        assertEquals("steam://JBSWY3DPEHPK3PXP", Totp.normalizeSecret("otpauth://totp/Steam:alice?secret=JBSWY3DPEHPK3PXP"))
+        assertEquals("steam://JBSWY3DPEHPK3PXP", Totp.normalizeSecret("otpauth://totp/Steam Guard:alice?secret=JBSWY3DPEHPK3PXP"))
+        assertEquals("steam://JBSWY3DPEHPK3PXP", Totp.normalizeSecret("otpauth://totp/Steam?secret=JBSWY3DPEHPK3PXP"))
+    }
+
+    @Test
     fun `standard totp path unaffected by steam support`() {
         // 同一密钥：普通 6 位数字码与 steam 5 位字母码并存
         val six = Totp.code("JBSWY3DPEHPK3PXP", 42L)
