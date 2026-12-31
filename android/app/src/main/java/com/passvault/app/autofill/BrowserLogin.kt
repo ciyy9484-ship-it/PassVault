@@ -184,7 +184,10 @@ internal class BrowserLogin private constructor(
             is LoginDecision.Update -> {
                 val old = items.singleOrNull { it.id == confirmed.id } ?: return null
                 old.copy(fields = LinkedHashMap(old.fields)).apply {
-                    History.record(fields, History.PASSWORD_ACTION, fields["password"])
+                    val oldPassword = fields["password"]
+                    if (History.shouldRecordPasswordChange(type, oldPassword, String(password))) {
+                        History.record(fields, History.PASSWORD_ACTION, oldPassword)
+                    }
                     if (browser != null && browser !in tags) tags = tags + browser
                 }
             }

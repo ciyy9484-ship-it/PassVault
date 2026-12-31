@@ -1,3 +1,18 @@
+# PassVault v1.17.39
+
+Bitwarden JSON/CSV 导出空字段与密码修改历史记录条件对齐扩展端（与扩展 0.4.38 同步）。
+
+## 修复
+
+- **空/空白 TOTP 密钥导出成垃圾 `otpauth://...?secret=` URI**：`Interop.exportBitwardenJson` / `exportCsv` 直接 `totpToOtpauth(f["totpSecret"], ...)`，编辑条目清空 TOTP 字段后 `fields["totpSecret"]` 留着空串，导出 Bitwarden JSON/CSV 就得到 `otpauth://totp/<标题>?secret=`，导入 Bitwarden 会变成空密钥 TOTP。现在与 KDBX 导出/扩展一致：`isNotBlank()` 才导出（空串/空白不导出）。
+- **空串标准字段导出 JSON 口径与扩展不一致**：`username`/`password`/`notes` 为空串时导出 `""`（扩展 `f.x || null` 导出 `null`），note 缺 `content` 导出 `null`（扩展 `''`）。现在统一：空串导出 `null`、note 缺 content 导出 `""`。
+- **密码修改历史记录条件两端不一致**：扩展只在「密码类型 + 旧密码非空 + 新密码非空且不同」时记「修改密码」历史；Android 在编辑页（`pwChanged` 仅比较新旧值）和浏览器保存登录（`BrowserLogin.prepare`）时，首次设置密码（旧空）、清空密码（新空）、非密码类型也记历史（产生 `old=null`/`old=""` 或无意义记录）。现在新增 `History.shouldRecordPasswordChange(type, old, new)` 统一两端规则，编辑页与浏览器保存都按它判断。
+
+## 测试
+
+- Android 单测 427 → 435 项全过：`InteropEmptyFieldsTest`（空/空白 totpSecret 不导出垃圾 URI、空串标准字段导出 null 与扩展一致）、`CrossEndHistoryRuleTest`（历史记录条件 4 组）、`BrowserLoginHistoryTest`（首次设密码不记历史、改密码仍记旧值）。修前红：`InteropEmptyFieldsTest` 2 项 + `CrossEndHistoryRuleTest` 3 项失败。
+- 扩展 881 → 885 项全过（9 套件），`ext-v0.4.38` 已先发。
+
 # PassVault v0.4.38
 
 Bitwarden JSON/CSV 导出导入的空字段口径与 Android 端对齐（同一份库两端导出/导入结果一致）。

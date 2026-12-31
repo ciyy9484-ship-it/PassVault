@@ -99,7 +99,7 @@ object Interop {
             val revision = iso(item.updatedAt)
             when (item.type) {
                 "note" -> BwItem(
-                    id = item.id, type = 2, name = item.title, notes = f["content"],
+                    id = item.id, type = 2, name = item.title, notes = f["content"].orEmpty(),
                     favorite = item.favorite, folderId = folderId,
                     // Bitwarden 的 SecureNoteExport 需要 type（Generic = 0）
                     secureNote = JsonObject(mapOf("type" to JsonPrimitive(0))),
@@ -110,10 +110,11 @@ object Interop {
                 )
                 else -> BwItem(
                     id = item.id, type = 1, name = item.title,
-                    notes = f["notes"], favorite = item.favorite, folderId = folderId,
+                    notes = f["notes"]?.takeIf { it.isNotEmpty() }, favorite = item.favorite, folderId = folderId,
                     login = BwLogin(
-                        username = f["username"], password = f["password"],
-                        totp = f["totpSecret"]?.let { KdbxVault.totpToOtpauth(it, item.title) },
+                        username = f["username"]?.takeIf { it.isNotEmpty() },
+                        password = f["password"]?.takeIf { it.isNotEmpty() },
+                        totp = f["totpSecret"]?.takeIf { it.isNotBlank() }?.let { KdbxVault.totpToOtpauth(it, item.title) },
                         uris = f["url"]?.takeIf { it.isNotBlank() }?.let { listOf(BwUri(uri = it)) },
                     ),
                     fields = exportFieldEntries(item).takeIf { it.isNotEmpty() }?.map { fe ->
@@ -280,7 +281,7 @@ object Interop {
                 else -> listOf(
                     item.tags.firstOrNull().orEmpty(), fav(item.favorite), "login", item.title, f["notes"].orEmpty(), fieldsCol, "0",
                     f["url"].orEmpty(), f["username"].orEmpty(), f["password"].orEmpty(),
-                    f["totpSecret"]?.let { KdbxVault.totpToOtpauth(it, item.title) }.orEmpty(),
+                    f["totpSecret"]?.takeIf { it.isNotBlank() }?.let { KdbxVault.totpToOtpauth(it, item.title) }.orEmpty(),
                 )
             }
             sb.appendLine(row.joinToString(",") { csvEscape(it) })

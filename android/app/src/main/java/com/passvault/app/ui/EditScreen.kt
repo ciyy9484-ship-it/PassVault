@@ -203,7 +203,6 @@ fun EditScreen() {
             }
         }
         // 改动历史只记录密码修改（附旧值）
-        val pwChanged = fields["password"] != item.fields["password"]
         val oldPassword = item.fields["password"]
 
         item.type = type
@@ -219,7 +218,7 @@ fun EditScreen() {
         item.entries.addAll(filledEntries)
         item.tags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
         item.favorite = fav
-        if (!isNew && pwChanged) {
+        if (!isNew && com.passvault.app.data.History.shouldRecordPasswordChange(type, oldPassword, fields["password"])) {
             com.passvault.app.data.History.record(item.fields, com.passvault.app.data.History.PASSWORD_ACTION, oldPassword)
         }
         App.saveItem(item, isNew)

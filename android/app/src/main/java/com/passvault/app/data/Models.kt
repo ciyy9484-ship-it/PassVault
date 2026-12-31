@@ -207,6 +207,10 @@ object History {
 
     fun encode(list: List<HistoryEntry>): String = json.encodeToString(list)
 
+    /** 与扩展端 saveItemIntoVault 一致：只有密码类型、旧密码非空、新密码非空且不同才记「修改密码」历史 */
+    fun shouldRecordPasswordChange(type: String, oldPassword: String?, newPassword: String?): Boolean =
+        type == "password" && !oldPassword.isNullOrEmpty() && !newPassword.isNullOrEmpty() && oldPassword != newPassword
+
     /** 只追加密码修改记录（最新在前，最多保留 MAX 条）；其它动作直接忽略 */
     fun record(fields: MutableMap<String, String>, action: String, old: String? = null) {
         if (action != PASSWORD_ACTION) return
