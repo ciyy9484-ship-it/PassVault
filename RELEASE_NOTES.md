@@ -1,3 +1,15 @@
+# PassVault v0.4.45
+
+扩展 kdbx.decode 保留 ProtectedValue 明文前导 BOM（U+FEFF），与 Android 端一致。
+
+## 修复
+
+- **扩展 kdbx.decode 的 text() 直接调用 kdbxweb `ProtectedValue.getText()`**：kdbxweb 用默认 `TextDecoder` 解码会剥掉明文前导 BOM（U+FEFF），而 Android（kotpass）与 .pvault 保留原值 → Android 导出的 KDBX 里 BOM-only 密码（r35-json-bompw）扩展解码变空、再保存会丢失。改读 `getBinary()` 并用 `TextDecoder('utf-8', { ignoreBOM: true })` 解码，密码 / otp / secret 自定义字段两端一致。
+
+## 测试
+
+- 扩展 942 → 943 项全过：`kdbx-roundtrip` 新增 step15（修前红：`BOM-only 密码解码保留（实际 len=0）`；修后绿：len=1、secret 保留、再保存幂等）。
+
 # PassVault v1.17.50
 
 条目规范化 trim 对齐扩展 normalizeVault（JS trim）：BOM（U+FEFF）两端不再漂移。

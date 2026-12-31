@@ -50,9 +50,16 @@
 
   // ---------- 工具 ----------
 
+  // kdbxweb 的 ProtectedValue.getText() 用默认 TextDecoder 解码，会剥掉明文前导 BOM（U+FEFF）；
+  // Android 端（kotpass）与 .pvault 保留原值，这里读 getBinary() 并用 ignoreBOM 解码对齐两端
+  let protectedTextDecoder = null;
   function text(field) {
     if (field == null) return '';
     if (typeof field === 'string') return field;
+    if (typeof field.getBinary === 'function') {
+      if (!protectedTextDecoder) protectedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
+      return protectedTextDecoder.decode(field.getBinary());
+    }
     if (typeof field.getText === 'function') return field.getText();
     return String(field);
   }

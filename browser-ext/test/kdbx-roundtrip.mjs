@@ -715,6 +715,30 @@ async function step14_zero_created_updated_nonzero() {
   assert(it2.createdAt === 0 && it2.updatedAt === 1798726423911, '再保存往返仍 0/T（幂等）');
 }
 
+async function step15_bom_protected_text() {
+  console.log('\n[15] ProtectedValue 明文前导 BOM（U+FEFF）解码保留');
+  const vault = {
+    app: 'passvault', format: 1, rev: 1, updatedAt: Date.now(),
+    items: [{
+      id: '22222222-3333-4444-8555-666666666666', type: 'password', title: 'r43-bom-protected',
+      favorite: false, tags: [], deleted: false, createdAt: 1700000000000, updatedAt: 1700000000000,
+      fields: { username: 'u', password: '\uFEFF', notes: 'n' },
+      entries: [{ key: 'pin', value: '\uFEFF', secret: true }],
+    }],
+  };
+  const bytes = await kdbx.encode(vault, PASSWORD);
+  const back = await kdbx.decode(bytes, PASSWORD);
+  const it = back.items.find((i) => i.title === 'r43-bom-protected');
+  assert(!!it, '含 BOM 密码条目可解码');
+  assert(it.fields.password === '\uFEFF', 'BOM-only 密码解码保留（实际 len=' + (it.fields.password || '').length + '）');
+  const pin = (it.entries || []).find((e) => e.key === 'pin');
+  assert(pin && pin.value === '\uFEFF' && pin.secret === true, 'BOM-only secret 自定义字段解码保留');
+  const out = await kdbx.encode(back, PASSWORD);
+  const back2 = await kdbx.decode(out, PASSWORD);
+  const it2 = back2.items.find((i) => i.title === 'r43-bom-protected');
+  assert(it2.fields.password === '\uFEFF', '再保存往返 BOM 密码仍保留（幂等）');
+}
+
 async function main() {
   const fs = await import('node:fs');
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -732,6 +756,7 @@ async function main() {
   await step12_empty_title_totp_label();
   await step13_zero_timestamps();
   await step14_zero_created_updated_nonzero();
+  await step15_bom_protected_text();
   console.log('\n全部交叉验证通过 ✅');
 }
 
