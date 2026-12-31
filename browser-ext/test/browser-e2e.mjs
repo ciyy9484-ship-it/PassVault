@@ -380,6 +380,17 @@ async function main() {
       '测试连接',
     );
     assert(true, 'options 测试连接成功');
+    // 深色模式（prefers-color-scheme: dark）适配：options 页跟随系统深色
+    await options.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+    await sleep(150);
+    const optDark = await options.eval(
+      `JSON.stringify({ bg: getComputedStyle(document.body).backgroundColor, card: getComputedStyle(document.querySelector('.card')).backgroundColor, text: getComputedStyle(document.body).color })`,
+    );
+    assert(
+      optDark === JSON.stringify({ bg: 'rgb(18, 18, 18)', card: 'rgb(30, 30, 30)', text: 'rgb(242, 242, 242)' }),
+      'options 页深色模式配色（#121212 / #1e1e1e / #f2f2f2）：' + optDark,
+    );
+    await options.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
 
     console.log('[3] popup 解锁（从 WebDAV 拉取 KDBX）');
     const popup = await openTab('chrome-extension://' + extId + '/popup/popup.html');
@@ -470,6 +481,28 @@ async function main() {
     assert(!!panel, '浮层 .pv-panel 已显示（closed shadow DOM）');
     const itemNode = findNode(root1, (n) => hasClass(n, 'pv-item'));
     assert(!!itemNode, '浮层里有候选条目');
+
+    // 深色模式：closed shadow DOM 里的浮层也要跟随 prefers-color-scheme
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+    await sleep(150);
+    const rootDark = await pierceDoc(page);
+    const darkPanel = findNode(rootDark, (n) => hasClass(n, 'pv-panel'));
+    let panelDark = '';
+    if (darkPanel) {
+      const resolved = await page.send('DOM.resolveNode', { nodeId: darkPanel.nodeId });
+      const st = await page.send('Runtime.callFunctionOn', {
+        objectId: resolved.object.objectId,
+        functionDeclaration:
+          'function() { const s = getComputedStyle(this); return JSON.stringify({ bg: s.backgroundColor, color: s.color }); }',
+        returnByValue: true,
+      });
+      panelDark = st.result.value;
+    }
+    assert(
+      panelDark === JSON.stringify({ bg: 'rgb(30, 30, 30)', color: 'rgb(242, 242, 242)' }),
+      '浮层深色模式配色（#1e1e1e / #f2f2f2）：' + panelDark,
+    );
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
 
     // 已自动填充的账号/密码框再次聚焦不再弹候选面板（避免「填好了又弹一次让我填充」）
     await page.eval(`document.getElementById('username').focus()`);

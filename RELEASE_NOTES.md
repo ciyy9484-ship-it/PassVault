@@ -1,3 +1,15 @@
+# PassVault v0.4.42
+
+扩展深色模式适配补齐：系统/浏览器处于深色模式（`prefers-color-scheme: dark`）时，页面里的填充浮层、保存提示条、密码强度条与设置页（options）跟随深色配色，与 popup 已有的深色主题一致；浅色配色不变。
+
+## 修复
+
+- **深色模式下页面浮层与设置页仍是白底**：popup 已有 `data-theme="dark"` 深色主题，但内容脚本 `content.js` 的 `CSS_TEXT`（closed shadow DOM 里的 `.pv-panel` / `.pv-savebar` / `.pv-strength` 等）与 `options.html` 全部硬编码浅色、没有 `@media (prefers-color-scheme: dark)` 适配；深色网页/系统深色模式下浮层为白底黑字，与 popup 外观不一致。现在 `content.js` 增加深色媒体查询（面板/保存条 `#1e1e1e`、文字 `#f2f2f2`、输入框与按钮 `#2a2a2a`、徽章 `#173326/#3ddc97` 等），`options.html` 改为 CSS 变量并在深色下切换 `#121212/#1e1e1e/#f2f2f2` 等配色；浅色下取值与之前逐项一致。
+
+## 测试
+
+- 扩展 907 → 916 项全过（9 套件）：`browser-e2e` 77 → 79，新增 2 项（Edge headless 用 CDP `Emulation.setEmulatedMedia` 切 `prefers-color-scheme: dark`，断言 options 页 `body/.card/文字` 计算样式为 `rgb(18,18,18)/rgb(30,30,30)/rgb(242,242,242)`、页面 closed shadow DOM 浮层 `.pv-panel` 为 `rgb(30,30,30)/rgb(242,242,242)`；修前红：2 失败，options 仍 `rgb(247,247,247)`、浮层仍 `rgb(255,255,255)`；修后绿：79 通过/0 失败）；`edge-cases` 114 → 121，新增 7 项读取共享跨端样本 `audit-cases.json`，断言弱密码/重复/过期/无 2FA 判定与 Android 一致。
+
 # PassVault v1.17.42
 
 TOTP 标题含 `steam` 子串的普通条目不再被误判为 Steam 令牌（与扩展 0.4.41 对齐）：`Totp.normalizeSecret` 的 label 判定从「包含 Steam」收紧为「以 `Steam:` / `Steam ` 开头或恰为 `Steam`」，`issuer=Steam` 不变。

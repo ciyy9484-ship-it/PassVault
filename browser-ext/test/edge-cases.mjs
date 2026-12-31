@@ -254,6 +254,40 @@ async function main() {
   ]);
   assert(rep2.total === 2 && rep2.reused.length === 1 && rep2.reused[0].length === 2, 'audit 统计重复密码');
   assert(rep2.stale.length === 1 && rep2.no2fa.length === 1, 'audit 统计过期与未绑定 2FA');
+  // 共享跨端样本（Android SecurityAuditTest 读同一份）：emoji 代理对、NBSP/BOM 空白判定两端一致
+  {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const candidates = [
+      path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/audit-cases.json'),
+      path.resolve('android/app/src/test/resources/interop/audit-cases.json'),
+    ];
+    const samplePath = candidates.find((p) => fs.existsSync(p));
+    assert(!!samplePath, '找到共享跨端安全体检样本 audit-cases.json');
+    if (samplePath) {
+      const raw = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+      const r = audit.audit(raw.items, raw.now);
+      const exp = raw.expected;
+      assert(r.total === exp.total, '共享样本 total 一致：' + r.total);
+      assert(
+        JSON.stringify(r.weak.map((i) => i.id)) === JSON.stringify(exp.weak),
+        '共享样本 weak 一致：' + JSON.stringify(r.weak.map((i) => i.id)),
+      );
+      assert(
+        JSON.stringify(r.reused.map((g) => g.map((i) => i.id))) === JSON.stringify(exp.reused),
+        '共享样本 reused 一致：' + JSON.stringify(r.reused.map((g) => g.map((i) => i.id))),
+      );
+      assert(
+        JSON.stringify(r.stale.map((i) => i.id)) === JSON.stringify(exp.stale),
+        '共享样本 stale 一致：' + JSON.stringify(r.stale.map((i) => i.id)),
+      );
+      assert(
+        JSON.stringify(r.no2fa.map((i) => i.id)) === JSON.stringify(exp.no2fa),
+        '共享样本 no2fa 一致：' + JSON.stringify(r.no2fa.map((i) => i.id)),
+      );
+      assert(r.todoCount === exp.todoCount, '共享样本 todoCount 一致：' + r.todoCount);
+    }
+  }
 
   console.log('[7] PVLT 加解密边界');
   const roundtrip = async (text) => pvlt.decrypt('pw-主密码-123', await pvlt.encrypt('pw-主密码-123', text));

@@ -416,6 +416,24 @@ import '../lib/pwgen.js';
     .pv-strength-label { color: #555555; }
     .pv-gen-btn { border: none; background: #3482ff; color: #ffffff; border-radius: 7px; padding: 4px 8px; font-size: 12px; font-family: inherit; cursor: pointer; }
     .pv-gen-btn:hover { filter: brightness(0.96); }
+    @media (prefers-color-scheme: dark) {
+      .pv-panel, .pv-savebar {
+        background: #1e1e1e;
+        color: #f2f2f2;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+      }
+      .pv-brand, .pv-item-title, .pv-savebar-head, .pv-savebar-site { color: #f2f2f2; }
+      .pv-search input { background: #2a2a2a; color: #f2f2f2; }
+      .pv-item:hover, .pv-item:focus { background: #2a2a2a; }
+      .pv-badge { background: #173326; color: #3ddc97; }
+      .pv-btn { background: #2a2a2a; color: #f2f2f2; }
+      .pv-toast { background: #f2f2f2; color: #1a1a1a; }
+      .pv-savebar-msg { color: #3ddc97; }
+      .pv-savebar-msg.error { color: #ff6b6f; }
+      .pv-strength { background: #1e1e1e; border-color: rgba(255, 255, 255, 0.12); color: #f2f2f2; }
+      .pv-meter-seg { background: #3a3a3a; }
+      .pv-strength-label { color: #b0b0b0; }
+    }
   `;
 
   function ensureRoot() {
