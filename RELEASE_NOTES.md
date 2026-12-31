@@ -1,3 +1,16 @@
+# PassVault v1.17.52
+
+KDBX 解码/编码空字段清理对齐扩展 kdbx.js：BOM/NBSP-only 非空字段保留、空串删除，跨端往返一致。
+
+## 修复
+
+- **`KdbxVault.decodeResultInner` 空字段清理用 `isNullOrBlank`/`JsText.isBlank` 删除 BOM/NBSP-only 字段**：扩展 `kdbx.js` decode 只删 `null`/空串（`fields[k] == null || fields[k] === ''`），BOM-only 密码/自定义字段在扩展端解码与再保存都保留（kdbx-roundtrip [15] r43-bom-protected）→ Android 删掉 BOM-only 密码会让两端不一致并丢失密码。改为 `isNullOrEmpty()`（只删空串），`notes`/`totpSecret` 非空判定对齐扩展 `if (notes)`/`if (totpField)`。
+- **`KdbxVault` encode 的 `extra` 用 `filterValues { it.isNotBlank() }`**：Kotlin 把 NBSP/BOM-only 自定义字段当空白丢掉，扩展 encode 只跳过空串（`String(f[k]) === ''`）→ 改为 `isNotEmpty()`；`totpSecret.isNotBlank()` 改 `!JsText.isBlank(totpSecret)` 对齐扩展 `totpSecret.trim()`（BOM/NBSP 算空白不写 otp）。
+
+## 测试
+
+- Android 单测 459 项全过：`InteropJsWhitespaceTest.kdbxDecodeEmptyFieldCleanupMatchesExtensionDecode`（BOM/NBSP-only 字段与 BOM-only 密码保留、空串删除；修前红 1 项；修后绿）。原 1dfe240 的 `kdbxDecodeEmptyFieldCleanupFollowsJsTrim` 断言方向与扩展 decode 行为相反，已改为 `...MatchesExtensionDecode` 并说明理由。
+
 # PassVault v1.17.51
 
 Bitwarden 临时密钥副本用完清零：避免明文 enc/mac 密钥在堆上残留。

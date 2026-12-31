@@ -131,8 +131,9 @@ object KdbxVault {
                 entryMeta[sanitizeXmlText(key)] = CustomDataValue(sanitizeXmlText(value), Instant.ofEpochMilli(item.updatedAt))
             }
             val standard = setOf("username", "password", "url", "notes", "content", "totpSecret")
+            // 对齐扩展 kdbx.js encode 的 extra 过滤（只跳过 null/空串）：NBSP/BOM-only 自定义字段保留
             val extra = f.filterKeys { it !in standard && it != DATA_NOTE_ORDER && it != DATA_ENTRIES }
-                .filterValues { it.isNotBlank() }.toMutableMap()
+                .filterValues { it.isNotEmpty() }.toMutableMap()
             item.noteOrder?.let { extra[DATA_NOTE_ORDER] = it.toString() }
             val totpSecret = f["totpSecret"].orEmpty()
 
@@ -167,7 +168,8 @@ object KdbxVault {
             fields[basicKey(BasicField.Password)] = EntryValue.Encrypted(EncryptedValue.fromString(f["password"].orEmpty()))
             fields[basicKey(BasicField.Url)] = EntryValue.Plain(f["url"].orEmpty())
             fields[basicKey(BasicField.Notes)] = EntryValue.Plain(notes)
-            if (totpSecret.isNotBlank()) {
+            // 对齐扩展 kdbx.js encode：`if (totpSecret.trim())`（JS trim：BOM/NBSP 算空白，U+001C–1F 不算）
+            if (!JsText.isBlank(totpSecret)) {
                 val isSteam = totpSecret.startsWith("steam://", true)
                 val value = if (isSteam) totpSecret else totpToOtpauth(totpSecret, item.title)
                 val protectedOtp = EntryValue.Encrypted(EncryptedValue.fromString(value))
@@ -457,7 +459,7 @@ object KdbxVault {
         if (type == "note") {
             fields["content"] = notes
             fields["isMarkdown"] = "1"
-        } else if (notes.isNotBlank()) {
+        } else if (notes.isNotEmpty()) {
             fields["notes"] = notes
         }
         val otp = text(FIELD_OTP)
@@ -465,7 +467,7 @@ object KdbxVault {
         val hasPairedOtp = pv(FIELD_PV_OTP_SOURCE) == FIELD_OTP
         // 对于本应用写出两份字段的条目，外部删除 otp 应同时忽略旧版兼容值。
         val totpField = if (hasPairedOtp) otp else otp.ifBlank { legacyOtp }
-        if (totpField.isNotBlank()) fields["totpSecret"] = otpauthToSecret(totpField)
+        if (totpField.isNotEmpty()) fields["totpSecret"] = otpauthToSecret(totpField)
         val legacyEntries: List<FieldEntry> = try {
             val raw = dataExtra[DATA_ENTRIES]
             if (!raw.isNullOrBlank()) json.decodeFromString<List<FieldEntry>>(raw) else emptyList()
@@ -476,10 +478,10 @@ object KdbxVault {
             if (k != DATA_NOTE_ORDER && k != DATA_ENTRIES) fields[k] = v
         }
         for (k in fields.keys.toList()) {
-            // 必须用 JsText（JS String.prototype.trim 语义）而不是 Kotlin isNullOrBlank：
-            // BOM(U+FEFF) 在 JS 里是空白、Kotlin 不是；U+001C–U+001F 相反。用错会导致同一份 KDBX
-            // 在 Android 与扩展解码后字段集合不一致（跨端往返不幂等）。
-            if (JsText.isBlank(fields[k])) fields.remove(k)
+            // 对齐扩展 kdbx.js decode：只删 null/空串（`fields[k] == null || fields[k] === ''`）；
+            // BOM/NBSP-only 等非空字段保留（扩展 kdbx-roundtrip [15] r43-bom-protected：BOM-only 密码解码保留、再保存幂等）。
+            // plain 字段（username/url/notes/content）的 JS trim 由 sanitized() 与扩展 normalizeVault 负责，不在 decode 里做。
+            if (fields[k].isNullOrEmpty()) fields.remove(k)
         }
 
         // 笔记图片/附件落盘（正文 monica-image:// 引用本地文件渲染；附件记入 fields["atts"]）

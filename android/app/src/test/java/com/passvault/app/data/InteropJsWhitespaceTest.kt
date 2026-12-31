@@ -131,20 +131,21 @@ class InteropJsWhitespaceTest {
         assertEquals(sep, items[1].fields["notes"])
     }
     /**
-     * KDBX 解码后的空字段清理必须走 JsText（JS trim 语义），不能用 Kotlin isNullOrBlank：
-     * BOM(U+FEFF) 在 JS 是空白 → 必须删除；U+001C 在 JS 不是空白 → 必须保留。
-     * 否则同一份 KDBX 在 Android 与扩展解码后 fields 集合不一致（跨端往返不幂等）。
+     * KDBX 解码后的空字段清理必须对齐扩展 kdbx.decode：
+     * 扩展 kdbx.js decode 只删 `null` / 空串（`fields[k] == null || fields[k] === ''`），
+     * BOM-only / NBSP-only 等非空字段保留（kdbx-roundtrip [15] r43-bom-protected：BOM-only 密码解码保留、再保存幂等）；
+     * plain 字段（username/url/notes/content）的 JS trim 由 sanitized() 与扩展 normalizeVault 负责，不在 decode 里做。
      */
     @Test
-    fun kdbxDecodeEmptyFieldCleanupFollowsJsTrim() {
-        // 注意：U+001C-1F 在 KDBX 落盘前会被 sanitizeXmlText 当非法 XML 字符清洗掉，无法用于往返断言；
-        // 这里用 BOM / NBSP（都能被 KDBX 保留，且 JS trim 视为空白、Kotlin isNullOrBlank 不视为空白）验证。
+    fun kdbxDecodeEmptyFieldCleanupMatchesExtensionDecode() {
         val src = Vault(rev = 1, updatedAt = 1700000000000, items = mutableListOf(
             VaultItem(id = "22222222-2222-2222-2222-222222222222").apply {
                 type = "password"
                 title = "blank-cleanup"
-                fields["bomOnly"] = bom          // JS 空白、Kotlin 非空白 → 应被删除
-                fields["nbspOnly"] = NBSP_STR    // JS 空白、Kotlin 非空白 → 应被删除
+                fields["bomOnly"] = bom          // 非空 → 扩展 decode 保留
+                fields["nbspOnly"] = NBSP_STR    // 非空 → 扩展 decode 保留
+                fields["empty"] = ""             // 空串 → 扩展 decode 删除
+                fields["password"] = bom         // BOM-only 密码 → 扩展 decode 保留（r43-bom-protected）
                 fields["keep"] = "v"
                 createdAt = 1700000000000
                 updatedAt = 1700000000000
@@ -152,8 +153,10 @@ class InteropJsWhitespaceTest {
         ))
         val back = KdbxVault.decode(KdbxVault.encode(src, "pw"), "pw")
         val f = back.items.first().fields
-        assertFalse("BOM-only 字段应按 JS 语义删除（修复前会被保留）", f.containsKey("bomOnly"))
-        assertFalse("NBSP-only 字段应按 JS 语义删除（修复前会被保留）", f.containsKey("nbspOnly"))
+        assertEquals("BOM-only 字段应对齐扩展 decode 保留", bom, f["bomOnly"])
+        assertEquals("NBSP-only 字段应对齐扩展 decode 保留", NBSP_STR, f["nbspOnly"])
+        assertEquals("BOM-only 密码应对齐扩展 decode 保留", bom, f["password"])
+        assertFalse("空串字段应删除（对齐扩展 decode）", f.containsKey("empty"))
         assertEquals("v", f["keep"])
     }
 }
