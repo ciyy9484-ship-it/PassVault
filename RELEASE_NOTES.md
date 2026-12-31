@@ -1,3 +1,17 @@
+# PassVault v1.17.59
+
+Android KDBX 编码导出路径补 OOM 防护：大库导出/同步/改主密码编码内存不足时提示错误，不再闪退。
+
+## 修复
+
+- **Android 大库编码/导出 OOM 未防护（第 19 轮遗留候选）**：`KdbxVault.encode` 的调用方（导出 KDBX、WebDAV 同步上传、改主密码重加密）只 catch `Exception`；库过大编码时 kotpass 分配内存失败抛 `OutOfMemoryError` 会冒到主线程 FATAL EXCEPTION 闪退（解码路径第 18 轮已加 `guardKdbxDecodeMemory`）。
+  - 新增 `guardKdbxEncodeMemory`，`encode` 改为 `guardKdbxEncodeMemory { encodeInner(...) }`，OOM 转成 `KdbxException("KDBX 内容过大，编码导出时超出本机可用内存，已拒绝导出")`；`KdbxOomGuardTest` 新增 2 项（修后 4 项；反向验证：去掉 OOM 捕获 → 红、恢复绿）。
+
+## 测试
+
+- Android 单测 473 → 475 项全通过（新增 KdbxOomGuardTest 2 项）；扩展 9 套件 1054 项全通过（本轮无扩展改动）。
+- 设备级验证（16384 v1.17.59）：见证据 round-20270101-0534/。
+
 # PassVault v1.17.58
 
 Android 设置「同步与自动锁定」新增「清除 WebDAV 配置」入口：配置过 WebDAV 后可一键回到纯本地模式。

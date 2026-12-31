@@ -26,6 +26,30 @@ class KdbxOomGuardTest {
     }
 
     @Test
+    fun `out of memory during encode becomes kdbx exception`() {
+        try {
+            guardKdbxEncodeMemory { throw OutOfMemoryError("Failed to allocate a 104857600 byte allocation") }
+            fail("应抛出 KdbxException 而不是让 OOM 冒到主线程")
+        } catch (e: KdbxVault.KdbxException) {
+            val msg = e.message.orEmpty()
+            assertTrue("应说明内容过大：" + msg, msg.contains("过大"))
+            assertTrue("应说明内存不足：" + msg, msg.contains("内存"))
+            assertTrue("应保留 OOM 作为 cause", e.cause is OutOfMemoryError)
+        }
+    }
+
+    @Test
+    fun `encode guard passes normal values through`() {
+        assertEquals(7, guardKdbxEncodeMemory { 7 })
+        try {
+            guardKdbxEncodeMemory { throw IllegalArgumentException("boom-encode") }
+            fail("普通异常不应被吞或改写")
+        } catch (e: IllegalArgumentException) {
+            assertEquals("boom-encode", e.message)
+        }
+    }
+
+    @Test
     fun `normal exceptions and values pass through unchanged`() {
         assertEquals(42, guardKdbxDecodeMemory { 42 })
         try {

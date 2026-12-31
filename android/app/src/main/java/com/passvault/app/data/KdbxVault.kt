@@ -42,6 +42,17 @@ internal inline fun <T> guardKdbxDecodeMemory(block: () -> T): T = try {
 }
 
 /**
+ * 大库编码导出/同步上传时 kotpass 分配内存失败抛 OutOfMemoryError；encode 调用方只 catch Exception，
+ * OOM 会冒到主线程 FATAL EXCEPTION 闪退（导出、同步、改主密码路径都会）。
+ * 同样转成 KdbxException，让既有 catch (e: Exception) 提示错误而不是崩溃。
+ */
+internal inline fun <T> guardKdbxEncodeMemory(block: () -> T): T = try {
+    block()
+} catch (e: OutOfMemoryError) {
+    throw KdbxVault.KdbxException("KDBX 内容过大，编码导出时超出本机可用内存，已拒绝导出", e)
+}
+
+/**
  * Vault ↔ KDBX（KeePass 2.x / KDBX4 + Argon2d）双向转换。
  *
  * 字段约定（对齐 Monica/Keyguard 的兼容思路）：
@@ -103,7 +114,9 @@ object KdbxVault {
 
     // ---------- 导出：Vault → KDBX ----------
 
-    fun encode(vault: Vault, password: String): ByteArray {
+    fun encode(vault: Vault, password: String): ByteArray = guardKdbxEncodeMemory { encodeInner(vault, password) }
+
+    private fun encodeInner(vault: Vault, password: String): ByteArray {
         val creds = Credentials.from(EncryptedValue.fromString(password))
         val db = KeePassDatabase.Ver4x.create(
             rootName = ROOT_GROUP,
