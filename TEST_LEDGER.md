@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2026-12-31 17:52 (+08:00)
+更新时间：2026-12-31 19:05 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2026-12-31 18:07–19:00 | 第 33 轮 | A/G：扩展 totp.js 畸形 otpauth/Steam Base64 对齐 Android + 标题含 steam 不误判。G：ext-r33→16384 导入→r33-e2e→导出 6301B decode 16/16；ext-r33b→v1.17.42 导入→导出 6557B decode 9/9。TOTP 142 样本一致；改时间 +1h 不绕过；自动锁定 1 分钟 81s 锁屏 | 修 2（0.4.41/1.17.42）；扩展 907/Android 439；round-20261231-1807/ |
 | 2026-12-31 17:27–17:52 | 第 32 轮 | A/G：扩展空标题条目 KDBX 导出 TOTP URI label 小写 passvault→PassVault 对齐 Android/interop。G：ext-r32.kdbx 4 条（含空标题 TOTP）→16384 导入 21 项→导出 5517B 22 项→扩展 decode 17/17。端到端 r32-e2e。A：安全体检 17/15/24 与扩展 audit 一致。D：搜狗键盘解锁 | 修 1（ext-v0.4.40）；扩展 895、Android 438；round-20261231-1727/ |
 | 2026-12-31 16:57–17:18 | 第 31 轮 | A/G：Bitwarden 拉取卡片有效期只拼存在年月 + 布尔字段原值（v1.17.41）。G：ext-r31.kdbx 3 条→16384 导入 17 项→导出 4717B→扩展 decode 15/15。端到端：r31-e2e 新建→TOTP→删除→恢复→导出。I：fill-e2e 真实扩展 iframe/多表单/动态渲染 13/13；F：内存残留审查 | 修 2（v1.17.41）；扩展 891、Android 438；round-20261231-1657/ |
 | 2026-12-31 16:27–16:55 | 第 30 轮 | A/Bitwarden 推送：buildCipherJson 空白 totpSecret 写空密钥 otpauth 推送（v1.17.40）。G：ext-r30.kdbx 3 条→16384 导入 13 项→导出 4141B→扩展 decode 14/14。端到端：r30-e2e 新建→TOTP→删除→恢复→导出。D（◐）：只读 EACCES→恢复保存成功；令牌过期 BwTokenExpiryTest 全绿 | 修 1（v1.17.40）；扩展 891、Android 436；round-20261231-1627/ |
@@ -25,6 +26,8 @@
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| 标题含 steam 子串的普通 TOTP 条目（如 r33-ext-steamlabel）导出 KDBX 用标题做 label，再导入被 label 含 Steam 规则误判为 Steam 令牌变 5 位字母码（16384 实测导入 6 位 483668，导出后扩展 decode 2KM2P） | 两端 label.contains/正则 /steam/i 子串匹配过宽 | d8a5b09 | ext-v0.4.41 / v1.17.42 |
+| TOTP 畸形 otpauth 解析两端不一致：otpauth://Steam:user?... 扩展 new URL 抛后按整串含 steam 判 Steam 5 位码/Android 6 位码；# 在 ? 前扩展得空密钥；secret=%ZZ 扩展 decodeURIComponent 抛 URIError Android 保留原文出码；Steam Base64 扩展认 -_/空白 Android 拒绝 | 扩展 otpauthToSecret/base64Decode 未对齐 Android Totp.normalizeSecret | d8a5b09 | ext-v0.4.41 |
 | 空标题条目（title 空/未规范化）导出 KDBX 时 otp/TOTP 字段 otpauth label 为小写 passvault：kdbx.js 把空 title 传给 totp.toOtpauth 走兜底 passvault，Android KdbxVault/interop.js 兜底都是 PassVault → 两端/两导出路径不一致 | totp.js toOtpauth 与 kdbx.js 兜底默认 label 未对齐 | 3833b32 | ext-v0.4.40 |
 | Android 拉取 Bitwarden 卡片「有效期」拼接未过滤空值：只有年得 "2027/"、只有月得 "/12"，扩展 parseBwJsonItem/Interop 导入是 filter 非空后 join("/")（"2027"/"12"）→ 同条目跨端不一致 | buildItem 用 "${y.orEmpty()}/${m.orEmpty()}" | 8f669cd | v1.17.41 |
 | Android 拉取 Bitwarden 布尔自定义字段（type=2）被强制转小写：v.equals("true",true).toString() 把 TRUE 改 true，扩展/Interop 导入原样保留 value | buildItem 布尔分支归一化 | 8f669cd | v1.17.41 |
@@ -40,6 +43,7 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2026-12-31 | TOTP 解析/Steam 判定 + G 跨端 + D 系统时间 + F 自动锁定 + 内存残留 | 红 6+3→绿 137/907、红 1→绿 439；16384：ext-r33→r33-e2e→导出 6301B decode 16/16；v1.17.42 ext-r33b→steamlabel2 6 位→导出 6557B decode 9/9；D 改时间 +1h 不绕过；自动锁定 81s 锁屏；lock() 无新问题 | round-20261231-1807/（ext-fix*、verify-android-export-r33*、r33-*.xml） |
 | 2026-12-31 | 空标题 TOTP label + G 跨端 + 端到端 + 安全体检 + 输入法 | 红 1→绿 96/895；16384：ext-r32 导入 21 项→r32-e2e→TOTP→删除→恢复→导出 5517B decode 17/17（未命名 otp label 一致）；安全体检 17/15/24 与 audit 一致；搜狗键盘解锁；logcat 0 FATAL | round-20261231-1727/（ext-fix-red/green、verify-android-export-r32.txt、audit-r32.txt、r32-*.xml） |
 | 2026-12-31 | Bitwarden 映射 + G 跨端 + 端到端 + I iframe + F 残留 | 红 2→绿 438；16384 v1.17.41：r31-e2e 新建→TOTP→删除→恢复→导出 4717B decode 15/15；ext-r31 导入 17 项；fill-e2e 13/13；logcat 0 FATAL | round-20261231-1657/（android-fix-red/green、verify-android-export-r31.txt、fill-e2e-r31.txt） |
 | 2026-12-31 | A/Bitwarden 推送空白 TOTP + G 跨端 + 端到端 + D 只读回归 | 修前红 1（BwImportFlowTest）→修后绿 436；16384 v1.17.40/118：r30-e2e 新建→TOTP 544582→删除→恢复→导出 4141B decode 14/14；ext-r30 导入 13 项；只读 EACCES→恢复保存成功；logcat 0 FATAL | round-20261231-1627/（android-fix-red/green、verify-android-export-r30.txt、r30-*.xml） |
@@ -65,7 +69,7 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 32 轮 → 第 33 轮 | 回归时效（A TOTP 第 10 轮、F 自动锁定第 6 轮、D 系统时间第 5 轮）+ F 内存残留审查（Android）+ 必选 G×1 + C/D×1 | 候选：F ◐ 内存残留（Android concatToString 临时 String）；回归：A TOTP 样本、F 自动锁定、D 系统时间跳变；未修：Android 无清除 WebDAV 入口、buildCipherJson folderId 恒 null、KDBX 末尾换行 trim、encode OOM、Collator 差异、gen(0) 边界 |
+| 第 33 轮 → 第 34 轮 | 回归时效（F 锁定后自动填充立即失效 第 10 轮、D 断网/5xx 第 29 轮、A 安全体检 第 32 轮）+ F 内存残留审查（扩展）+ 必选 G×1 + C/D×1 | 候选：F ◐ 内存残留（扩展 lock 路径复核）；回归：F 锁定后自动填充立即失效、D 断网/超时/5xx、A 安全体检；未修：Android 无清除 WebDAV 入口、buildCipherJson folderId 恒 null、KDBX 末尾换行 trim、encode OOM、Collator 差异、gen(0) 边界 |
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
 > **关键规则：不能因为某个大维度做过一次就打成「已覆盖」**——每个维度拆成子项，逐项写状态和最后轮次。
@@ -78,8 +82,8 @@
 | A 功能正确性与边界 | 条目/分组 CRUD、回收站恢复 | ✅ | 第 28 轮 | 密码修改历史记录条件对齐扩展（83172b9）；16384 r28-e2e 新建/清空 TOTP 保存/冷启动详情无动态密码；笔记媒体 GC 误删修复（d1288ea，v1.17.37）第 23 轮 |
 | A | 搜索排序、密码生成器 | ✅ | 第 28 轮 | 两端 PwGen 一致；笔记按标题排序 Android 用中文 Collator、笔记搜索 7 查询与扩展一致（NoteSearchSortTest）；中英混合 Collator 与 gen(0) 边界差异见未修候选（第 27/28 轮） |
 | A | 自动填充匹配规则 | ✅ | 第 27 轮 | matchByDomain tie-break 码点序 + displayTitle/subtitle 回退对齐 Android（ext-v0.4.37，22fb2aa）；Android AutofillLogicTest 2 锚点（427 项）；域名规则/多租户/IP 第 1–10 轮 |
-| A | TOTP 生成与倒计时 | ✅ | 第 10 轮 | 126 条跨端样本一致 + 窗口边界（CrossEndTotpTest） |
-| A | 导入导出（KDBX/JSON/CSV） | ✅ | 第 32 轮 | 扩展空标题 TOTP URI label 对齐 PassVault（3833b32，0.4.40）；Bitwarden 拉取映射 卡片有效期/布尔字段（8f669cd，1.17.41）；推送 buildCipherJson 空白 totpSecret（9d6cc13，1.17.40）；扩展 kdbx.js 空白 TOTP（4320251，0.4.39）；CSV 裸引号 第 26 轮 |
+| A | TOTP 生成与倒计时 | ✅ | 第 33 轮 | 142 条跨端样本两端一致（CrossEndTotpTest + vault-ops）；畸形 otpauth/Steam Base64 解析与标题含 steam 子串不误判修复（d8a5b09，0.4.41/1.17.42）；窗口边界第 28 轮 |
+| A | 导入导出（KDBX/JSON/CSV） | ✅ | 第 33 轮 | TOTP 解析/Steam 判定对齐（d8a5b09，0.4.41/1.17.42）；空标题 TOTP label 对齐 PassVault（3833b32，0.4.40）；Bitwarden 拉取映射 8f669cd；推送 buildCipherJson 空白 totpSecret 9d6cc13；CSV 裸引号 第 26 轮 |
 | A | Bitwarden 登录/两步验证/拉取/推送/退出 | ✅ | 第 18 轮 | 2FA 真机（mock --2fa）：发送邮箱码/错码提示修复/正确码登录成功（r18-ui-14..16、20、21）；登录/拉取/推送/退出第 14 轮（ui-02..26） |
 | A | 安全体检各项判定 | ✅ | 第 32 轮 | 回归：16384 v1.17.41 安全体检弹窗 total 17/弱密码 15/待优化 24 与扩展 audit.js 对同库计算一致（weak 列表顺序一致，audit-r32.txt）；23 条跨端样本第 6 轮 |
 | A | 设置项生效与持久化 | ✅ | 第 21 轮 | popup 设置项真机点测 33/33（自动锁定/自动同步/keepUnlocked 修复/测试连接/保存配置/主题/在线图标/检查更新/KDBX 导出/改密/清空）；SW 层第 7 轮 |
@@ -100,26 +104,26 @@
 | D | SAF 导出权限（0 字节） | ✅ | 第 5 轮 | MediaStore 兜底；KDBX 2861B / .pvault 3050B 实测 |
 | D | 断网/弱网/超时/远端 5xx | ◐ | 第 29 轮 | 16384 真机：不可达 127.0.0.1:18929「网络错误」+ adb reverse 503 mock「服务器错误（503）」测试连接/同步失败提示正常无 FATAL（r29-sync1..4.xml）；第 22 轮不可达/503/15015ms 超时；UrlPolicy 拒非 loopback http |
 | D | 令牌过期、存储只读/写满 | ◐ | 第 30 轮 | 16384 只读回归：chmod 555 files→保存失败「本地缓存写入失败 EACCES」+toast 无崩溃→chmod 755 保存成功（vault.bin 4738B）；令牌过期 BwTokenExpiryTest 436 全绿（refresh invalid_grant/401 文案）；Android 写满未测（/data 余 116GB） |
-| D | 系统时间跳变、跨时区 | ✅ | 第 5 轮 | 解锁冷却单调时钟，16384 改时间 ±1h 实测 |
+| D | 系统时间跳变、跨时区 | ✅ | 第 33 轮 | 回归：16384 v1.17.41 输错 5 次冷却 30 秒→改时间 +1h 仍提示「请 16 秒后再试」不绕过→改回冷却到期解锁成功；第 5 轮 ±1h 不延长 |
 | D | 输入法遮挡、软键盘切换 | ✅ | 第 32 轮 | 回归：16384 搜狗键盘 mInputShown=true 解锁按钮上移 1046 可点解锁成功（回车不提交为搜狗行为）；xime 全屏键盘回车解锁第 16 轮；仅模拟器两种输入法 |
 | E 升级与迁移 | KDBX 3.1/4.0 旧库两端读取 | ✅ | 第 24 轮 | 回归：CrossEndInteropTest 全绿（421 项）+ 扩展 kdbx-roundtrip 88；cross-end 376 项第 4 轮 |
 | E | 外部 KeePass 库 id 对齐 | ✅ | 第 4 轮 | 6ec6cda |
 | E | 旧配置字段缺失默认值 | ✅ | 第 4 轮 | getConfig/getPrefs 核对 |
 | E | 覆盖安装保留数据（install -r） | ✅ | 第 20 轮 | 连升 5 次 install -r 1.17.28→1.17.36 每步保留 mig24；1.17.24→1.17.25 第 1 轮 |
-| E | 扩展目录原地热覆盖后状态不丢 | ✅ | 第 32 轮 | 雨见 0.4.39→0.4.40 覆盖 16 文件 cmp 一致（备份 0.4.39，exclude_matches/crx-shim/.crx_storage_patch 保留）；0.4.38→0.4.39 第 29 轮；hot-overwrite 7/7 第 11 轮 |
+| E | 扩展目录原地热覆盖后状态不丢 | ✅ | 第 33 轮 | 雨见 0.4.40→0.4.41 覆盖 16 文件 cmp 一致（备份 0.4.40，exclude_matches/crx-shim/.crx_storage_patch 保留）；0.4.39→0.4.40 第 32 轮 |
 | E | 卸载重装清数据后首启 | ✅ | 第 20 轮 | 16384 uninstall+install v1.17.24→首启解锁页→创建新库 pv-test-2026→空库首页→建 mig24（r20-ui-01/02）；v1.17.30 第 14 轮 |
 | E | 降级安装行为 | ✅ | 第 19 轮 | 16384 install -d v1.17.34→v1.17.33 保留 3 项数据解锁正常、升回 1.17.34（r19-ui-03/04、downgrade-install.txt） |
 | E | 旧版数据目录多版本连续升级 | ✅ | 第 20 轮 | 16384 卸载重装 v1.17.24→建库 mig24→逐级 install -r 1.17.28/30/32/34/36 每步解锁 1 项 fatal 0（r20-v117*-home.xml） |
 | F 安全与隐私 | 清空数据后会话不复活 | ✅ | 第 2 轮 | service-worker 216 项并发清空用例 |
 | F | 剪贴板定时清除 | ✅ | 第 19 轮 | v1.17.36：force-stop 后回前台按 clip_pending_until 兜底（无焦点保留记录、解锁重试），16384 重启粘贴为空（r19-ui-18）；AlarmManager 第 9 轮 |
-| F | 切后台/锁屏自动锁定 | ✅ | 第 6 轮 | lock_min=1 后台 70s 回前台自动锁定（16384 实测） |
+| F | 切后台/锁屏自动锁定 | ✅ | 第 33 轮 | 回归：16384 v1.17.42 自动锁定 1 分钟→后台 81s 回前台锁屏页（r33-73/74）；第 6 轮 70s |
 | F | 锁定后自动填充立即失效 | ✅ | 第 10 轮 | fill-e2e：锁定后点击密码框不填充、面板已锁定、get-credential 拒绝、get-matches locked |
 | F | 日志/崩溃不吐明文密钥 | ✅ | 第 5 轮 | AppLog 调用点扫描无明文密钥 |
 | F | 导出文件权限与落盘位置 | ◐ | 第 27 轮 | 16384 导出 2925B：SAF 0B（passvault-20261231.kdbx (5)）→ MediaStore 兜底 /sdcard/Download rwxrwxrwx；权限位 FUSE 管理（系统固定 rwxrwxrwx 不可深测）；第 21 轮同 |
 | F | FLAG_SECURE 生效 | ✅ | 第 5 轮 | MainActivity/两个 Activity 按 blockCapture 设置 |
-| F | 内存残留密钥、TOTP 窗口容错 | ◐ | 第 31 轮 | 扩展复核：setSession(null) 清 storage.session 会话（含主密码/vault）/DAV_PASS/persisted 副本/binaries 缓存/offscreen 缓存/剪贴板 pending；Android lock() CharArray 清零+清 pendingTwoFactor/NoteImages/shareCache（第 24 轮）；TOTP 窗口 16384 第 28 轮；concatToString 临时 String 不可清零 |
+| F | 内存残留密钥、TOTP 窗口容错 | ◐ | 第 33 轮 | Android lock() 复核（第 33 轮）：masterPassword CharArray 清零、pendingTwoFactor masterKey fill(0)、NoteImages/shareCache/剪贴板/pendingTotpSecret 清理无新问题；扩展复核第 31 轮；TOTP 窗口第 28 轮；concatToString 临时 String 不可清零 |
 | F | 解锁会话持久化副本安全（加密/清除） | ✅ | 第 7 轮 | [8.8]：副本加密不含明文、锁定/超时/清空/关闭均清除、损坏不崩溃 |
-| G | 导出→导入→再导出字段一致 | ✅ | 第 32 轮 | 16384 v1.17.41：ext-r32.kdbx 4 条（含空标题 TOTP）→导入 21 项→r32-e2e→导出 5517B 22 项→扩展 0.4.40 decode 17/17（未命名 otp/TOTP label %E6%9C%AA%E5%91%BD%E5%90%8D 两端一致）；第 31 轮 15/15 |
+| G | 导出→导入→再导出字段一致 | ✅ | 第 33 轮 | 16384 v1.17.41：ext-r33 3 条→导入 19 密码→r33-e2e→导出 6301B 26 条→扩展 0.4.41 decode 16/16（r33-ext-steamlabel 6 位码一致）；v1.17.42：ext-r33b→21 项→导出 6557B 27 条 decode 9/9；第 32 轮 17/17 |
 | G | 畸形数据两端解析一致 | ✅ | 第 20 轮 | 回归：CrossEndDupUuidTest 等全量 420 + kdbx-roundtrip 88 全绿；dup-uuid.kdbx 第 15 轮 |
 | G | 两端同时改不同条目后合并 | ✅ | 第 18 轮 | 回归 MergeCrossEndTest 全绿（418 项）；diff-items 样本各取所改+双方新增保留第 8 轮 |
 | G | 两端同时改同一条目冲突处理 | ✅ | 第 18 轮 | 回归 MergeCrossEndTest/SyncConflictTest 全绿（418 项）；17 组样本+冲突副本 history 对齐（f81bc56）第 8 轮 |
@@ -136,8 +140,8 @@
 | I | 横竖屏/分屏/小窗、不同 DPI | ◐ | 第 21 轮 | 分屏 blocked：MuMu am start --windowingMode 3 仍 fullscreen 900x1600；多 DPI 第 20 轮；横屏第 19 轮 |
 | I | 真实 Chrome/短信/微信触发自动填充 | ◐ | 第 22 轮 | Chromium 真机：启用 autofill_service→登录页点密码框→probe user=1 pw=1 otp=1→「选择 PassVault 密码」→选 r21-login→用户名/密码/TOTP 600747 填入（r22-ui-09..12）；短信/微信缺 App |
 | I | 低 API 级别模拟器抽查 | ⬜ | — | 第 26 轮 blocked：本机仅 MuMu Android 15（无低 API 模拟器） |
-| J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 32 轮 | ext zip 247295B 92dd6a8d… 一致、manifest 0.4.40、CI 52940106656 ✓、雨见 0.4.40 16/16（备份 0.4.39）；Android 无新包（v1.17.41/119）；第 31 轮 APK 10443247B 0f1554c6… |
-| J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 32 轮 | zip 17 文件与 dist 一致、雨见 16 文件 cmp 一致（备份 0.4.39，manifest 0.4.40 + exclude_matches + runtime 0.4.40，crx-shim/.crx_storage_patch 保留） |
+| J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 33 轮 | ext zip 247523B 6eda8631… 一致、雨见 0.4.41 16/16（备份 0.4.40）；APK 10443251B 70a8f2ff… 一致、签名 a071dacd…、16384 v1.17.42/120、CI ext 52949517659 ✓ / Android 52949889575 ✓ |
+| J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 33 轮 | zip 17 文件与 dist 无差异、雨见 16 文件 cmp 一致（manifest 0.4.41 + exclude_matches + runtime 0.4.41，crx-shim/.crx_storage_patch 保留） |
 
 **覆盖率速查（每轮更新）**：✅ 已验证 54 项 / ◐ 部分 8 项 / ⬜ 未覆盖 1 项（共 63 子项）；未覆盖率 2%，优先补 ⬜。
 
@@ -159,12 +163,13 @@
 ## 两端测试总数基线
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 438 | 2026-12-31 | v1.17.41 / versionCode 119（+BwImportMappingTest 2，8f669cd） |
-| 浏览器扩展 | 895（9 套件：fields 80 / vault-ops 125 / favicon 35 / update 32 / kdbx-roundtrip 96 / webdav 56 / edge-cases 114 / service-worker 280 / browser-e2e 77） | 2026-12-31 | ext-v0.4.40 |
+| Android 单测 | 439 | 2026-12-31 | v1.17.42 / versionCode 120（+TotpSteamTest 1，d8a5b09） |
+| 浏览器扩展 | 907（9 套件：fields 80 / vault-ops 137 / favicon 35 / update 32 / kdbx-roundtrip 96 / webdav 56 / edge-cases 114 / service-worker 280 / browser-e2e 77） | 2026-12-31 | ext-v0.4.41 |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2026-12-31 | d8a5b09(E+A) | ext-v0.4.41、v1.17.42 | ext 52949517659 ✓；APK 52949889575 ✓ | ext zip 247523B 6eda8631… 一致、雨见 16/16；APK 10443251B 70a8f2ff… 一致、签名 a071dacd…、16384 v1.17.42/120：ext-r33b 导入 21 项 steamlabel2 6 位 228147、导出 6557B 27 条 decode 9/9；扩展 907/Android 439；round-20261231-1807/ |
 | 2026-12-31 | 3833b32(E) | ext-v0.4.40 | ext 52940106656 ✓ | ext zip 247295B 92dd6a8d… 一致、zip 17 与 dist 一致、雨见 16/16（备份 0.4.39）；Android 无新包（v1.17.41/119）；16384 ext-r32 导入 21 项→r32-e2e→导出 5517B decode 17/17；安全体检回归 17/15/24 一致；扩展 895/Android 438；round-20261231-1727/ |
 | 2026-12-31 | 8f669cd(A) | v1.17.41 | 52935946510 ✓ | APK 10443247B 0f1554c6… 一致、签名 a071dacd…、16384 v1.17.41/119：r31-e2e 新建→TOTP 562235→删除→恢复→导出 4717B decode 15/15、ext-r31 导入 17 项；fill-e2e 13/13；扩展无新包（0.4.39，891）；Android 438；round-20261231-1657/ |
 | 2026-12-31 | 9d6cc13(A) | v1.17.40 | 52932307305 ✓ | APK 10443251B c5edf88b… 一致、签名 a071dacd…、16384 v1.17.40/118：r30-e2e 新建→TOTP 544582→删除→恢复→导出 4141B decode 14/14、ext-r30 导入 13 项、只读 EACCES→恢复保存成功；扩展无新包（0.4.39，891）；Android 436；round-20261231-1627/ |
