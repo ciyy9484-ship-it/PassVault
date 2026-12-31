@@ -476,7 +476,10 @@ object KdbxVault {
             if (k != DATA_NOTE_ORDER && k != DATA_ENTRIES) fields[k] = v
         }
         for (k in fields.keys.toList()) {
-            if (fields[k].isNullOrBlank()) fields.remove(k)
+            // 必须用 JsText（JS String.prototype.trim 语义）而不是 Kotlin isNullOrBlank：
+            // BOM(U+FEFF) 在 JS 里是空白、Kotlin 不是；U+001C–U+001F 相反。用错会导致同一份 KDBX
+            // 在 Android 与扩展解码后字段集合不一致（跨端往返不幂等）。
+            if (JsText.isBlank(fields[k])) fields.remove(k)
         }
 
         // 笔记图片/附件落盘（正文 monica-image:// 引用本地文件渲染；附件记入 fields["atts"]）

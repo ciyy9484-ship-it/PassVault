@@ -21,6 +21,7 @@ class InteropJsWhitespaceTest {
 
     private val bom = "\uFEFF"
     private val sep = "\u001C"
+    private val NBSP_STR = "\u00A0"
     private val json = Json { ignoreUnknownKeys = true }
 
     private fun item(fields: Map<String, String>, title: String = "t") = VaultItem(
@@ -128,5 +129,31 @@ class InteropJsWhitespaceTest {
         assertEquals(2, items.size)
         assertFalse(items[0].fields.containsKey("notes"))
         assertEquals(sep, items[1].fields["notes"])
+    }
+    /**
+     * KDBX 解码后的空字段清理必须走 JsText（JS trim 语义），不能用 Kotlin isNullOrBlank：
+     * BOM(U+FEFF) 在 JS 是空白 → 必须删除；U+001C 在 JS 不是空白 → 必须保留。
+     * 否则同一份 KDBX 在 Android 与扩展解码后 fields 集合不一致（跨端往返不幂等）。
+     */
+    @Test
+    fun kdbxDecodeEmptyFieldCleanupFollowsJsTrim() {
+        // 注意：U+001C-1F 在 KDBX 落盘前会被 sanitizeXmlText 当非法 XML 字符清洗掉，无法用于往返断言；
+        // 这里用 BOM / NBSP（都能被 KDBX 保留，且 JS trim 视为空白、Kotlin isNullOrBlank 不视为空白）验证。
+        val src = Vault(rev = 1, updatedAt = 1700000000000, items = mutableListOf(
+            VaultItem(id = "22222222-2222-2222-2222-222222222222").apply {
+                type = "password"
+                title = "blank-cleanup"
+                fields["bomOnly"] = bom          // JS 空白、Kotlin 非空白 → 应被删除
+                fields["nbspOnly"] = NBSP_STR    // JS 空白、Kotlin 非空白 → 应被删除
+                fields["keep"] = "v"
+                createdAt = 1700000000000
+                updatedAt = 1700000000000
+            }
+        ))
+        val back = KdbxVault.decode(KdbxVault.encode(src, "pw"), "pw")
+        val f = back.items.first().fields
+        assertFalse("BOM-only 字段应按 JS 语义删除（修复前会被保留）", f.containsKey("bomOnly"))
+        assertFalse("NBSP-only 字段应按 JS 语义删除（修复前会被保留）", f.containsKey("nbspOnly"))
+        assertEquals("v", f["keep"])
     }
 }
