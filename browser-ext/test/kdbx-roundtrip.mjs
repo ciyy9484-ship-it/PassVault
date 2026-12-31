@@ -506,6 +506,49 @@ async function step8_legacy_external_kdbx() {
   }
 }
 
+async function step10_duplicate_uuid() {
+  console.log('\n[10] 重复 UUID 的 KDBX：后出现的条目分配确定性新 id（#2），不静默丢条目');
+  const pw = 'dup-uuid-pw-2026';
+  await kdbx.encode({ app: 'passvault', format: 1, items: [] }, 'warmup-pw'); // 注入 argon2 实现供 kdbxweb 直接 save
+  const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(pw));
+  const db = kdbxweb.Kdbx.create(creds, 'dupdb');
+  const g = db.getDefaultGroup();
+  const mk = (title, user, pass) => {
+    const e = db.createEntry(g);
+    e.fields.set('Title', title);
+    e.fields.set('UserName', user);
+    e.fields.set('Password', kdbxweb.ProtectedValue.fromString(pass));
+    return e;
+  };
+  const e1 = mk('重复 A', 'ua', 'pa');
+  const e2 = mk('重复 B', 'ub', 'pb');
+  mk('正常 C', 'uc', 'pc');
+  e2.uuid = e1.uuid;
+  const bytes = Buffer.from(await db.save());
+  const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const dec = await kdbx.decode(ab, pw);
+  assert(dec.items.length === 3, '3 条全部保留（不因重复 UUID 丢条目）: ' + dec.items.length);
+  const ids = dec.items.map((i) => i.id);
+  assert(new Set(ids).size === 3, '3 条 id 互不相同: ' + ids.join(','));
+  const dup = dec.items.filter((i) => i.title.startsWith('重复'));
+  assert(dup.length === 2 && dup[0].id !== dup[1].id, '重复 UUID 的两条各自保留：' + dup.map((i) => i.title + '=' + i.id).join(' | '));
+  assert(dup[1].id === dup[0].id + '#2', '后出现的条目 id 为「原 id#2」（确定性）: ' + dup[1].id);
+  assert(
+    dup[0].fields.username === 'ua' && dup[1].fields.username === 'ub' &&
+      dup[0].fields.password === 'pa' && dup[1].fields.password === 'pb',
+    '两条重复 UUID 条目字段各自保留',
+  );
+  const reBuf = Buffer.from(await kdbx.encode(dec, pw));
+  const back = await kdbx.decode(reBuf.buffer.slice(reBuf.byteOffset, reBuf.byteOffset + reBuf.byteLength), pw);
+  assert(back.items.length === 3, '重编码后仍 3 条: ' + back.items.length);
+  assert(
+    JSON.stringify(back.items.map((i) => i.id).sort()) === JSON.stringify(ids.slice().sort()),
+    '重编码重开 id 不漂移: ' + back.items.map((i) => i.id).join(','),
+  );
+  const again = await kdbx.decode(ab, pw);
+  assert(JSON.stringify(again.items.map((i) => i.id)) === JSON.stringify(ids), '两次解码结果一致（确定性）');
+}
+
 async function step9_kdf_limits() {
   console.log('[9] KDF 极端参数（防恶意 KDBX 卡死/OOM）');
   const crypto = await import('node:crypto');
@@ -575,6 +618,7 @@ async function main() {
   await step7_protected_conflict_and_rekey();
   await step8_legacy_external_kdbx();
   await step9_kdf_limits();
+  await step10_duplicate_uuid();
   console.log('\n全部交叉验证通过 ✅');
 }
 

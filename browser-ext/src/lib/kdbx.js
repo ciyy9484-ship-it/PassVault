@@ -503,6 +503,7 @@
       : null;
 
     const items = [];
+    const usedIds = new Set();
     const rootGroup = db.groups[0];
     if (!rootGroup) return { app: 'passvault', format: 1, rev: 1, updatedAt: Date.now(), items: [] };
 
@@ -512,7 +513,9 @@
       const groupIsTrash = inTrash || (trashUuid && String(group.uuid) === trashUuid);
       for (const entry of group.entries || []) {
         try {
-          items.push(entryToItem(entry, groupIsTrash));
+          const item = entryToItem(entry, groupIsTrash);
+          item.id = uniqueId(item.id, usedIds);
+          items.push(item);
         } catch (_) {
           // 单条损坏不阻塞整体
         }
@@ -610,6 +613,19 @@
       if (Number.isFinite(n)) item.noteOrder = n;
     }
     return item;
+  }
+
+  /** 重复 UUID 的条目（异常/手工构造的 KDBX）不能互相覆盖：后出现的按 #2、#3 顺序拿确定性新 id（两端一致、重复导入幂等） */
+  function uniqueId(base, used) {
+    if (!used.has(base)) {
+      used.add(base);
+      return base;
+    }
+    let n = 2;
+    while (used.has(base + '#' + n)) n++;
+    const id = base + '#' + n;
+    used.add(id);
+    return id;
   }
 
   /** 外部 KDBX 条目 UUID → 小写 hex 文本，与 Android 端 UUID.toString() 一致（旧版用 base64 导致跨端 id 不一致） */
