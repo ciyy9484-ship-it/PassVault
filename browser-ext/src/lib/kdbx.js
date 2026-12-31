@@ -264,7 +264,8 @@
     entry.fields.set('Notes', sanitizeXmlText(notes));
 
     const totpSecret = sanitizeXmlText(f.totpSecret || '');
-    if (totpSecret) {
+    // 空白密钥（只有空格/制表符）不写 otp/TOTP 字段：与 Android isNotBlank 一致，避免写出 otpauth://...?secret= 空密钥
+    if (totpSecret.trim()) {
       const isSteam = /^steam:\/\//i.test(totpSecret);
       const value = isSteam ? totpSecret : toOtpauth(totpSecret, item.title);
       const protectedOtp = kdbxweb.ProtectedValue.fromString(value);
@@ -315,7 +316,7 @@
     setCustomData(entry, FIELD_CREATED_AT, String(item.createdAt || now.getTime()));
     setCustomData(entry, FIELD_UPDATED_AT, String(item.updatedAt || now.getTime()));
     if (Object.keys(extra).length) setCustomData(entry, FIELD_DATA, JSON.stringify(extra));
-    if (totpSecret && !/^steam:\/\//i.test(totpSecret)) {
+    if (totpSecret.trim() && !/^steam:\/\//i.test(totpSecret)) {
       setCustomData(entry, FIELD_PV_OTP_SOURCE, FIELD_OTP);
     }
 

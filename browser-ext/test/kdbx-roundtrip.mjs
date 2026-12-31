@@ -606,6 +606,35 @@ async function step9_kdf_limits() {
   assert(back.items.length === 1 && back.items[0].title === 'KDF 限制', '正常 KDF 参数的库仍可打开');
 }
 
+async function step11_blank_totp() {
+  console.log('\n[11] 空白 totpSecret 不写 otp/TOTP 字段（对齐 Android isNotBlank）');
+  const vault = {
+    app: 'passvault', format: 1, rev: 1, updatedAt: Date.now(),
+    items: [{
+      id: '33333333-2929-4929-8929-000000000029', type: 'password', title: '空白 TOTP', favorite: false, tags: [], deleted: false,
+      createdAt: 1, updatedAt: 2, fields: { username: 'u', password: 'p', totpSecret: '   ' }, entries: [],
+    }],
+  };
+  const buf = await kdbx.encode(vault, PASSWORD);
+  const db = await globalThis.kdbxweb.Kdbx.load(buf, new globalThis.kdbxweb.KdbxCredentials(globalThis.kdbxweb.ProtectedValue.fromString(PASSWORD)));
+  const all = [];
+  const walk = (g) => {
+    for (const e of g.entries) all.push(e);
+    for (const c of g.groups) walk(c);
+  };
+  walk(db.getDefaultGroup());
+  const entry = all.find((e) => e.fields.get('Title') === '空白 TOTP');
+  assert(!!entry, '空白 TOTP 条目已写入');
+  const otp = entry.fields.get('otp');
+  const legacy = entry.fields.get('TOTP');
+  const otpText = otp ? (otp.getText ? otp.getText() : String(otp)) : '';
+  const legacyText = legacy ? (legacy.getText ? legacy.getText() : String(legacy)) : '';
+  assert(!otp && !legacy, '空白 totpSecret 不写 otp/TOTP 字段（实际 otp=' + JSON.stringify(otpText) + ' TOTP=' + JSON.stringify(legacyText) + '）');
+  const back = await kdbx.decode(buf, PASSWORD);
+  assert(!('totpSecret' in back.items[0].fields), '往返后模型里无 totpSecret 字段');
+  assert(back.items[0].fields.totpSecret === undefined, 'totpSecret 不为空串残留：' + JSON.stringify(back.items[0].fields.totpSecret));
+}
+
 async function main() {
   const fs = await import('node:fs');
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -619,6 +648,7 @@ async function main() {
   await step8_legacy_external_kdbx();
   await step9_kdf_limits();
   await step10_duplicate_uuid();
+  await step11_blank_totp();
   console.log('\n全部交叉验证通过 ✅');
 }
 

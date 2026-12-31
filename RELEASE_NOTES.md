@@ -1,3 +1,15 @@
+# PassVault v0.4.39
+
+空白 TOTP 密钥导出 KDBX 时不再写入垃圾 `otpauth://...?secret=` 字段（与 Android 端一致）。
+
+## 修复
+
+- **空白 TOTP 密钥写入 KDBX 的 `otp`/`TOTP` 字段成空密钥 URI**：`kdbx.js` 的 `addEntry` 用真值判断 `totpSecret`，纯空白密钥（`"   "`，保存时只删空串不删空白串）被当成有效密钥包成 `otpauth://totp/<标题>?secret=` 同时写进 `otp` 与 `TOTP` 字段（并记 `PV_OtpSource=otp`）——KeePass/KeePassXC 打开会看到空密钥 TOTP；Android 端导出同一条目不写（`isNotBlank()`），两端导出的 KDBX 不一致。现在 trim 后为空就不写（对齐 Android 与上轮 interop 修复口径）。
+
+## 测试
+
+- 扩展 887 → 891 项全过（9 套件）：`kdbx-roundtrip` 88 → 92，新增 4 项断言（空白 TOTP 条目写入后 `otp`/`TOTP` 字段均为空、decode 往返模型无 `totpSecret` 字段、无空串残留）。修前红：1 失败（`otp`/`TOTP` 均为 `otpauth://totp/%E7%A9%BA%E7%99%BD%20TOTP?secret=`）。
+
 # PassVault v1.17.39
 
 Bitwarden JSON/CSV 导出空字段与密码修改历史记录条件对齐扩展端（与扩展 0.4.38 同步）。
