@@ -534,6 +534,12 @@
     return text(entry.fields.get(key));
   }
 
+  // PV_* 时间戳严格解析：存在且为有限数字（含 "0"）就用它，缺失/空/非数字才回退 KDBX times
+  function tsOr(raw, time) {
+    if (raw !== undefined && raw !== null && raw !== '' && Number.isFinite(Number(raw))) return Number(raw);
+    return time ? time.getTime() : Date.now();
+  }
+
   function entryToItem(entry, inTrash) {
     const title = text(entry.fields.get('Title'));
     const notes = text(entry.fields.get('Notes'));
@@ -600,10 +606,8 @@
       favorite: customData(entry, FIELD_FAVORITE) === '1',
       tags: Array.isArray(entry.tags) ? entry.tags.slice() : [],
       deleted: customData(entry, FIELD_DELETED) === '1' || !!inTrash,
-      createdAt: Number(customData(entry, FIELD_CREATED_AT)) ||
-        (entry.times && entry.times.creationTime ? entry.times.creationTime.getTime() : Date.now()),
-      updatedAt: Number(customData(entry, FIELD_UPDATED_AT)) ||
-        (entry.times && entry.times.lastModTime ? entry.times.lastModTime.getTime() : Date.now()),
+      createdAt: tsOr(customData(entry, FIELD_CREATED_AT), entry.times && entry.times.creationTime),
+      updatedAt: tsOr(customData(entry, FIELD_UPDATED_AT), entry.times && entry.times.lastModTime),
       fields,
       entries,
     };

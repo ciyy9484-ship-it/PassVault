@@ -687,6 +687,34 @@ async function step13_zero_timestamps() {
   assert(back2.items[0].title === 'r38-zero-time' && back2.items[0].fields.password === 'p', '零时间条目内容保留');
 }
 
+async function step14_zero_created_updated_nonzero() {
+  console.log('\n[14] Android 导出形态：createdAt=0 且 updatedAt>0（编辑过的导入条目）decode 后 createdAt 保持 0');
+  const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(PASSWORD));
+  const db = kdbxweb.Kdbx.create(creds, 'PassVault');
+  const entry = db.createEntry(db.getDefaultGroup());
+  entry.fields.set('Title', 'r39-android-edit');
+  entry.fields.set('UserName', 'r39u');
+  entry.customData = new Map();
+  entry.customData.set('PV_Id', { value: '00000000-0000-4000-8000-000000000014' });
+  entry.customData.set('PV_Type', { value: 'password' });
+  entry.customData.set('PV_CreatedAt', { value: '0' });
+  entry.customData.set('PV_UpdatedAt', { value: '1798726423911' });
+  entry.times.creationTime = new Date(1798726423000);
+  entry.times.lastModTime = new Date(1798726423911);
+  entry.times.lastAccessTime = new Date(1798726423911);
+  entry.times.locationChanged = new Date(1798726423911);
+  const bytes = await db.save();
+  const back = await kdbx.decode(bytes, PASSWORD);
+  const it = back.items.find((i) => i.title === 'r39-android-edit');
+  assert(!!it, 'Android 导出形态条目可解码');
+  assert(it.createdAt === 0 && it.updatedAt === 1798726423911,
+    'createdAt=0/updatedAt=T 解码保持 0/T（实际 ' + it.createdAt + '/' + it.updatedAt + '）');
+  const out = await kdbx.encode(back, PASSWORD);
+  const back2 = await kdbx.decode(out, PASSWORD);
+  const it2 = back2.items.find((i) => i.title === 'r39-android-edit');
+  assert(it2.createdAt === 0 && it2.updatedAt === 1798726423911, '再保存往返仍 0/T（幂等）');
+}
+
 async function main() {
   const fs = await import('node:fs');
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -703,6 +731,7 @@ async function main() {
   await step11_blank_totp();
   await step12_empty_title_totp_label();
   await step13_zero_timestamps();
+  await step14_zero_created_updated_nonzero();
   console.log('\n全部交叉验证通过 ✅');
 }
 

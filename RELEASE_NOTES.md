@@ -1,3 +1,16 @@
+# PassVault v0.4.44
+
+扩展读取 KDBX 时严格解析 `PV_CreatedAt`/`PV_UpdatedAt`（含 `"0"`），编辑过的导入条目 `createdAt=0` 不再被改成 `updatedAt`。
+
+## 修复
+
+- **扩展 decode 把 `PV_CreatedAt="0"` 当缺失回退到 KDBX times**：Android 导出对 `createdAt=0` 的条目（JSON 导入后编辑过、`updatedAt>0`）写 `PV_CreatedAt="0"` 且 `creationTime=updatedAt`（秒精度）；扩展 `kdbx.decode` 用 `Number(customData(...)) || times.creationTime` 把 `"0"` 当缺失，解码后 `createdAt` 变成 `updatedAt`。Android 导出 → 扩展保存 → 回 Android 导入后，编辑过的导入条目 `createdAt` 从 0 变成 `updatedAt`（跨端往返不幂等）。现在 `decode` 改用 `tsOr` 严格解析：`PV_*` 存在且为有限数字（含 `"0"`）就采用，缺失/空/非数字才回退 KDBX times；`encode` 的 `??`（v0.4.43）保持不变。
+
+## 测试
+
+- 扩展 `kdbx-roundtrip` 新增 [14]（3 项：Android 导出形态 `PV_CreatedAt="0"`/`PV_UpdatedAt=T`/`creationTime=updatedAt` 解码保持 `0/T`、再保存往返仍 `0/T`；修前红：实际 `1798726423000/1798726423911`；修后绿，100 → 103）；扩展全量 9/9 套件 942 项全过。
+- Android 单测 454 项不变（Android 代码未改）；16384 v1.17.48 真机导出（编辑 r37-bom-otp 备注后）验证修复后 decode `createdAt=0`。
+
 # PassVault v1.17.48
 
 扩展保存 KDBX 时保留无时间条目（createdAt/updatedAt=0）的 0 时间，不再补当前时间，跨端往返时间字段幂等。
