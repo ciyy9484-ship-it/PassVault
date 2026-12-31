@@ -1,3 +1,32 @@
+# PassVault v0.4.36
+
+CSV 导入/导出与 Bitwarden JSON 时间戳解析的三处边界修复，与 Android 端逐项对齐。
+
+## 修复
+
+- **CSV 未加引号字段里的裸引号吞掉后续行**：`parseCsv` 在任何位置的 `"` 都进入引用模式，字段值含裸 `"`（如 `a"b`）时后面的逗号/换行全被当成字段内容，一条记录吞掉后续所有行。现在只有字段开头的 `"` 才开启引用（RFC 4180），裸引号按字面保留。
+- **CSV 标题/备注里的裸 `\r` 导出后被拆成两条记录**：`csvEscape` 只归一 `\r\n` 为 `\n`，裸 `\r` 不加引号直接写出，再导入被 `parseCsv` 当成换行（标题 `a\rb` 变 `a` 并多出一条垃圾记录）。现在导出时把剩余 `\r` 也归一为 `\n`。
+- **Bitwarden JSON 时间戳解析口径与 Android 不一致**：`parseIsoMillis` 用 `Date.parse` 宽松解析，无时区（`2024-01-01T00:00:00`）、仅日期（`2024-01-01`）、非 ISO（`2024/01/01`）都按本机时区/UTC 算出时间戳，而 Android（`OffsetDateTime`/`Instant`）返回 0；`+08` 偏移扩展解析成 NaN 而 Android 接受。现在逐项镜像 java.time 口径：只收带显式时区的 ISO 8601（`Z`/`+HH`/`+HH:MM`，±18:00 内，大小写 T/Z 均可，`24:00:00` 视为次日 00:00，`+0800` 与溢出日期拒绝），两端同一份 JSON 导入出同一时间戳。
+
+## 测试
+
+- 扩展 852 → 874 项全过（9 套件）：`edge-cases` 85 → 107，新增 22 项断言（裸引号 2 条不吞行、裸 `\r` 归一往返 1 条、ISO 时间戳 19 项两端口径镜像）。修前红：15 失败（裸引号吞行、导出含裸 `\r`、`+08`/`+0800`/`+18`/无时区/仅日期/溢出日期/超范围偏移等）。
+- Android 单测 422 → 425 项全过：`CrossEndCsvTest` 新增 2 项（裸引号不吞行、裸 `\r` 归一往返），`InteropFolderTest` 新增 1 项（`iso timestamps require an explicit offset like the extension`，与扩展同一组断言）。修前红：`CrossEndCsvTest` 2 项 + `InteropFolderTest` 1 项（`+0800`）失败。
+
+# PassVault v1.17.38
+
+CSV 导入/导出两处边界修复（与扩展 0.4.36 同步）：未加引号字段里的裸引号不再吞掉后续行；标题/备注里的裸 `\r` 导出时归一为 `\n`，往返不再拆成两条记录。
+
+## 修复
+
+- **CSV 未加引号字段里的裸引号吞掉后续行**：`parseCsv` 在任何位置的 `"` 都进入引用模式，字段值含裸 `"` 时后续行被吞进同一字段（2 条记录导入后只剩 1 条）。现在只有字段开头的 `"` 才开启引用（RFC 4180）。
+- **CSV 字段里的裸 `\r` 导出后破坏行结构**：`csvEscape` 只归一 `\r\n`，裸 `\r` 不加引号写出，再导入被当成换行（标题 `a\rb` → `a` + 一条垃圾记录）。现在导出时剩余 `\r` 也归一为 `\n`（与 `parseCsv` 一致）。
+
+## 测试
+
+- Android 单测 422 → 425 项全过：`CrossEndCsvTest` 新增 `bare quote in unquoted csv field stays literal and does not swallow rows`、`bare carriage return in exported csv field is normalized and round trips`；`InteropFolderTest` 新增 `iso timestamps require an explicit offset like the extension`。修前红：3 项失败（`expected:<2> but was:<1>`、导出含裸 `\r`、`+0800` 断言）。
+- 扩展 0.4.36 同步修复同一批 CSV 边界（`edge-cases` 新增 22 项断言）。
+
 # PassVault v0.4.35
 
 CSV 导入（Bitwarden 格式）时纯空白字段（如 `login_username` 只有空格）现在会像 Android 端一样被丢弃，不再作为空白字段残留在条目里。

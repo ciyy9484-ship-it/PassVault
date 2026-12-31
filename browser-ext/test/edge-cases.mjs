@@ -146,6 +146,39 @@ async function main() {
   assert(JSON.stringify(blankItems[0].fields) === JSON.stringify({ url: 'https://example.com/login', password: 'secret123' }), '空白 username 字段被删除（与 Android 一致）');
   assert(JSON.stringify(blankItems[1].fields) === JSON.stringify({ url: 'https://example.com/2' }), '空白 password 字段被删除（与 Android 一致）');
 
+  const bareQuoteCsv = [
+    'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp',
+    ',x,login,a"b,,,0,,u,p,',
+    ',y,login,second,,,0,,u2,p2,',
+  ].join('\n') + '\n';
+  const bareQuoteItems = interop.importCsv(bareQuoteCsv);
+  assert(bareQuoteItems.length === 2, '未加引号字段里的裸引号不吞后续行：2 条（实际 ' + bareQuoteItems.length + '）');
+  assert(bareQuoteItems[0].title === 'a"b' && bareQuoteItems[1].title === 'second', '裸引号按字面保留：' + JSON.stringify(bareQuoteItems.map((i) => i.title)));
+  const crVault = { items: [{ id: 'cr', type: 'password', title: 'a\rb', favorite: false, tags: [], deleted: false, createdAt: 0, updatedAt: 0, fields: { username: 'u', password: 'p' }, entries: [] }] };
+  const crCsv = interop.exportCsv(crVault);
+  assert(!crCsv.includes('\r'), '导出 CSV 不含裸 \\r');
+  const crBack = interop.importCsv(crCsv);
+  assert(crBack.length === 1 && crBack[0].title === 'a\nb', '标题裸 \\r 归一为 \\n 后往返仍 1 条：' + JSON.stringify(crBack.map((i) => i.title)));
+  const isoItem = (c) => interop.importBitwardenJson(JSON.stringify({ encrypted: false, folders: [], items: [{ id: 't', type: 1, name: 'n', creationDate: c, revisionDate: c, login: { username: 'u' } }] })).items[0];
+  assert(isoItem('2024-01-01T00:00:00.000Z').createdAt === 1704067200000, 'ISO UTC 时间戳解析');
+  assert(isoItem('2024-01-01T00:00:00+08:00').createdAt === 1704038400000, 'ISO +08:00 时间戳解析');
+  assert(isoItem('2024-01-01T00:00:00+0800').createdAt === 0, 'ISO +0800 不解析（java.time 只收 +HH:MM / +HH，与 Android 一致）');
+  assert(isoItem('2024-01-01T00:00:00+08').createdAt === 1704038400000, 'ISO +08 时间戳解析（与 Android 一致）');
+  assert(isoItem('2024-01-01T00:00Z').createdAt === 1704067200000, 'ISO 无秒时间戳解析');
+  assert(isoItem('2024-01-01T00:00:00.123456789Z').createdAt === 1704067200123, 'ISO 纳秒截断到毫秒');
+  assert(isoItem('2024-01-01T00:00:00+18:00').createdAt === 1704002400000, '+18:00 边界时间戳解析');
+  assert(isoItem('2024-01-01T00:00:00+18').createdAt === 1704002400000, '+18 边界时间戳解析');
+  assert(isoItem('2024-01-01T00:00:00-18:00').createdAt === 1704132000000, '-18:00 边界时间戳解析');
+  assert(isoItem('2024-01-01t00:00:00z').createdAt === 1704067200000, '小写 t/z 解析（java.time 不区分大小写）');
+  assert(isoItem('2024-01-01T24:00:00Z').createdAt === 1704153600000 && isoItem('2024-01-01T24:00:00.000Z').createdAt === 1704153600000 && isoItem('2024-01-01T24:00:00+08:00').createdAt === 1704124800000, '24:00:00 视为次日 00:00（与 java.time 一致）');
+  assert(isoItem('2024-01-01T24:00Z').createdAt === 0 && isoItem('2024-01-01T24:00+08:00').createdAt === 0 && isoItem('2024-01-01T24:00:00.123Z').createdAt === 0, '24:00 无秒/带非零小数不解析（与 java.time 一致）');
+  assert(isoItem('1970-01-01T00:00:00Z').createdAt === 0 && isoItem('1969-12-31T00:00:00Z').createdAt === -86400000, '1970 前后毫秒值（与 Android 一致）');
+  assert(isoItem('2024-01-01T00:00:00').createdAt === 0, '无时区时间戳不解析（与 Android 一致，不随本机时区漂移）');
+  assert(isoItem('2024-01-01').createdAt === 0, '仅日期不解析（与 Android 一致）');
+  assert(isoItem('2024/01/01').createdAt === 0 && isoItem('Dec 31, 2024').createdAt === 0, '非 ISO 时间不解析（与 Android 一致）');
+  assert(isoItem('2024-02-30T00:00:00Z').createdAt === 0, '溢出日期不解析（与 Android 一致）');
+  assert(isoItem('2024-01-01T24:30:00Z').createdAt === 0 && isoItem('2024-01-01T00:00:00+19:00').createdAt === 0 && isoItem('2024-01-01T00:00:00+18:30').createdAt === 0, '非法时间/超范围时区偏移不解析（与 Android 一致）');
+
   console.log('[4] 字段识别与域名匹配边界');
   assert(match.normalizeDomain('') === null, 'normalizeDomain 空串返回 null');
   assert(match.normalizeDomain(null) === null, 'normalizeDomain(null) 返回 null');

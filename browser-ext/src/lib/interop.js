@@ -57,10 +57,22 @@
     }
   }
 
+  // 与 Android 端 parseIsoMillis 口径一致（OffsetDateTime / Instant）：只接受带显式时区的 ISO 8601 日期时间。
+  // 无时区/仅日期/非 ISO 写法（Date.parse 能宽松解析）一律当作没有时间戳，避免同一份 JSON
+  // 两端导入出不同时间戳，也避免无时区字符串随本机时区漂移。
+  // 逐项镜像 java.time（OffsetDateTime.parse / Instant.parse，即 Android 端 parseIsoMillis）：
+  // 大写/小写 T/Z 均可、24:00:00 视为次日 00:00（必须带秒且小数只能为 0）、偏移只收 +HH / +HH:MM（不收 +HHMM）、范围 ±18:00。
+  const ISO_TZ_RE = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])[Tt](?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?|24:00:00(?:\.0{1,9})?)(?:[Zz]|[+-](?:(?:0\d|1[0-7])(?::[0-5]\d)?|18(?::00)?))$/;
+
   function parseIsoMillis(s) {
-    if (!s) return 0;
-    const t = Date.parse(String(s));
-    return Number.isFinite(t) && t > 0 ? t : 0;
+    const text = s == null ? '' : String(s);
+    if (!ISO_TZ_RE.test(text)) return 0;
+    const parts = text.slice(0, 10).split('-').map(Number);
+    const check = new Date(Date.UTC(2000, parts[1] - 1, parts[2]));
+    check.setUTCFullYear(parts[0]);
+    if (check.getUTCFullYear() !== parts[0] || check.getUTCMonth() !== parts[1] - 1 || check.getUTCDate() !== parts[2]) return 0;
+    const t = Date.parse(text.replace(/([+-]\d{2})$/, '$1:00'));
+    return Number.isFinite(t) ? t : 0;
   }
 
   // ---------- Bitwarden JSON ----------
@@ -244,7 +256,8 @@
   // ---------- Bitwarden CSV ----------
 
   function csvEscape(v) {
-    const raw = String(v == null ? '' : v).replace(/\r\n/g, '\n');
+    // parseCsv 会把所有 \r 归一成 \n；导出时先归一，裸 \r 不会破坏行结构
+    const raw = String(v == null ? '' : v).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     const s = raw.length && '=+-@'.includes(raw[0]) ? "'" + raw : raw;
     if (s.includes(',') || s.includes('"') || s.includes('\n')) return '"' + s.replace(/"/g, '""') + '"';
     return s;
@@ -270,7 +283,8 @@
             i++;
           } else inQuotes = false;
         } else field += c;
-      } else if (c === '"') {
+      } else if (c === '"' && field === '') {
+        // 只有字段开头的引号才是引用包裹；未加引号字段中间的裸引号按字面保留（RFC 4180）
         inQuotes = true;
       } else if (c === ',') {
         cur.push(field);
