@@ -1,3 +1,15 @@
+# PassVault v0.4.40
+
+空标题条目的 TOTP URI label 对齐 Android：导出 KDBX 的 `otp`/`TOTP` 字段用 `PassVault`（此前为小写 `passvault`）。
+
+## 修复
+
+- **空标题条目导出 KDBX 时 TOTP URI label 为小写 `passvault`**：`kdbx.js` 的 `addEntry` 把 `item.title` 传给 `totp.toOtpauth`，空标题走兜底 `'passvault'`；Android `KdbxVault.totpToOtpauth` 与扩展 `interop.js`（Bitwarden JSON/CSV 导出）都是 `PassVault`——同一条目（无标题 + TOTP）两端导出的 `otpauth://totp/...?secret=` 不一致。现在 `totp.js` 与 `kdbx.js` 兜底统一为 `PassVault`。
+
+## 测试
+
+- 扩展 891 → 895 项全过（9 套件）：`kdbx-roundtrip` 92 → 96，新增 4 项断言（空标题条目已写入、`otp`/`TOTP` 字段均为 `otpauth://totp/PassVault?secret=JBSWY3DPEHPK3PXP`、TOTP 密钥往返保留）。修前红：1 失败（实际 `otpauth://totp/passvault?secret=JBSWY3DPEHPK3PXP`）。
+
 # PassVault v1.17.41
 
 Bitwarden API 拉取映射对齐扩展 / Bitwarden JSON 导入：卡片有效期只拼存在的年月、布尔自定义字段保留原值。

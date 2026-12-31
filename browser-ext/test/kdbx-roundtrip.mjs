@@ -635,6 +635,36 @@ async function step11_blank_totp() {
   assert(back.items[0].fields.totpSecret === undefined, 'totpSecret 不为空串残留：' + JSON.stringify(back.items[0].fields.totpSecret));
 }
 
+async function step12_empty_title_totp_label() {
+  console.log('\n[12] 空标题条目 TOTP URI label 对齐 Android（PassVault）');
+  const vault = {
+    app: 'passvault', format: 1, rev: 1, updatedAt: Date.now(),
+    items: [{
+      id: '44444444-2929-4929-8929-000000000030', type: 'password', title: '', favorite: false, tags: [], deleted: false,
+      createdAt: 1, updatedAt: 2, fields: { username: 'u', password: 'p', totpSecret: 'JBSWY3DPEHPK3PXP' }, entries: [],
+    }],
+  };
+  const buf = await kdbx.encode(vault, PASSWORD);
+  const db = await globalThis.kdbxweb.Kdbx.load(buf, new globalThis.kdbxweb.KdbxCredentials(globalThis.kdbxweb.ProtectedValue.fromString(PASSWORD)));
+  const all = [];
+  const walk = (g) => {
+    for (const e of g.entries) all.push(e);
+    for (const c of g.groups) walk(c);
+  };
+  walk(db.getDefaultGroup());
+  const entry = all.find((e) => e.fields.get('Title') === '');
+  assert(!!entry, '空标题条目已写入');
+  const otp = entry.fields.get('otp');
+  const legacy = entry.fields.get('TOTP');
+  const otpText = otp ? (otp.getText ? otp.getText() : String(otp)) : '';
+  const legacyText = legacy ? (legacy.getText ? legacy.getText() : String(legacy)) : '';
+  const expect = 'otpauth://totp/PassVault?secret=JBSWY3DPEHPK3PXP';
+  assert(otpText === expect, '空标题 otp 字段 label 为 PassVault（实际 ' + JSON.stringify(otpText) + '）');
+  assert(legacyText === expect, '空标题 TOTP 字段 label 为 PassVault（实际 ' + JSON.stringify(legacyText) + '）');
+  const back = await kdbx.decode(buf, PASSWORD);
+  assert(back.items.length === 1 && back.items[0].fields.totpSecret === 'JBSWY3DPEHPK3PXP', '空标题条目 TOTP 密钥往返保留');
+}
+
 async function main() {
   const fs = await import('node:fs');
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -649,6 +679,7 @@ async function main() {
   await step9_kdf_limits();
   await step10_duplicate_uuid();
   await step11_blank_totp();
+  await step12_empty_title_totp_label();
   console.log('\n全部交叉验证通过 ✅');
 }
 

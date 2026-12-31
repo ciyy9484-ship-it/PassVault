@@ -402,7 +402,7 @@
     if (root.PV && root.PV.totp) return root.PV.totp.toOtpauth(secret, title);
     const s = String(secret || '');
     if (/^otpauth:\/\//i.test(s)) return s;
-    return 'otpauth://totp/' + encodeURIComponent(title || 'passvault') +
+    return 'otpauth://totp/' + encodeURIComponent(title || 'PassVault') +
       '?secret=' + s.replace(/\s+/g, '').toUpperCase();
   }
 

@@ -165,7 +165,7 @@
   function toOtpauth(secret, title) {
     const s = String(secret || '').trim();
     if (/^otpauth:\/\//i.test(s) || /^steam:\/\//i.test(s)) return s;
-    const label = encodeURIComponent(title || 'passvault');
+    const label = encodeURIComponent(title || 'PassVault');
     return 'otpauth://totp/' + label + '?secret=' + s.replace(/\s+/g, '').toUpperCase();
   }
 
