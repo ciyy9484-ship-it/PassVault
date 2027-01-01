@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -96,6 +97,9 @@ fun LockScreen() {
 
     BackHandler(enabled = true) { /* 锁定界面屏蔽返回 */ }
 
+    // 小窗 / 分屏 / 大 DPI 下逻辑高度不足时压缩间距，保证首屏能直接看到「解锁」按钮（无需滚动）
+    val compact = LocalConfiguration.current.screenHeightDp < 480
+
     Scaffold { padding ->
         Box(
             modifier = Modifier
@@ -107,15 +111,15 @@ fun LockScreen() {
             Column(
                 modifier = Modifier
                     .widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(24.dp),
+                    .padding(if (compact) 12.dp else 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                VaultBadge(VaultIcon.Lock, size = 70.dp)
+                VaultBadge(VaultIcon.Lock, size = if (compact) 44.dp else 70.dp)
                 Text(
                     "PassVault",
-                    fontSize = 30.sp, fontWeight = FontWeight.Bold,
+                    fontSize = if (compact) 22.sp else 30.sp, fontWeight = FontWeight.Bold,
                     color = vaultPalette().text,
-                    modifier = Modifier.padding(top = 8.dp)
+                    modifier = Modifier.padding(top = if (compact) 4.dp else 8.dp)
                 )
                 Text(
                     if (!creating) "输入主密码以解锁保险库"
@@ -126,11 +130,11 @@ fun LockScreen() {
                 )
                 VaultCard(modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 22.dp)
+                    .padding(top = if (compact) 10.dp else 22.dp)
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.fillMaxWidth().padding(if (compact) 12.dp else 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
                     ) {
                         if (!creating) {
                             VaultTextField(
