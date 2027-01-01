@@ -386,7 +386,7 @@ async function main() {
 
   // .pvault 顶层字段类型规范化（与 Android InteropPvaultTest 同读共享向量 interop/pvault-top-cases.json）
   const topCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/pvault-top-cases.json', 'utf8'));
-  assert(Array.isArray(topCases) && topCases.length >= 30, '.pvault 顶层类型共享向量条数：' + (topCases && topCases.length));
+  assert(Array.isArray(topCases) && topCases.length >= 40, '.pvault 顶层类型共享向量条数：' + (topCases && topCases.length));
   for (const tc of topCases) {
     const before = Date.now();
     const v = vaultops.normalizeVaultTop(JSON.parse(tc.json));
@@ -457,6 +457,14 @@ async function main() {
     const saved = vaultops.saveItemIntoVault({ items: [] }, sc.input, true).item;
     const got = normSave(saved);
     assert(got === normSave(sc.expect), 'save 共享 ' + sc.name + ' => ' + got);
+  }
+
+  // 笔记图片 id 提取（与 Android MarkdownTest 同读共享向量 interop/note-image-cases.json）
+  const imageCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/note-image-cases.json', 'utf8'));
+  assert(Array.isArray(imageCases) && imageCases.length >= 13, 'note-image 共享向量条数：' + (imageCases && imageCases.length));
+  for (const ic of imageCases) {
+    const got = types.extractImageIds(ic.content);
+    assert(JSON.stringify(got) === JSON.stringify(ic.ids), 'note-image 共享 ' + ic.name + ' => ' + JSON.stringify(got));
   }
 
   // item 级畸形类型规范化（与 Android InteropPvaultTest 同读共享向量 interop/pvault-item-cases.json）

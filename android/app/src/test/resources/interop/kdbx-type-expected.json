@@ -1,0 +1,30 @@
+[
+  {
+    "title": "t1-notes-user",
+    "type": "password"
+  },
+  {
+    "title": "t6-notes-emptyuser",
+    "type": "note"
+  },
+  {
+    "title": "t7-plain",
+    "type": "password"
+  },
+  {
+    "title": "t9-notes-bomuser",
+    "type": "password"
+  },
+  {
+    "title": "t10-note-ok",
+    "type": "note"
+  },
+  {
+    "title": "t11-type-empty",
+    "type": "note"
+  },
+  {
+    "title": "t12-type-bom",
+    "type": "﻿"
+  }
+]

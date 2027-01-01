@@ -129,4 +129,20 @@ class MarkdownTest {
             assertEquals("ids for: $text", ids, KdbxVault.extractImageIds(text))
         }
     }
+
+    @Test
+    fun `shared note image id vector matches extension extractImageIds`() {
+        // 共享向量（扩展 vault-ops.mjs 同读）：笔记图片 id 提取的 JS \s 空白集与 JS trim 两端一致
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/note-image-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/note-image-cases.json")
+        val arr = kotlinx.serialization.json.Json.parseToJsonElement(raw) as kotlinx.serialization.json.JsonArray
+        assertTrue("cases=" + arr.size, arr.size >= 13)
+        for (el in arr) {
+            val o = el as kotlinx.serialization.json.JsonObject
+            val name = (o["name"] as kotlinx.serialization.json.JsonPrimitive).content
+            val content = (o["content"] as kotlinx.serialization.json.JsonPrimitive).content
+            val ids = (o["ids"] as kotlinx.serialization.json.JsonArray).map { (it as kotlinx.serialization.json.JsonPrimitive).content }
+            assertEquals(name, ids, KdbxVault.extractImageIds(content))
+        }
+    }
 }

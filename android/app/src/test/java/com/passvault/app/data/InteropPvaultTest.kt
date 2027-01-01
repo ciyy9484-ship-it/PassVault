@@ -150,7 +150,7 @@ class InteropPvaultTest {
             ?.use { it.readBytes().toString(Charsets.UTF_8) }
             ?: error("missing resource interop/pvault-top-cases.json")
         val cases = Json.parseToJsonElement(text) as JsonArray
-        assertTrue("cases=" + cases.size, cases.size >= 30)
+        assertTrue("cases=" + cases.size, cases.size >= 40)
         for (c in cases) {
             val o = c as JsonObject
             val name = (o["name"] as JsonPrimitive).content

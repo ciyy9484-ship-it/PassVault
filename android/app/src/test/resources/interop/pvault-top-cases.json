@@ -286,5 +286,45 @@
   "format": 1,
   "rev": 1,
   "updatedAt": "now"
+ },
+ {
+  "name": "format-BOM-number",
+  "json": "{\"app\":\"passvault\",\"format\":\"﻿7\",\"rev\":\" 3\",\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 7,
+  "rev": 3,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-SEP-number",
+  "json": "{\"app\":\"passvault\",\"format\":\"\\u001c7\",\"rev\":\"　 4 \",\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 4,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-BOM-only",
+  "json": "{\"app\":\"passvault\",\"format\":\"﻿\",\"rev\":\"  5\",\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 5,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-SEP-only",
+  "json": "{\"app\":\"passvault\",\"format\":\"\\u001c\",\"rev\":\" \",\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 1,
+  "rev": 1,
+  "updatedAt": 1798800000000
+ },
+ {
+  "name": "format-spaces-number",
+  "json": "{\"app\":\"passvault\",\"format\":\" 6 \",\"rev\":\" 12\",\"updatedAt\":1798800000000}",
+  "app": "passvault",
+  "format": 6,
+  "rev": 12,
+  "updatedAt": 1798800000000
  }
 ]

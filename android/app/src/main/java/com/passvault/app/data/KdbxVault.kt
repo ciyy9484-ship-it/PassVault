@@ -452,9 +452,12 @@ object KdbxVault {
         val id = pv(FIELD_ID).ifBlank { entry.uuid.toString() }
         val title = text(basicKey(BasicField.Title))
         val notes = text(basicKey(BasicField.Notes))
-        val rawType = pv(FIELD_TYPE).ifBlank {
+        // 对齐扩展 kdbx.js entryToItem：customData(PV_Type) || ((notes && !password && !UserName) ? 'note' : 'password')
+        // 只用空串判断（JS falsy），不做空白判定
+        val rawType = pv(FIELD_TYPE).ifEmpty {
             when {
-                notes.isNotBlank() && text(basicKey(BasicField.Password)).isBlank() -> "note"
+                notes.isNotEmpty() && text(basicKey(BasicField.Password)).isEmpty() &&
+                    text(basicKey(BasicField.UserName)).isEmpty() -> "note"
                 else -> "password"
             }
         }
@@ -462,7 +465,7 @@ object KdbxVault {
         val type = if (rawType == "passkey") "custom" else rawType
         val dataExtra: Map<String, String> = try {
             val raw = pv(FIELD_DATA)
-            if (raw.isNotBlank()) json.decodeFromString<Map<String, String>>(raw) else emptyMap()
+            if (raw.isNotEmpty()) json.decodeFromString<Map<String, String>>(raw) else emptyMap()
         } catch (_: Exception) {
             emptyMap()
         }
@@ -485,7 +488,7 @@ object KdbxVault {
         if (totpField.isNotEmpty()) fields["totpSecret"] = otpauthToSecret(totpField)
         val legacyEntries: List<FieldEntry> = try {
             val raw = dataExtra[DATA_ENTRIES]
-            if (!raw.isNullOrBlank()) json.decodeFromString<List<FieldEntry>>(raw) else emptyList()
+            if (raw != null && raw.isNotEmpty()) json.decodeFromString<List<FieldEntry>>(raw) else emptyList()
         } catch (_: Exception) {
             emptyList()
         }
@@ -601,7 +604,7 @@ object KdbxVault {
     /** 扫码/粘贴的 2FA 密钥是否像 TOTP 密钥：Steam 令牌或纯 Base32（至少 8 位）。
      *  任意二维码文本不能直接当密钥——不然扫错码会得到一个「看起来正常」的错误验证码。 */
     fun isPlausibleTotpSecret(secret: String): Boolean {
-        val s = secret.trim()
+        val s = JsText.trim(secret)
         if (s.startsWith("steam://", true)) return s.length > "steam://".length + 6
         val clean = s.uppercase().replace(" ", "").replace("=", "")
         // 16 位 Base32 是常见 TOTP 密钥的最小长度（80bit）；太短的多半是扫到了普通文本
@@ -612,9 +615,9 @@ object KdbxVault {
     fun extractImageIds(content: String): List<String> =
         // 字符类排除 [ 和 ]，图片 id 也排除 [ ]：未闭合的 `![a](monica-image://x` 重复出现时，
         // `[^)\s]+` 能越过下一个 `![` 一路扫到串尾 → O(n²)（420KB 卡 72 秒）；`[` 作为停止符把匹配限制在一段内
-        Regex("!\\[[^\\[\\]]*\\]\\($IMAGE_REF_PREFIX([^\\)\\s\\[\\]]+)\\)").findAll(content)
+        Regex("!\\[[^\\[\\]]*\\]\\($IMAGE_REF_PREFIX([^\\)${JsText.JS_WS}\\[\\]]+)\\)").findAll(content)
             .mapNotNull { it.groupValues.getOrNull(1) }
-            .map { it.trim() }
+            .map { JsText.trim(it) }
             .filter { it.isNotEmpty() }
             .distinct()
             .toList()

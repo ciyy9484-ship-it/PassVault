@@ -330,7 +330,7 @@ val vaultJson: Json = Json {
 
 /** ISO 8601（Bitwarden 导出/服务端的 creationDate、revisionDate 等）→ epoch 毫秒；解析失败返回 null */
 internal fun parseIsoMillis(raw: String?): Long? {
-    if (raw.isNullOrBlank()) return null
+    if (raw.isNullOrEmpty()) return null
     return try {
         java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
     } catch (_: Exception) {

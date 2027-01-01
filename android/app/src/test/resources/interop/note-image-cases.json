@@ -1,0 +1,77 @@
+[
+  {
+    "name": "常规图片与去重",
+    "content": "正文 ![](monica-image://abc) 和 ![alt](monica-image://def) ![](monica-image://abc)",
+    "ids": [
+      "abc",
+      "def"
+    ]
+  },
+  {
+    "name": "id 尾部 NBSP 不匹配",
+    "content": "![a](monica-image://id )",
+    "ids": []
+  },
+  {
+    "name": "id 中间 NBSP 不匹配",
+    "content": "![a](monica-image://id x)",
+    "ids": []
+  },
+  {
+    "name": "id 尾部 BOM 不匹配",
+    "content": "![a](monica-image://id﻿)",
+    "ids": []
+  },
+  {
+    "name": "id 前 NBSP 不匹配",
+    "content": "![a](monica-image:// id)",
+    "ids": []
+  },
+  {
+    "name": "id 含 U+001C 保留",
+    "content": "![a](monica-image://\u001cid)",
+    "ids": [
+      "\u001cid"
+    ]
+  },
+  {
+    "name": "id 尾部 U+001C 保留",
+    "content": "![a](monica-image://id\u001c)",
+    "ids": [
+      "id\u001c"
+    ]
+  },
+  {
+    "name": "id 含 U+2028 不匹配",
+    "content": "![a](monica-image://id x)",
+    "ids": []
+  },
+  {
+    "name": "id 含全角空格不匹配",
+    "content": "![a](monica-image://id　x)",
+    "ids": []
+  },
+  {
+    "name": "id 后普通空格不匹配",
+    "content": "![a](monica-image://id )",
+    "ids": []
+  },
+  {
+    "name": "混合有效与无效引用",
+    "content": "![a](monica-image://ok1) ![b](monica-image://bad ) ![c](monica-image://ok2)",
+    "ids": [
+      "ok1",
+      "ok2"
+    ]
+  },
+  {
+    "name": "空内容",
+    "content": "",
+    "ids": []
+  },
+  {
+    "name": "id 含右方括号不匹配",
+    "content": "![a](monica-image://id]x)",
+    "ids": []
+  }
+]

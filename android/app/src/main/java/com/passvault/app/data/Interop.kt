@@ -470,7 +470,7 @@ object Interop {
     private fun pvaultTopNumber(el: JsonElement?): Long {
         if (el == null || el is JsonNull) return 0L
         val p = el as? JsonPrimitive ?: return 0L
-        val raw = if (p.isString) p.content.trim() else p.content
+        val raw = if (p.isString) JsText.trim(p.content) else p.content
         if (p.isString && !PV_TOP_NUMBER.matches(raw)) return 0L
         val d = raw.toDoubleOrNull() ?: return 0L
         return if (d.isFinite()) d.toLong() else 0L

@@ -790,7 +790,22 @@ async function main() {
   await step14_zero_created_updated_nonzero();
   await step15_bom_protected_text();
   await step16_proto_type_fields();
+  await step17_shared_type_vector();
   console.log('\n全部交叉验证通过 ✅');
+}
+
+async function step17_shared_type_vector() {
+  console.log('[17] 共享向量：第三方 KDBX 条目类型判定（Android KdbxVaultTest 同读 interop/kdbx-type-cases.kdbx）');
+  const fs = await import('node:fs');
+  const kb = fs.readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/kdbx-type-cases.kdbx');
+  const exp = JSON.parse(fs.readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/kdbx-type-expected.json', 'utf8'));
+  const vault = await kdbx.decode(kb.buffer.slice(kb.byteOffset, kb.byteOffset + kb.byteLength), 'interop-pw');
+  assert(Array.isArray(exp) && exp.length >= 7, 'kdbx 类型共享向量条数：' + exp.length);
+  for (const e of exp) {
+    const it = vault.items.find((i) => i.title === e.title);
+    assert(!!it, '找到条目 ' + e.title);
+    assert(it.type === e.type, 'kdbx 类型共享 ' + e.title + ' => ' + JSON.stringify(it.type));
+  }
 }
 
 main().catch((e) => {

@@ -543,4 +543,23 @@ class KdbxVaultTest {
         assertEquals("1700000000000", back.fields["bwDirty"])
     }
 
+    @Test
+    fun `shared kdbx type vector matches extension entryToItem`() {
+        // 共享向量（扩展 kdbx-roundtrip step17 同读）：无 PV_Type 的第三方 KDBX 条目类型判定两端一致
+        val kb = javaClass.classLoader!!.getResourceAsStream("interop/kdbx-type-cases.kdbx")
+            ?.use { it.readBytes() } ?: error("missing resource interop/kdbx-type-cases.kdbx")
+        val expText = javaClass.classLoader!!.getResourceAsStream("interop/kdbx-type-expected.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/kdbx-type-expected.json")
+        val exp = kotlinx.serialization.json.Json.parseToJsonElement(expText) as kotlinx.serialization.json.JsonArray
+        assertTrue("cases=" + exp.size, exp.size >= 7)
+        val vault = KdbxVault.decode(kb, "interop-pw")
+        for (c in exp) {
+            val o = c as kotlinx.serialization.json.JsonObject
+            val title = (o["title"] as kotlinx.serialization.json.JsonPrimitive).content
+            val type = (o["type"] as kotlinx.serialization.json.JsonPrimitive).content
+            val it = vault.items.find { it.title == title }
+            assertTrue("missing " + title, it != null)
+            assertEquals("type " + title, type, it!!.type)
+        }
+    }
 }

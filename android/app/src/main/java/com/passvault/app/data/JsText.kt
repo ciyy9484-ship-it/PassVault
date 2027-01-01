@@ -31,6 +31,9 @@ internal object JsText {
     /** 单个字符是否是 JS 空白（等价 JS `\s`） */
     fun isWhitespace(c: Char): Boolean = isWs(c)
 
+    /** 与 JS `\s` 等价的字符类内容（正则里用）：TAB/LF/VT/FF/CR/空格、NBSP、BOM、U+2028/2029 与 Zs 空格 */
+    const val JS_WS = "\\t\\n\\x0B\\x0C\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF"
+
     private fun isWs(c: Char): Boolean =
         c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r' ||
             c == ' ' || c == '\u00A0' || c == '\uFEFF' || c == '\u2028' || c == '\u2029' ||

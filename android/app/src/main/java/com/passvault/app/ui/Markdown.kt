@@ -41,7 +41,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 正则里的 `\s` 用 JS_WS 字符类（Java `\s` 只含 ASCII 空白，会漏 NBSP/BOM/全角空格）。
  */
 /** 与 JS `\s` 等价的字符类内容（同 JsText.isWhitespace）：TAB/LF/VT/FF/CR/空格、NBSP、BOM、U+2028/2029 与 Zs 空格 */
-private const val JS_WS = "\\t\\n\\x0B\\x0C\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF"
+private val JS_WS = JsText.JS_WS
 
 object Md {
 
