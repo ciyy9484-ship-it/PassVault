@@ -233,6 +233,22 @@ def main():
 
     print("台账：%d 字节 / %d 行；索引 %d 行；矩阵子项 %d，未覆盖 %d（%.0f%%）"
           % (size, len(lines), len(rows), total, uncovered, rate * 100))
+
+    # 9. 附加提示：JsText 语义欠债（不阻断，只提示趋势）
+    try:
+        import subprocess as _sp
+        _env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        _r = _sp.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                   "check_js_semantics.py")],
+                     capture_output=True, timeout=30, env=_env)
+        _out = _r.stdout.decode("utf-8", errors="replace") if isinstance(_r.stdout, bytes) else (_r.stdout or "")
+        for _l in _out.splitlines():
+            if "P0 跨端契约违规" in _l:
+                warns.append("JsText 欠债: " + _l.strip())
+                break
+    except Exception:
+        pass
+
     for w in warns:
         print("WARN:", w)
     if problems:
