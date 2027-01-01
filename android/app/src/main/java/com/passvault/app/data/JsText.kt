@@ -17,6 +17,9 @@ internal object JsText {
 
     fun trimStart(s: String): String = s.trimStart { isWs(it) }
 
+    /** 等价 JS `s.replace(/\s+$/, '')` */
+    fun trimEnd(s: String): String = s.trimEnd { isWs(it) }
+
     /** 去掉字符串里所有 JS 空白（等价 JS `s.replace(/\s+/g, '')`） */
     fun removeWhitespace(s: String): String {
         if (s.none { isWs(it) }) return s

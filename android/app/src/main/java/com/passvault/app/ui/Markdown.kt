@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.passvault.app.data.JsText
 import com.passvault.app.data.KdbxVault
 import com.passvault.app.data.NoteImages
 import top.yukonga.miuix.kmp.basic.Card
@@ -36,20 +37,25 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 支持：# 标题、- 列表、- [ ] 任务、> 引用、--- 分隔线、``` 代码块、
  * **加粗** *斜体* ~~删除线~~ `行内代码` [文字](链接)。
  * 仅供展示：解析前不需要转义（AnnotatedString 按字面文本绘制，无 HTML 注入面）。
+ * 空白判定与正则 `\s` 对齐扩展 markdown.js：行 trim/判空走 JsText（JS trim：BOM/NBSP 算空白，U+001C–1F 不算），
+ * 正则里的 `\s` 用 JS_WS 字符类（Java `\s` 只含 ASCII 空白，会漏 NBSP/BOM/全角空格）。
  */
+/** 与 JS `\s` 等价的字符类内容（同 JsText.isWhitespace）：TAB/LF/VT/FF/CR/空格、NBSP、BOM、U+2028/2029 与 Zs 空格 */
+private const val JS_WS = "\\t\\n\\x0B\\x0C\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF"
+
 object Md {
 
     /** 去掉 Markdown 标记后的纯文本，用于卡片预览 */
     fun plain(s: String): String = s.lines().mapNotNull { raw ->
-        val l = raw.trim()
+        val l = JsText.trim(raw)
         when {
             l.isEmpty() || l.startsWith("```") -> null
             l.startsWith("---") && l.length >= 3 -> null
             else -> l
-                .replace(Regex("^#{1,6}\\s+"), "")
-                .replace(Regex("^[-*]\\s+\\[( |x|X)\\]\\s*"), "○ ")
-                .replace(Regex("^[-*]\\s+"), "· ")
-                .replace(Regex("^>\\s?"), "")
+                .replace(Regex("^#{1,6}[$JS_WS]+"), "")
+                .replace(Regex("^[-*][$JS_WS]+\\[( |x|X)\\][$JS_WS]*"), "○ ")
+                .replace(Regex("^[-*][$JS_WS]+"), "· ")
+                .replace(Regex("^>[$JS_WS]?"), "")
                 .replace("**", "")
                 .replace("__", "")
                 .replace("~~", "")
@@ -60,19 +66,19 @@ object Md {
                     t.replace(Regex("!\\[([^\\[\\]]*)\\]\\([^)\\[\\]]*\\)"), "$1")
                         .replace(Regex("\\[([^\\[\\]]*)\\]\\([^)\\[\\]]*\\)"), "$1")
                 }
-                .trim()
-                .ifBlank { null }
+                .let { JsText.trim(it) }
+                .ifEmpty { null }
         }
     }.joinToString("\n")
 
     private val HR_RE = Regex("^-{3,}$")
-    private val H_RE = Regex("^#{1,3}\\s+.*$")
-    private val TASK_RE = Regex("^[-*]\\s+\\[( |x|X)\\]\\s*.*$")
-    private val TASK_PREFIX_RE = Regex("^[-*]\\s+\\[( |x|X)\\]\\s*")
-    private val BULLET_RE = Regex("^[-*]\\s+.*$")
-    private val BULLET_PREFIX_RE = Regex("^[-*]\\s+")
-    private val QUOTE_RE = Regex("^>\\s?.*$")
-    private val QUOTE_PREFIX_RE = Regex("^>\\s?")
+    private val H_RE = Regex("^#{1,3}[$JS_WS]+.*$")
+    private val TASK_RE = Regex("^[-*][$JS_WS]+\\[( |x|X)\\][$JS_WS]*.*$")
+    private val TASK_PREFIX_RE = Regex("^[-*][$JS_WS]+\\[( |x|X)\\][$JS_WS]*")
+    private val BULLET_RE = Regex("^[-*][$JS_WS]+.*$")
+    private val BULLET_PREFIX_RE = Regex("^[-*][$JS_WS]+")
+    private val QUOTE_RE = Regex("^>[$JS_WS]?.*$")
+    private val QUOTE_PREFIX_RE = Regex("^>[$JS_WS]?")
 
     /** 渲染为 AnnotatedString */
     fun build(
@@ -85,20 +91,20 @@ object Md {
         val lines = src.lines()
         lines.forEachIndexed { idx, raw ->
             if (idx > 0) append("\n")
-            val line = raw.trimEnd()
+            val line = JsText.trimEnd(raw)
 
-            if (line.trim().startsWith("```")) {
+            if (JsText.trim(line).startsWith("```")) {
                 inCodeBlock = !inCodeBlock
                 return@forEachIndexed
             }
             if (inCodeBlock) {
                 pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = base, background = sub.copy(alpha = 0.14f)))
-                append(if (line.isBlank()) " " else line)
+                append(if (JsText.isBlank(line)) " " else line)
                 pop()
                 return@forEachIndexed
             }
 
-            val trimmed = line.trim()
+            val trimmed = JsText.trim(line)
             when {
                 trimmed.matches(HR_RE) -> {
                     pushStyle(SpanStyle(color = sub))
@@ -107,7 +113,7 @@ object Md {
                 }
                 trimmed.matches(H_RE) -> {
                     val level = trimmed.takeWhile { it == '#' }.length
-                    val body = trimmed.dropWhile { it == '#' }.trim()
+                    val body = JsText.trim(trimmed.dropWhile { it == '#' })
                     val style = when (level) {
                         1 -> SpanStyle(fontWeight = FontWeight.Bold, fontSize = 19.sp, color = base)
                         2 -> SpanStyle(fontWeight = FontWeight.Bold, fontSize = 16.5.sp, color = base)
@@ -134,7 +140,7 @@ object Md {
                     inline(trimmed.replace(QUOTE_PREFIX_RE, ""), SpanStyle(color = sub), base, primary, sub)
                     pop()
                 }
-                trimmed.isBlank() -> { /* 空行 */ }
+                JsText.isBlank(trimmed) -> { /* 空行 */ }
                 else -> inline(trimmed, SpanStyle(color = base), base, primary, sub)
             }
         }
@@ -215,8 +221,8 @@ object Md {
         Regex("""~~(.+?)~~"""),                          // 删除线
         Regex("""`([^`]+?)`"""),                         // 行内代码
         // 字符类排除 [ 和 ]，URL 也排除 [ ]：避免未闭合 `[a](https://x` 重复时一路扫到串尾（O(n²)）
-        Regex("""\[([^\[\]]+)]\((https?://[^\s)\[\]]+)\)"""), // 链接
-        Regex("""(?<!\*)\*([^*\s][^*]*?)\*(?!\*)"""),    // 斜体
+        Regex("""\[([^\[\]]+)]\((https?://[^$JS_WS)\[\]]+)\)"""), // 链接
+        Regex("""(?<!\*)\*([^*$JS_WS][^*]*?)\*(?!\*)"""),    // 斜体
     )
 }
 
@@ -238,7 +244,7 @@ fun MdText(markdown: String, modifier: Modifier = Modifier) {
  */
 @Composable
 fun MdRich(markdown: String, modifier: Modifier = Modifier) {
-    val imageLine = Regex("^!\\[[^\\[\\]]*\\]\\(" + Regex.escape(KdbxVault.IMAGE_REF_PREFIX) + "([^\\)\\s\\[\\]]+)\\)\\s*$")
+    val imageLine = Regex("^!\\[[^\\[\\]]*\\]\\(" + Regex.escape(KdbxVault.IMAGE_REF_PREFIX) + "([^\\)$JS_WS\\[\\]]+)\\)[$JS_WS]*$")
     Column(modifier = modifier) {
         val textBuf = StringBuilder()
         @Composable fun flush() {
@@ -248,7 +254,7 @@ fun MdRich(markdown: String, modifier: Modifier = Modifier) {
             }
         }
         for (raw in markdown.lines()) {
-            val m = imageLine.find(raw.trim())
+            val m = imageLine.find(JsText.trim(raw))
             if (m != null) {
                 flush()
                 NoteImageBlock(imageId = m.groupValues[1])

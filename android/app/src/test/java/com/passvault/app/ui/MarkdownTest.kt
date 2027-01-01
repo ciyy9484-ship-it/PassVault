@@ -97,6 +97,22 @@ class MarkdownTest {
     }
 
     @Test
+    fun `build uses JS whitespace like extension render`() {
+        // 对齐扩展 markdown.js：行 trim/判空走 JS trim（BOM/NBSP/全角空格算空白、U+001C–1F 不算），正则 \s 同 JS 空白集
+        val c = Color.Black
+        val p = Color.Blue
+        val s = Color.Gray
+        assertEquals("标题", Md.build("#\u00A0标题", c, p, s).text)
+        assertEquals("☑ 任务", Md.build("-\u00A0[x]\u00A0任务", c, p, s).text)
+        assertEquals("•  项", Md.build("-\u3000项", c, p, s).text)
+        assertEquals("▎ 引用", Md.build(">\u00A0引用", c, p, s).text)
+        assertEquals("", Md.build("\uFEFF", c, p, s).text)
+        assertEquals("\u001C- 项", Md.build("\u001C- 项", c, p, s).text)
+        assertEquals("标题", Md.build("\uFEFF# 标题", c, p, s).text)
+        assertEquals("标题", Md.build("# 标题\uFEFF", c, p, s).text)
+    }
+
+    @Test
     fun `note markdown plain and image ids match the extension on shared cases`() {
         // G 跨端互操作：样本与期望值由扩展端 md.plain / types.extractImageIds 生成
         // （~/.capy/work/passvault-test-evidence/round-20261230-2039/interop/gen-md-cases.mjs），两端输出必须一致

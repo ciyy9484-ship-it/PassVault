@@ -183,6 +183,14 @@ async function main() {
   const idsMs = Date.now() - t0;
   assert(hostileIds.length === 0 && idsMs < 1000, 'extractImageIds 未闭合引用线性耗时（' + idsMs + 'ms）');
   assert(md.render('![](monica-image://ok_1-A)').includes('data-img-id="ok_1-A"'), '合法图片 id（字母数字下划线连字符）仍正常渲染');
+  // 笔记 Markdown 共享向量（与 Android MarkdownTest 同读 interop/note-markdown-cases.json）：JS trim 与 \s 空白集（BOM/NBSP/全角空格/U+001C）
+  const mdCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/note-markdown-cases.json', 'utf8'));
+  assert(Array.isArray(mdCases) && mdCases.length >= 25, 'markdown 共享向量条数：' + (mdCases && mdCases.length));
+  for (const mc of mdCases) {
+    const gotPlain = md.plain(mc.text);
+    const gotIds = types.extractImageIds(mc.text);
+    assert(gotPlain === mc.plain && JSON.stringify(gotIds) === JSON.stringify(mc.ids), 'markdown 共享 ' + JSON.stringify(mc.text) + ' => ' + JSON.stringify(gotPlain));
+  }
 
   console.log('[7] interop：Bitwarden JSON / CSV 往返');
   const vault = {

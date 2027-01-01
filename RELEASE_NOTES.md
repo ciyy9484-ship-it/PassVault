@@ -1,3 +1,16 @@
+# PassVault v1.17.69
+
+笔记 Markdown 渲染/预览空白口径对齐扩展（第 64 轮，B/A）：`Md.plain`/`Md.build`/`MdRich` 行 trim 与判空改用 `JsText`（JS trim：BOM/NBSP/全角空格算空白、U+001C–1F 不算），正则里的 `\s` 改用 JS 空白集字符类 `JS_WS`（Java `\s` 只含 ASCII 空白），与扩展 `markdown.js` 一致。
+
+## 修复
+
+- **笔记 Markdown 渲染/预览空白口径两端不一致（第 64 轮，B/A）**：Android `Md.plain`/`Md.build` 用 Kotlin `trim`/`isBlank` 与 Java 正则 `\s`（只含 ASCII 空白、不把 BOM 当空白、把 U+001C–1F 当空白），扩展 `markdown.js` 用 JS `trim` 与 JS `\s`（含 NBSP/BOM/全角空格/U+2028/2029）→ 行首 BOM 标题 `"﻿# 标题"` 扩展预览 `标题`、Android 保留 `﻿# 标题`；`"#\u00A0标题"`（NBSP）/`"-\u3000项"`（全角空格）扩展识别为标题/列表、Android 原样保留；BOM-only 行扩展跳过、Android 保留 BOM；U+001C-only 行相反。修复：`JsText` 新增 `trimEnd`；`Markdown.kt` 的 `plain`/`build`/`MdRich` 全部改走 `JsText.trim`/`isBlank`/`trimEnd`，所有正则 `\s` 换成与 JS `\s` 等价的 `JS_WS` 字符类。
+
+## 测试
+
+- 共享向量 `android/app/src/test/resources/interop/note-markdown-cases.json` 10 → 25 条（新增行首 BOM 标题/列表、NBSP 标题/列表/引用/任务、全角空格、em space、U+2028、U+001C 前后缀、BOM-only、U+001C-only、尾部 BOM 与混合多行；期望由扩展 `md.plain`/`extractImageIds` 生成，两端同读）：扩展 `vault-ops` +26（323 → 349，9 套件 1261 → 1287）；Android `MarkdownTest` 新增 `build uses JS whitespace like extension render`（487 → 488，0 失败 0 跳过）。
+- 反向验证：临时还原 `Markdown.kt`/`JsText.kt` → `MarkdownTest` 2 项 FAILED（共享向量 + build JS whitespace，md-red.log）；恢复后 8 项全绿（md-green.log）。
+
 # PassVault v1.17.68
 
 保存条目字段清洗对齐扩展（第 63 轮，G/A）：Android 保存条目改用 `sanitizedForSave()`（删除空串字段、丢弃空 key 自定义字段、空标题回退「未命名」），编辑页标题/自定义字段校验改用 `JsText.isBlank`（JS trim 空白集），与扩展 `saveItemIntoVault`/`cleanFields`/popup 校验一致。
