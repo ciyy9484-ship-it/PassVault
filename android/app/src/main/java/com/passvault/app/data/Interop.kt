@@ -447,11 +447,11 @@ object Interop {
     }
 
     /** JS String(el) 口径：null → ""，对象 → "[object Object]"，数组 → 元素逗号连接，数字 → JS Number::toString */
-    private fun pvaultString(el: JsonElement?): String = when (el) {
+    internal fun jsString(el: JsonElement?): String = when (el) {
         null, is JsonNull -> ""
         is JsonPrimitive -> if (el.isString) el.content else jsNumberString(el.content)
         is JsonObject -> "[object Object]"
-        is JsonArray -> el.joinToString(",") { if (it is JsonNull) "" else pvaultString(it) }
+        is JsonArray -> el.joinToString(",") { if (it is JsonNull) "" else jsString(it) }
     }
 
     /** JS !!el 口径：空串/0/false/null 为假，非空串/非零数字/对象/数组为真 */
@@ -488,19 +488,19 @@ object Interop {
         val rawItems = obj["items"] as? JsonArray ?: JsonArray(emptyList())
         for (el in rawItems) {
             val it = el as? JsonObject ?: continue
-            var id = pvaultString(it["id"])
+            var id = jsString(it["id"])
             if (id.isEmpty() || !seen.add(id)) {
                 id = UUID.randomUUID().toString()
                 seen.add(id)
             }
             val typeEl = it["type"]
-            val type = if (typeEl == null || typeEl is JsonNull) "password" else pvaultString(typeEl)
-            val title = JsText.trim(sanitizeXmlText(pvaultString(it["title"])))
+            val type = if (typeEl == null || typeEl is JsonNull) "password" else jsString(typeEl)
+            val title = JsText.trim(sanitizeXmlText(jsString(it["title"])))
             val fields = LinkedHashMap<String, String>()
             fun putField(k: String, v: JsonElement?) {
                 if (v == null || v is JsonNull) return
                 val key = sanitizeXmlText(k)
-                var clean = sanitizeXmlText(pvaultString(v))
+                var clean = sanitizeXmlText(jsString(v))
                 if (key in PVAULT_PLAIN_TEXT_KEYS) clean = JsText.trim(clean)
                 fields[key] = clean
             }
@@ -514,8 +514,8 @@ object Interop {
             (it["entries"] as? JsonArray)?.forEach { e ->
                 when (e) {
                     is JsonObject -> {
-                        val key = JsText.trim(sanitizeXmlText(pvaultString(e["key"])))
-                        var value = sanitizeXmlText(pvaultString(e["value"]))
+                        val key = JsText.trim(sanitizeXmlText(jsString(e["key"])))
+                        var value = sanitizeXmlText(jsString(e["value"]))
                         val secret = pvaultTruthy(e["secret"])
                         if (!secret) value = JsText.trim(value)
                         entries.add(FieldEntry(key, value, secret))
@@ -527,7 +527,7 @@ object Interop {
             }
             val tags = ArrayList<String>()
             (it["tags"] as? JsonArray)?.forEach { t ->
-                val clean = JsText.trim(sanitizeXmlText(pvaultString(t)).replace(PVAULT_TAG_SEPARATORS, " "))
+                val clean = JsText.trim(sanitizeXmlText(jsString(t)).replace(PVAULT_TAG_SEPARATORS, " "))
                 if (clean.isNotEmpty() && clean !in tags) tags.add(clean)
             }
             val noteOrderEl = it["noteOrder"]

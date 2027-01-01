@@ -1,0 +1,304 @@
+[
+ {
+  "name": "num-str-mix",
+  "pvData": "{\"num\":1,\"str\":\"ok\",\"bool\":true,\"nil\":null,\"obj\":{\"x\":1},\"arr\":[1,\"a\",null,[2]]}",
+  "fields": {
+   "num": "1",
+   "str": "ok",
+   "bool": "true",
+   "obj": "[object Object]",
+   "arr": "1,a,,2"
+  },
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "js-string-numbers",
+  "pvData": "{\"f\":1.5,\"f0\":1.0,\"big\":1e21,\"small\":1e-7,\"neg\":-0,\"negf\":-2.5}",
+  "fields": {
+   "f": "1.5",
+   "f0": "1",
+   "big": "1e+21",
+   "small": "1e-7",
+   "neg": "0",
+   "negf": "-2.5"
+  },
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "js-string-array",
+  "pvData": "{\"a\":[],\"b\":[null],\"c\":[[1,2],[3]],\"d\":[true,false]}",
+  "fields": {
+   "c": "1,2,3",
+   "d": "true,false"
+  },
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "js-string-object-null",
+  "pvData": "{\"o\":{\"a\":[1]},\"n\":null}",
+  "fields": {
+   "o": "[object Object]"
+  },
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "noteorder-str",
+  "pvData": "{\"_pvNoteOrder\":\"7\"}",
+  "fields": {},
+  "noteOrder": 7,
+  "entries": []
+ },
+ {
+  "name": "noteorder-num",
+  "pvData": "{\"_pvNoteOrder\":7}",
+  "fields": {},
+  "noteOrder": 7,
+  "entries": []
+ },
+ {
+  "name": "noteorder-frac",
+  "pvData": "{\"_pvNoteOrder\":\"7.9\"}",
+  "fields": {},
+  "noteOrder": 7,
+  "entries": []
+ },
+ {
+  "name": "noteorder-neg-frac",
+  "pvData": "{\"_pvNoteOrder\":-3.9}",
+  "fields": {},
+  "noteOrder": -3,
+  "entries": []
+ },
+ {
+  "name": "noteorder-space",
+  "pvData": "{\"_pvNoteOrder\":\" 7 \"}",
+  "fields": {},
+  "noteOrder": 7,
+  "entries": []
+ },
+ {
+  "name": "noteorder-hex",
+  "pvData": "{\"_pvNoteOrder\":\"0x10\"}",
+  "fields": {},
+  "noteOrder": 16,
+  "entries": []
+ },
+ {
+  "name": "noteorder-exp",
+  "pvData": "{\"_pvNoteOrder\":\"1e2\"}",
+  "fields": {},
+  "noteOrder": 100,
+  "entries": []
+ },
+ {
+  "name": "noteorder-bool",
+  "pvData": "{\"_pvNoteOrder\":true,\"keep\":\"v\"}",
+  "fields": {
+   "keep": "v"
+  },
+  "noteOrder": 1,
+  "entries": []
+ },
+ {
+  "name": "noteorder-array",
+  "pvData": "{\"_pvNoteOrder\":[5]}",
+  "fields": {},
+  "noteOrder": 5,
+  "entries": []
+ },
+ {
+  "name": "noteorder-empty-array",
+  "pvData": "{\"_pvNoteOrder\":[]}",
+  "fields": {},
+  "noteOrder": 0,
+  "entries": []
+ },
+ {
+  "name": "noteorder-empty-str",
+  "pvData": "{\"_pvNoteOrder\":\"\",\"keep\":\"v\"}",
+  "fields": {
+   "keep": "v"
+  },
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "noteorder-bad",
+  "pvData": "{\"_pvNoteOrder\":\"abc\",\"keep\":\"v\"}",
+  "fields": {
+   "keep": "v"
+  },
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "noteorder-inf",
+  "pvData": "{\"_pvNoteOrder\":\"Infinity\"}",
+  "fields": {},
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "noteorder-object",
+  "pvData": "{\"_pvNoteOrder\":{}}",
+  "fields": {},
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "top-array",
+  "pvData": "[1,2]",
+  "fields": {
+   "0": "1",
+   "1": "2"
+  },
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "top-string",
+  "pvData": "\"ab\"",
+  "fields": {
+   "0": "a",
+   "1": "b"
+  },
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "top-number",
+  "pvData": "5",
+  "fields": {},
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "top-true",
+  "pvData": "true",
+  "fields": {},
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "top-null",
+  "pvData": "null",
+  "fields": {},
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "bad-json",
+  "pvData": "{bad",
+  "fields": {},
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "empty",
+  "pvData": "",
+  "fields": {},
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "entries-legacy",
+  "pvData": "{\"_pvEntries\": \"[{\\\"key\\\": \\\"X\\\", \\\"value\\\": \\\"a\\\"}, {\\\"key\\\": \\\"Y\\\", \\\"value\\\": \\\"b\\\", \\\"secret\\\": true}]\", \"keep\": \"v\"}",
+  "fields": {
+   "keep": "v"
+  },
+  "noteOrder": null,
+  "entries": [
+   {
+    "key": "X",
+    "value": "a",
+    "secret": false
+   },
+   {
+    "key": "Y",
+    "value": "b",
+    "secret": true
+   }
+  ]
+ },
+ {
+  "name": "entries-legacy-blank-key",
+  "pvData": "{\"_pvEntries\": \"[{\\\"key\\\": \\\"  \\\", \\\"value\\\": \\\"a\\\"}, {\\\"key\\\": \\\"\\\", \\\"value\\\": \\\"b\\\"}, {\\\"key\\\": \\\"K\\\", \\\"value\\\": \\\"v\\\"}]\"}",
+  "fields": {},
+  "noteOrder": null,
+  "entries": [
+   {
+    "key": "K",
+    "value": "v",
+    "secret": false
+   }
+  ]
+ },
+ {
+  "name": "entries-legacy-js-blank",
+  "pvData": "{\"_pvEntries\": \"[{\\\"key\\\": \\\"\\\\u00a0\\\", \\\"value\\\": \\\"a\\\"}, {\\\"key\\\": \\\"\\\\u001c\\\", \\\"value\\\": \\\"b\\\"}]\"}",
+  "fields": {},
+  "noteOrder": null,
+  "entries": [
+   {
+    "key": "\u001c",
+    "value": "b",
+    "secret": false
+   }
+  ]
+ },
+ {
+  "name": "entries-legacy-bad-type",
+  "pvData": "{\"_pvEntries\": \"[{\\\"key\\\": 1, \\\"value\\\": \\\"a\\\"}]\", \"keep\": \"v\"}",
+  "fields": {
+   "keep": "v"
+  },
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "entries-legacy-nonarray",
+  "pvData": "{\"_pvEntries\": \"{\\\"key\\\": \\\"a\\\"}\"}",
+  "fields": {},
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "entries-legacy-missing",
+  "pvData": "{\"_pvEntries\": \"[{}]\"}",
+  "fields": {},
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "entries-legacy-null-secret",
+  "pvData": "{\"_pvEntries\": \"[{\\\"key\\\": \\\"K\\\", \\\"value\\\": \\\"v\\\", \\\"secret\\\": null}]\"}",
+  "fields": {},
+  "noteOrder": null,
+  "entries": []
+ },
+ {
+  "name": "entries-legacy-conflict",
+  "pvData": "{\"_pvEntries\": \"[{\\\"key\\\": \\\"X\\\", \\\"value\\\": \\\"legacy\\\"}, {\\\"key\\\": \\\"Z\\\", \\\"value\\\": \\\"z\\\"}]\"}",
+  "fields": {},
+  "noteOrder": null,
+  "entries": [
+   {
+    "key": "X",
+    "value": "plain",
+    "secret": false
+   },
+   {
+    "key": "Z",
+    "value": "z",
+    "secret": false
+   }
+  ],
+  "kdbxFields": {
+   "X": "plain"
+  }
+ }
+]

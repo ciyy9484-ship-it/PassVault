@@ -791,7 +791,48 @@ async function main() {
   await step15_bom_protected_text();
   await step16_proto_type_fields();
   await step17_shared_type_vector();
+  await step18_shared_pvdata_vector();
   console.log('\n全部交叉验证通过 ✅');
+}
+
+async function step18_shared_pvdata_vector() {
+  console.log('[18] 共享向量：KDBX PV_Data 非字符串/顶层非对象/_pvNoteOrder/_pvEntries（Android KdbxVaultTest 同读 interop/kdbx-pvdata-cases.json）');
+  const fs = await import('node:fs');
+  const vaultops = require('../src/lib/vaultops.js');
+  const cases = JSON.parse(fs.readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/kdbx-pvdata-cases.json', 'utf8'));
+  assert(Array.isArray(cases) && cases.length >= 33, 'kdbx pvdata 共享向量条数：' + cases.length);
+  const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(PASSWORD));
+  const db = kdbxweb.Kdbx.create(creds, 'PassVault');
+  const root = db.groups[0];
+  for (const c of cases) {
+    const e = db.createEntry(root);
+    e.fields.set('Title', c.name);
+    for (const [k, v] of Object.entries(c.kdbxFields || {})) e.fields.set(k, v);
+    e.customData = new Map([
+      ['PV_Id', { value: 'pvdata-' + c.name }],
+      ['PV_Type', { value: 'password' }],
+      ['PV_Data', { value: c.pvData }],
+    ]);
+  }
+  const bytes = await db.save();
+  const vault = await kdbx.decode(bytes, PASSWORD);
+  const eqFields = (a, b) => {
+    const ka = Object.keys(a).sort();
+    const kb = Object.keys(b).sort();
+    if (ka.length !== kb.length) return false;
+    return ka.every((k, i) => k === kb[i] && a[k] === b[k]);
+  };
+  const eqEntries = (a, b) => a.length === b.length
+    && a.every((e, i) => e.key === b[i].key && e.value === b[i].value && e.secret === b[i].secret);
+  for (const c of cases) {
+    const it = vault.items.find((i) => i.title === c.name);
+    assert(!!it, '找到条目 ' + c.name);
+    // 模拟 service-worker normalizeVault 的 item 级规范化（noteOrder 截断等）
+    vaultops.normalizeVaultItemTop(it);
+    assert(eqFields(it.fields || {}, c.fields), 'pvdata fields ' + c.name + ' => ' + JSON.stringify(it.fields));
+    assert((it.noteOrder == null ? null : it.noteOrder) === c.noteOrder, 'pvdata noteOrder ' + c.name + ' => ' + JSON.stringify(it.noteOrder));
+    assert(eqEntries(it.entries || [], c.entries), 'pvdata entries ' + c.name + ' => ' + JSON.stringify(it.entries));
+  }
 }
 
 async function step17_shared_type_vector() {

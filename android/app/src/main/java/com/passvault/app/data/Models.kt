@@ -271,7 +271,7 @@ object History {
         val n: Double = when (el) {
             null, is JsonNull -> 0.0
             is JsonPrimitive -> when {
-                el.isString -> jsStringToNumber(el.content)
+                el.isString -> JsText.stringToNumber(el.content)
                 el.booleanOrNull != null -> if (el.booleanOrNull == true) 1.0 else 0.0
                 else -> el.content.toDoubleOrNull() ?: Double.NaN
             }
@@ -279,27 +279,6 @@ object History {
         }
         if (n.isNaN() || n == 0.0) return 0L
         return n.toLong()
-    }
-
-    private val jsDecNumber = Regex("^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$")
-
-    /** JS StringToNumber：JS trim 后空串 0、Infinity 字面量、0x/0b/0o 前缀、十进制（含指数），其余 NaN */
-    private fun jsStringToNumber(raw: String): Double {
-        val s = JsText.trim(raw)
-        if (s.isEmpty()) return 0.0
-        when (s) {
-            "Infinity", "+Infinity" -> return Double.POSITIVE_INFINITY
-            "-Infinity" -> return Double.NEGATIVE_INFINITY
-        }
-        if (s.length > 2 && s[0] == '0') {
-            when (s[1]) {
-                'x', 'X' -> return s.substring(2).toLongOrNull(16)?.toDouble() ?: Double.NaN
-                'b', 'B' -> return s.substring(2).toLongOrNull(2)?.toDouble() ?: Double.NaN
-                'o', 'O' -> return s.substring(2).toLongOrNull(8)?.toDouble() ?: Double.NaN
-            }
-        }
-        if (!jsDecNumber.matches(s)) return Double.NaN
-        return s.toDoubleOrNull() ?: Double.NaN
     }
 
     fun encode(list: List<HistoryEntry>): String = json.encodeToString(list)

@@ -27,6 +27,12 @@ import java.util.Locale
 import java.util.UUID
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
 
@@ -463,12 +469,13 @@ object KdbxVault {
         }
         // 通行密钥功能已移除：旧条目保留数据，按自定义条目展示
         val type = if (rawType == "passkey") "custom" else rawType
-        val dataExtra: Map<String, String> = try {
-            val raw = pv(FIELD_DATA)
-            if (raw.isNotEmpty()) json.decodeFromString<Map<String, String>>(raw) else emptyMap()
+        // 对齐扩展 kdbx.js entryToItem：JSON.parse(raw) || {}，逐键 JS String(v)、null 跳过；_pvNoteOrder 取 JS Number
+        val pvData = try {
+            parsePvData(pv(FIELD_DATA))
         } catch (_: Exception) {
-            emptyMap()
+            PvData(emptyMap(), null)
         }
+        val dataExtra: Map<String, String> = pvData.fields
 
         val fields = linkedMapOf<String, String>()
         fields["username"] = text(basicKey(BasicField.UserName))
@@ -564,7 +571,7 @@ object KdbxVault {
                 passVaultUpdatedAt < Long.MAX_VALUE -> passVaultUpdatedAt + 1
             else -> passVaultUpdatedAt
         }
-        item.noteOrder = dataExtra[DATA_NOTE_ORDER]?.toLongOrNull()
+        item.noteOrder = pvData.noteOrder
         // 外部客户端的字段和保护状态优先。旧版只在 PV_Data 内存放 _pvEntries。
         val customKeys = entry.fields.keys.filterNot(::isReservedField).toMutableSet()
         // 只还原带映射的内置字段；旧库 PV_Data 和第三方同名自定义字段仍走原逻辑。
@@ -576,9 +583,60 @@ object KdbxVault {
             val value = entry.fields[key] ?: continue
             item.entries.add(FieldEntry(key, value.content, value is EntryValue.Encrypted))
         }
-        item.entries.addAll(legacyEntries.filter { it.key.isNotBlank() && it.key !in customKeys })
+        // 对齐扩展：legacy key 的空白判定走 JS trim（JsText.isBlank）
+        item.entries.addAll(legacyEntries.filter { !JsText.isBlank(it.key) && it.key !in customKeys })
         item.fields.putAll(fields)
         return item
+    }
+
+    private data class PvData(val fields: Map<String, String>, val noteOrder: Long?)
+
+    /**
+     * 解析 PV_Data（对齐扩展 kdbx.js entryToItem：`JSON.parse(raw) || {}`）：
+     * 对象逐键取值；数组/字符串按 JS Object.keys 的索引键（"0","1"…）；null 值跳过；值按 JS String(v) 转字符串；
+     * `_pvNoteOrder` 按 JS Number(v) 取整（扩展 normalizeVaultItemTop 的 Math.trunc）。
+     */
+    private fun parsePvData(raw: String): PvData {
+        if (raw.isEmpty()) return PvData(emptyMap(), null)
+        val el = try {
+            Json.parseToJsonElement(raw)
+        } catch (_: Exception) {
+            return PvData(emptyMap(), null)
+        }
+        val fields = LinkedHashMap<String, String>()
+        var noteOrder: Long? = null
+        fun put(k: String, v: JsonElement) {
+            if (v is JsonNull) return
+            if (k == DATA_NOTE_ORDER) {
+                noteOrder = jsNoteOrder(v)
+                return
+            }
+            fields[k] = Interop.jsString(v)
+        }
+        when (el) {
+            is JsonObject -> for ((k, v) in el) put(k, v)
+            is JsonArray -> el.forEachIndexed { i, v -> put(i.toString(), v) }
+            is JsonPrimitive -> if (el.isString) el.content.forEachIndexed { i, c -> fields[i.toString()] = c.toString() }
+            else -> {}
+        }
+        return PvData(fields, noteOrder)
+    }
+
+    /** 扩展 decode 的 `const n = Number(noteOrder); Number.isFinite(n)` + normalizeVaultItemTop 的 Math.trunc */
+    private fun jsNoteOrder(v: JsonElement): Long? {
+        if (v is JsonNull) return null
+        if (v is JsonPrimitive && v.isString && v.content.isEmpty()) return null
+        val n = when (v) {
+            is JsonPrimitive -> when {
+                v.isString -> JsText.stringToNumber(v.content)
+                v.booleanOrNull != null -> if (v.booleanOrNull == true) 1.0 else 0.0
+                else -> v.content.toDoubleOrNull() ?: Double.NaN
+            }
+            is JsonArray -> JsText.stringToNumber(Interop.jsString(v))
+            else -> Double.NaN
+        }
+        if (!n.isFinite()) return null
+        return n.toLong()
     }
 
     // ---------- TOTP 互转：PassVault 存裸 Base32 种子，KeePass 惯例 otpauth:// URI ----------

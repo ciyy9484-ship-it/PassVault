@@ -6,6 +6,7 @@ import app.keemobile.kotpass.database.KeePassDatabase
 import app.keemobile.kotpass.database.decode
 import app.keemobile.kotpass.database.encode
 import app.keemobile.kotpass.database.modifiers.modifyContent
+import app.keemobile.kotpass.models.CustomDataValue
 import app.keemobile.kotpass.models.Entry
 import app.keemobile.kotpass.models.EntryFields
 import app.keemobile.kotpass.models.EntryValue
@@ -237,6 +238,55 @@ class KdbxVaultTest {
         val entry = db.content.group.groups.flatMap { it.entries }.single()
         assertTrue(entry.fields.keys.none { it.startsWith("PV_") })
         assertEquals("password", entry.customData.getValue("PV_Type").value)
+    }
+
+    @Test
+    fun `shared kdbx pvdata vector matches extension entryToItem`() {
+        // 共享向量（扩展 kdbx-roundtrip step18 同读 interop/kdbx-pvdata-cases.json）：
+        // PV_Data 非字符串值/顶层非对象/_pvNoteOrder/_pvEntries 解析两端一致
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/kdbx-pvdata-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/kdbx-pvdata-cases.json")
+        val cases = kotlinx.serialization.json.Json.parseToJsonElement(raw) as kotlinx.serialization.json.JsonArray
+        assertTrue("cases=" + cases.size, cases.size >= 33)
+        val now = Instant.ofEpochMilli(1700000000000)
+        val entries = cases.map { c ->
+            val o = c as kotlinx.serialization.json.JsonObject
+            val name = (o["name"] as kotlinx.serialization.json.JsonPrimitive).content
+            val pvData = (o["pvData"] as kotlinx.serialization.json.JsonPrimitive).content
+            val meta = linkedMapOf(
+                "PV_Id" to CustomDataValue("pvdata-$name", now),
+                "PV_Type" to CustomDataValue("password", now),
+                "PV_Data" to CustomDataValue(pvData, now),
+            )
+            val fields = linkedMapOf<String, EntryValue>("Title" to EntryValue.Plain(name))
+            (o["kdbxFields"] as? kotlinx.serialization.json.JsonObject)?.forEach { (k, v) ->
+                fields[k] = EntryValue.Plain((v as kotlinx.serialization.json.JsonPrimitive).content)
+            }
+            Entry(uuid = UUID.randomUUID(), fields = EntryFields(fields), customData = meta)
+        }
+        val root = Group(uuid = UUID.randomUUID(), name = "PvData", entries = entries)
+        val vault = KdbxVault.decode(fixtureBytes(root = root), fixturePassword)
+        for (c in cases) {
+            val o = c as kotlinx.serialization.json.JsonObject
+            val name = (o["name"] as kotlinx.serialization.json.JsonPrimitive).content
+            val item = vault.items.single { it.title == name }
+            val expFields = (o["fields"] as kotlinx.serialization.json.JsonObject)
+                .mapValues { (it.value as kotlinx.serialization.json.JsonPrimitive).content }
+            assertEquals("fields $name", expFields, item.fields)
+            val noEl = o["noteOrder"]
+            val expNoteOrder: Long? = if (noEl == null || noEl is kotlinx.serialization.json.JsonNull) null
+                else (noEl as kotlinx.serialization.json.JsonPrimitive).content.toLong()
+            assertEquals("noteOrder $name", expNoteOrder, item.noteOrder)
+            val expEntries = (o["entries"] as kotlinx.serialization.json.JsonArray).map { e ->
+                val eo = e as kotlinx.serialization.json.JsonObject
+                FieldEntry(
+                    (eo["key"] as kotlinx.serialization.json.JsonPrimitive).content,
+                    (eo["value"] as kotlinx.serialization.json.JsonPrimitive).content,
+                    (eo["secret"] as kotlinx.serialization.json.JsonPrimitive).content.toBoolean(),
+                )
+            }
+            assertEquals("entries $name", expEntries, item.entries)
+        }
     }
 
     private fun fixtureEntry(title: String, vararg fields: Pair<String, EntryValue>) = Entry(

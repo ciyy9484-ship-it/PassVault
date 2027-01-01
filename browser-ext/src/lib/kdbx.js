@@ -593,7 +593,9 @@
 
     for (const k of Object.keys(extra)) {
       if (k === DATA_NOTE_ORDER || k === DATA_ENTRIES) continue;
-      putOwn(fields, k, extra[k]);
+      if (extra[k] == null) continue;
+      // 对齐 Android KdbxVault.parsePvData：值按 JS String(v) 转字符串（null 跳过）
+      putOwn(fields, k, String(extra[k]));
     }
 
     // 只还原带映射的内置敏感字段
@@ -612,6 +614,12 @@
       if (RESERVED.has(key)) continue;
       if (isProtectedMapped(key, type, entry)) continue;
       entries.push({ key, value: text(value), secret: typeof value !== 'string' });
+    }
+    // 旧版 PassVault 把自定义字段存在 PV_Data._pvEntries（对齐 Android KdbxVault.legacyEntries）：
+    // 与 KDBX 自定义字段同名时后者优先；key 空白判定走 JS trim
+    const customKeys = new Set(entries.map((e) => e.key));
+    for (const e of parseLegacyEntries(extra[DATA_ENTRIES])) {
+      if (e.key.trim() && !customKeys.has(e.key)) entries.push(e);
     }
 
     const item = {
@@ -661,6 +669,28 @@
       if (customData(entry, PROTECTED_KEY_PREFIX + k) === key) return true;
     }
     return false;
+  }
+
+  /**
+   * 旧版 PV_Data._pvEntries 解析（对齐 Android `json.decodeFromString<List<FieldEntry>>`）：
+   * 非数组 / 元素非对象 / key、value 非字符串 / secret 存在且非布尔 → 整段作废；
+   * 缺失字段取默认值（key/value ""、secret false）。
+   */
+  function parseLegacyEntries(raw) {
+    if (raw == null || raw === '') return [];
+    let arr;
+    try { arr = JSON.parse(raw); } catch (_) { return []; }
+    if (!Array.isArray(arr)) return [];
+    const out = [];
+    for (const e of arr) {
+      if (!e || typeof e !== 'object' || Array.isArray(e)) return [];
+      const key = e.key === undefined ? '' : e.key;
+      const value = e.value === undefined ? '' : e.value;
+      const secret = e.secret === undefined ? false : e.secret;
+      if (typeof key !== 'string' || typeof value !== 'string' || typeof secret !== 'boolean') return [];
+      out.push({ key, value, secret });
+    }
+    return out;
   }
 
   function otpauthToSecret(raw) {
