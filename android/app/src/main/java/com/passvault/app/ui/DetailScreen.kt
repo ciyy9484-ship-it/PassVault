@@ -369,7 +369,7 @@ private fun SheetContent(
             modifier = Modifier.padding(top = 6.dp),
         ) {
             Text(
-                item.title.ifEmpty { "未命名" },
+                detailDisplay(item.title).ifEmpty { "未命名" },
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = vaultPalette().text,
@@ -501,7 +501,7 @@ private fun SheetContent(
                 // SelectionContainer：长按可选择文本（系统复制菜单）
                 androidx.compose.foundation.text.selection.SelectionContainer {
                     MdRich(
-                        item.fields["content"]!!,
+                        detailDisplay(item.fields["content"]!!),
                         modifier = Modifier.padding(14.dp),
                     )
                 }
@@ -630,6 +630,20 @@ private fun DetailLabel(text: String) {
     )
 }
 
+/**
+ * 详情页显示文本上限（Unicode 码点，对齐扩展 types.detailDisplay，共享向量 interop/detail-display-cases.json）：
+ * 超长字段/笔记正文只显示前 [DETAIL_MAX_CHARS] 个字符 + …，避免 Compose 对 1MB 字符串做文本布局时
+ * 主线程卡死（ANR）和 native 内存暴涨；复制仍使用完整原值。
+ */
+internal const val DETAIL_MAX_CHARS = 2000
+
+internal fun detailDisplay(value: String): String {
+    if (value.isEmpty()) return value
+    val cps = value.codePoints().toArray()
+    if (cps.size <= DETAIL_MAX_CHARS) return value
+    return String(cps, 0, DETAIL_MAX_CHARS) + "…"
+}
+
 /** 普通字段行：标签在上、值在下；点值复制；网址行可打开浏览器 */
 @Composable
 private fun DetailFieldRow(itemId: String, row: DetailRow, onCopy: () -> Unit, onOpenUrl: () -> Unit) {
@@ -652,7 +666,7 @@ private fun DetailFieldRow(itemId: String, row: DetailRow, onCopy: () -> Unit, o
             .padding(top = 3.dp, bottom = 2.dp),
     ) {
         Text(
-            if (row.kind == RowKind.SECRET && !revealed) "••••••" else row.value,
+            if (row.kind == RowKind.SECRET && !revealed) "••••••" else detailDisplay(row.value),
             fontSize = 15.5.sp,
             fontFamily = if (row.kind == RowKind.SECRET) FontFamily.Monospace else FontFamily.Default,
             color = if (row.kind == RowKind.URL) vaultPalette().accent else vaultPalette().text,
