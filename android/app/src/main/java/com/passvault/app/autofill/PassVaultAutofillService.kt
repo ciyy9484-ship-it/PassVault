@@ -97,6 +97,16 @@ class PassVaultAutofillService : AutofillService() {
             val browsedTier = BrowserPackageClassifier.tierOf(this, parsed.packageName)
             val inlineAllowed = InlineGate.allowInline(inlineActive, browsedTier)
 
+            // 验证码输入框聚焦且保险库锁定时不弹「解锁 PassVault」：解锁后大概率也没有 TOTP 可填
+            if (!App.unlocked && parsed.isOtpFocused) {
+                AppLog.log(
+                    "autofill",
+                    "otp focus locked: skip fill pkg=${parsed.packageName} domain=${parsed.webDomain}",
+                )
+                callback.onSuccess(null)
+                return
+            }
+
             if (!App.unlocked || vault == null) {
                 val title = getString(R.string.autofill_unlock_title)
                 val subtitle = getString(R.string.autofill_unlock_subtitle)
@@ -141,10 +151,14 @@ class PassVaultAutofillService : AutofillService() {
                 webDomain = parsed.webDomain,
                 tierResolver = { pkg -> BrowserPackageClassifier.tierOf(this, pkg) },
             )
-            val orderedMatches = if (parsed.isOtpFocused) {
-                allMatches.sortedByDescending { it.totpSecret.isNotBlank() }
-            } else {
-                allMatches
+            val orderedMatches = AutofillMatcher.fillCandidates(allMatches, parsed.isOtpFocused)
+            if (parsed.isOtpFocused && orderedMatches.isEmpty()) {
+                AppLog.log(
+                    "autofill",
+                    "otp focus: no totp match, skip fill pkg=${parsed.packageName} domain=${parsed.webDomain}",
+                )
+                callback.onSuccess(null)
+                return
             }
 
             // 门控值 inlineAllowed 已在锁定分支之前算好，这里是同一个值。
@@ -153,7 +167,8 @@ class PassVaultAutofillService : AutofillService() {
             } else {
                 8
             }
-            val showPickerChip = !inlineAllowed || maxCount >= 2 || orderedMatches.isEmpty()
+            // 验证码框只给能填 TOTP 的候选，不提供「更多密码」入口（picker 会列出填不了验证码的密码条目）
+            val showPickerChip = !parsed.isOtpFocused && (!inlineAllowed || maxCount >= 2 || orderedMatches.isEmpty())
             val credentialBudget = if (inlineAllowed) {
                 InlineSlotBudget.maxCredentials(maxCount, hasActionChip = showPickerChip)
             } else {

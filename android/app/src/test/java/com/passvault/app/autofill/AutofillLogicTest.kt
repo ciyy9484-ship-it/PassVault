@@ -616,4 +616,24 @@ class AutofillLogicTest {
             assertEquals("baseDomain($input)", expected, AutofillMatcher.baseDomain(input))
         }
     }
+
+    @Test
+    fun fillCandidates_otpFocusedOnlyKeepsTotpItems() {
+        val withTotp = MatchedCredential(item("1", "Discord", totpSecret = "JBSWY3DPEHPK3PXP"), 104)
+        val noTotp = MatchedCredential(item("2", "r21-login", username = "bob@example.com"), 104)
+        val blankTotp = MatchedCredential(item("3", "Blank", totpSecret = " \u00a0 "), 104)
+
+        // 验证码框聚焦：无 TOTP（含仅空白）的密码条目填不了验证码，必须被过滤掉
+        assertEquals(
+            listOf("1"),
+            AutofillMatcher.fillCandidates(listOf(noTotp, blankTotp, withTotp), isOtpFocused = true).map { it.item.id },
+        )
+        // 没有任何带 TOTP 的条目 → 空列表（调用方据此不弹填充建议）
+        assertTrue(AutofillMatcher.fillCandidates(listOf(noTotp, blankTotp), isOtpFocused = true).isEmpty())
+        // 普通输入框（非验证码）：候选原样保留
+        assertEquals(
+            listOf("2", "3", "1"),
+            AutofillMatcher.fillCandidates(listOf(noTotp, blankTotp, withTotp), isOtpFocused = false).map { it.item.id },
+        )
+    }
 }

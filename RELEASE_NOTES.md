@@ -1,3 +1,17 @@
+# PassVault v1.17.85
+
+用户反馈（第 89 轮后）：验证码输入框不再弹密码填充。
+
+## 修复
+
+- **验证码输入框聚焦时弹出密码自动填充（用户反馈）**：短信/一次性验证码输入框被 `AutofillParser` 识别为 OTP 字段后，`isOtpFocused` 只把带 TOTP 的条目排前、没有过滤掉无 TOTP 的密码条目，且无匹配时仍返回「更多密码」picker chip → 在验证码框也弹 PassVault 填充候选（16384 Chromium `otp.html` 复现：`probe ... otp=1` → `unlocked fill ... matches=1` 弹出无 TOTP 的 r21-login）。现 OTP 聚焦时只保留带 `totpSecret` 的条目（`AutofillMatcher.fillCandidates`），没有就不弹（`callback.onSuccess(null)`）；OTP 场景不显示「更多密码」picker chip；保险库锁定时 OTP 聚焦也不再弹「解锁 PassVault」。
+
+## 测试
+
+- Android 522 → 523 项 0 失败（新增 `AutofillLogicTest.fillCandidates_otpFocusedOnlyKeepsTotpItems`）；扩展 1759 项 0 失败（无改动）。
+- 反向验证：把 `fillCandidates` 的过滤回退为原样返回 → `fillCandidates_otpFocusedOnlyKeepsTotpItems FAILED`；恢复后全绿。
+- 真机（16384 v1.17.85）：Chromium otp.html 验证码框聚焦 → logcat `otp focus: no totp match, skip fill` 无弹窗；给 r21-login 加 TOTP 后聚焦 → 只弹 r21-login（无「更多密码」）且点选后验证码框填入 6 位 TOTP；login.html 密码框照常弹。
+
 # PassVault v0.4.58
 
 第 87 轮：KDBX 解码外部修改/回收站时间戳对齐 Android（扩展）。

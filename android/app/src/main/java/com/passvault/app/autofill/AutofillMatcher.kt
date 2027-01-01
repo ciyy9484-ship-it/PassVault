@@ -108,6 +108,10 @@ internal object AutofillMatcher {
             !isJsBlank(item.fields["totpSecret"])
     }
 
+    /** 验证码输入框聚焦时只保留带 TOTP 密钥的条目（无 TOTP 的密码条目填不了验证码）；其余场景原样返回。 */
+    fun fillCandidates(matches: List<MatchedCredential>, isOtpFocused: Boolean): List<MatchedCredential> =
+        if (isOtpFocused) matches.filter { !isJsBlank(it.totpSecret) } else matches
+
     /** 匹配当前包名或网页域名的凭据，按匹配度降序、收藏优先、最近更新优先排序。
      *
      * 任何应用（浏览器或普通 App）的 webDomain 都参与匹配。
