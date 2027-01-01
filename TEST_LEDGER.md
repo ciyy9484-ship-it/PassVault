@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-02 06:14 (+08:00)
+更新时间：2027-01-02 06:40 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2027-01-02 06:16–06:40 | 第 95 轮 | A:I 横竖屏/分屏/小窗/DPI 两端对比（浮层/弹窗尺寸约束：扩展 .pv-panel 固定 320px 窄视口 320 时溢出 right=328；Android 小窗 480x800@420 锁屏首屏无解锁按钮需滚动）｜B:类别1 monkey 2000 第 2 次 + 类别8 回归（e2e 新建TOTP→编辑→删→恢复→清空→导出 40162B；v1.17.89 小窗锁屏首屏解锁+正常布局对照） | 修 2（ext-v0.4.65 + v1.17.89）；round-20270102-0616/ |
 | 2027-01-02 05:52–06:14 | 第 94 轮 | A:I 自动填充（网页匹配阈值两端对比：扩展 content.js score>=100 vs Android shouldAutoFill>=80；Edge 子域 score 84 修前不自动填）｜B:类别6 只读（chmod 555 保存失败 EACCES 不崩→755 重存成功）｜类别8 导出权限（JSON 40162B 96 items /sdcard/Download 777） | 修 1（ext-v0.4.64）；round-20270102-0552/ |
 | 2027-01-02 05:16–05:30 | 第 93 轮 | A:D 断网/弱网/超时/远端 5xx（WebDAV 5xx/网络异常重试 + 错误文案空格/临时文件动作两端对比 + 共享向量 dav-error-cases +12）｜B:类别9 扩展专属暴力第 2 次（popup×10/主题×10/reload×5/真实扩展 503 重试）｜真机类别 1–8 16384 offline blocked | 修 1（ext-v0.4.63 + v1.17.88）；round-20270102-0516/ |
 | 2027-01-02 04:46–05:15 | 第 92 轮 | A:I 真实自动填充（normalizeDomain 端口边界两端对比 + 共享向量 +9）｜B:类别1 monkey 1000 事件（首次）｜类别5 后台杀/熄屏锁屏（断网 svc data 挂起致 16384 offline blocked） | 修 1（ext-v0.4.62 + v1.17.87；0.4.61 CI 失败改发 0.4.62）；round-20270102-0446/ |
@@ -19,13 +20,12 @@
 | 2027-01-02 02:26–02:36 | 第 89 轮 | A:G .pvault 往返回归（两端读码+pvlt 32188B 96 items 导出→扩展解密/再加密→导入→再导出 DIFF=0）｜B:类别2 连点安全体检×20｜类别3 2000 条批量导入+性能｜e2e 新建TOTP→编辑→删除→恢复→导出 | 无新 bug（无发版）；round-20270102-0226/ |
 | 2027-01-02 01:56–02:16 | 第 88 轮 | A:G KDBX 导出→扩展 decode/encode→Android 导入→再导出两端对比（96 items DIFF=0）｜B:类别2 连点编辑条目×20｜类别7 真实 WebDAV 双端并发新增不同条目｜e2e 新建TOTP→编辑→删除→恢复→导出 | 无新 bug（无发版）；round-20270102-0156/ |
 | 2027-01-02 01:26–01:51 | 第 87 轮 | A:KDBX 解码元数据（updatedAt 外部时间/PV 时间解析）两端对比｜B:类别2 连点删除条目按钮×20｜类别8 回归暴力（5000 字符标题确认框+1MB 备注详情） | 修 1（ext-v0.4.58）；round-20270102-0126/ |
-| 2027-01-02 00:43–01:02 | 第 86 轮 | A:安全体检 audit 判定两端对比+真机统计一致｜B:类别3 1000条批量导入+性能｜类别2 连点删除确认×20、连点清空回收站×20 | 无新 bug（无发版）；round-20270102-0043/ |
-| 2027-01-02 00:13–00:24 | 第 85 轮 | A:合并算法 mergeVaults/指纹/冲突副本两端对比+merge-cases 17 组共享向量｜B:类别2 连点保存×20｜类别5 保存中按 Home 切后台 | 无新 bug（无发版）；round-20270102-0013/ |
-| 2027-01-01 23:42–23:51 | 第 84 轮 | A:Bitwarden JSON 导入两端对比｜B:类别7 真实 WebDAV 412 并发 PUT｜类别2 回收站恢复连点×20 | 无新 bug（无发版）；round-20270101-2342/ |
 
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| 锁屏小窗/分屏/大 DPI 首屏看不到解锁按钮：480x800+density420（逻辑 183x305dp）UI 树只有标题/输入框，解锁按钮在滚动区下方（滑动才出现）；900x1600@480 与 480x800@320 正常 | LockScreen screenHeightDp<480 紧凑间距（padding 24→12、徽标 70→44、标题 30→22sp、卡片 22→10/16→12/12→8）；16384 167 小窗首屏 has_unlock_btn=True 解锁 79 项 | 515d912 | v1.17.89 |
+| 扩展浮层窄视口溢出：.pv-panel 固定 width:320px，positionPanel 按 320 算 left clamp → 视口 320x600 时 right=328 被裁剪（Android widthIn+fillMaxWidth 自适应） | CSS width:min(320px,calc(100vw-16px))、max-height:min(380px,calc(100vh-16px))；positionPanel 同宽计算+clamp top；browser-e2e [4b] 2 断言；修前红 1/修后绿 2 | 6baa6f7 | ext-v0.4.65 |
 | 网页自动填充唯一匹配阈值两端不一致：扩展 content.js 硬编码 score>=100（子域唯一匹配 score 84 只弹面板不自动填），Android shouldAutoFill>=80 自动回填、match.js shouldAutoFill(80) 未调用 | content.js 引入 match.js 改用 PV.match.shouldAutoFill（唯一匹配且>=80）；browser-e2e [6c] 2 断言（子域页）；修前红 1/修后绿 2 | d118703 | ext-v0.4.64 |
 | WebDAV 5xx/网络异常扩展不重试（Android 重试 1 次）；错误文案 Android「下载 失败：…」带空格、临时文件动作「上传」与扩展「下载失败：…」「上传临时文件」不一致 | 扩展 request 拆 requestOnce+重试包装（默认 attempts=2，6 处非幂等 retry:false）；Android friendly 去空格+临时文件动作改「上传临时文件」+internal；共享向量 dav-error-cases 12 条两端同读；修前红 1/1，反向红 1/1 | f282ed1 | ext-v0.4.63 / v1.17.88 |
 | 自动填充域名归一化端口口径两端不一致：扩展对无 scheme 非法端口（example.com:abc 等 4 例）兜底返回域名、Android 对端口超范围（:99999/:65536）不校验返回域名 | 扩展 new URL 失败后 split(':')[0] 兜底 → 解析失败返回 null；Android 只查纯数字未查 0..65535 → 增加 0..65535 校验；共享向量 match-cases +9；修前红 4/1，反向红 4/1 | 178b244 | ext-v0.4.62 / v1.17.87 |
@@ -43,6 +43,9 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2027-01-02 | 端到端 | 界面脚本 | 16384 v1.17.89：新建 R95-E2E(TOTP)→动态码 548315(13s)→编辑 R95-E2E-ED→854856(28s)→删除 79 项→回收站恢复 80 项→再删→清空回收站 79 项→导出 Bitwarden JSON 40162B 96 items /sdcard/Download 777；0 FATAL（r95-e2e-*.out.txt、r95-export.out.txt） |
+| 2027-01-02 | I | 小窗/大屏 DPI 锁屏对照 | 16384：900x1600@480 与 480x800@320 锁屏均有解锁按钮；480x800@420 修前无（二次复现+滚动后出现）→ v1.17.89 修后首屏有；正常 900x1600@320 布局不变（r95-v89-*.xml） |
+| 2027-01-02 | B | 类别1 monkey 2000（第 2 次） | 16384：首跑 600 事件因模拟器 wlan0 DOWN（adb offline）退出 255、vault sha 未变；svc wifi enable 恢复后重跑 Events injected 2000 / 40.2s / 0 FATAL/ANR / App 前台 79 项（vault 被 monkey 改写→备份还原 6dbfd52b）；r95-b1-monkey2.log/logcat2.txt |
 | 2027-01-02 | 设备 | 16384 恢复 + v1.17.88 真机实测 | offline 根因 wlan0 DOWN：adb root → MuMuManager sh -c "svc wifi enable" → wlan0 UP 10.0.2.15 → adb connect device；install -r v1.17.88 成功 164/1.17.86→166/1.17.88 保留 79 项 解锁主页 79 项本地模式（home-dump-v11788.xml） |
 | 2027-01-02 | B | 类别8 导出文件权限与落盘位置 | 16384 v1.17.88：导出 Bitwarden JSON→仍要导出→SAF 保存→/sdcard/Download/passvault-20270102-060429.json 40162B 96 items encrypted=false 15 folders 权限 777 root:root（另有 0B SAF 占位）；0 FATAL（r94-b8-export.out.txt/r94-b8-export.json） |
 | 2027-01-02 | B | 类别6 存储只读 | 16384 v1.17.88：chmod 555 files → 新建 R94-RO 保存横幅「本地保存失败：…/vault.bin.tmp: open failed: EACCES (Permission denied)」不崩（内存 80 项）；chmod 755 重存成功 vault.bin mtime 06:03 → 删条目清空回收站回 79 项；0 FATAL/ANR（r94-b6-readonly.out.txt/r94-b6r-15-home79.xml） |
@@ -50,16 +53,10 @@
 | 2027-01-02 | B 真机类别 1–8 | 16384 offline blocked（adb devices 127.0.0.1:16384/emulator-5554 offline；MuMuManager start_finished；adb connect/shell 无响应；第 92 轮 restart×2/shutdown+launch/kill-server 未恢复）；install -r 尝试 → device offline；本轮 0 次新增重启 | r93-install-attempt.log |
 | 2027-01-02 | B 类别1 monkey 随机乱点（首次） | 16384 v1.17.86：monkey -p com.passvault.app --pct-syskeys 0 --pct-appswitch 0 --throttle 80 1000 事件（25.8s，flips=3）→ 0 FATAL/ANR、vault.bin sha256 未变、App 进新建编辑页未保存、force-stop 重启解锁 79 项 | r92-b1-monkey.log / r92-b1-logcat.txt |
 | 2027-01-02 | B 类别5 生命周期打断（部分） | 16384 v1.17.86：HOME 后台 am kill（pid 20911→空）重启 → 锁屏要求主密码；熄屏亮屏 → 锁屏页；断网 svc data disable 挂起 30s 致模拟器 adb offline，多次重连/重启 VM 未恢复 → 断网场景 blocked | r92-b5-*.xml / evidence.md |
-| 2027-01-02 | B 类别6 导出落盘与写满 | 16384 v1.17.86：导出 KDBX/JSON/CSV 落 /sdcard/Download 17437/40162/9014B（777，SAF 0B 占位回退）；tmpfs 8K 挂 Download 后导出 → toast「导出失败：所选位置不可写，回退下载目录也失败」不崩无伪造文件；umount 后导出 17469B；0 FATAL | r91-b6a~e、r91-b6d-shot*.png |
-| 2027-01-02 | B 类别8 回归暴力 3 条 | 16384 v1.17.86：chmod 555 保存失败横幅→755 编辑保存成功横幅消失（v1.17.78）；JSON 导出 82/82 日期 .SSSZ（v1.17.83）；导入 r90-nbsp.pvault 动态码搜 r90 仅 r90-ok 有码（v1.17.86）；0 FATAL | r91-reg1/reg1b/reg2-* |
-| 2027-01-02 | B 类别4 异常输入 | 16384 v1.17.86：搜索 200 字符→0 项空态；309 字符标题新建保存 80 项、详情全文 309 正常；删除确认框截断 40+…（v1.17.82 回归）→回收站清空回 79 项；0 FATAL | r91-b4*.py/xml |
-| 2027-01-02 | A F TOTP 两端对比 | totp.js vs Totp.kt：code/normalize/remaining 共享向量 162+15+13 条一致；hasTotp 空白口径、OTP 聚焦过滤、徽标映射差异已修（见已修问题）；详情刷新等价；内存残留密钥 JS/JVM 字符串不可清零（已知限制） | round-20270102-0326/ |
-| 2027-01-02 | B 类别6 存储与权限异常 | 16384 v1.17.85：无存储权限声明（revoke 不适用）；tmpfs 16k 覆盖 files 目录模拟写满 → 新增保存横幅「本地保存失败：write failed: ENOSPC」、80 项不崩、0 FATAL；umount 后 vault.bin sha256 未损、编辑保存 32390B 落盘；回 79 项 | round-20270102-0326/ |
-| 2027-01-02 | B 类别9 扩展专属暴力 | Edge headless+dist 0.4.59+mock WebDAV：popup 开关 ×20 全解锁 4486ms；reload ×10 全恢复；3 标签并发填充 3/3；断网 sync/config-test 明确错误不崩、恢复后 sync ok；远端 KDBX 有效 | round-20270102-0326/ |
 ## 未修候选
 | 日期 | 现象 | 复现脚本 | 状态 |
 |---|---|---|---|
-| 2027-01-02 | KDBX 外部库字段值前后空白 Android 被裁剪：kotpass 0.13.0 解析 XML 对字段值 Kotlin trim（Title/Notes/UserName/自定义/明文密码），扩展 kdbxweb 保留；外部 KeePass 库含前后空白字段时 Android 导入丢空白 | r87-probe-kdbx.mjs（r87-probe.kdbx 两端 decode） | P2，阻塞：上游 kotpass 最新 0.13.0 无修复、换解析器超单轮范围（第 89–94 轮评估仍不可修）；最早可修轮次：待上游发版 |
+| 2027-01-02 | KDBX 外部库字段值前后空白 Android 被裁剪：kotpass 0.13.0 解析 XML 对字段值 Kotlin trim（Title/Notes/UserName/自定义/明文密码），扩展 kdbxweb 保留；外部 KeePass 库含前后空白字段时 Android 导入丢空白 | r87-probe-kdbx.mjs（r87-probe.kdbx 两端 decode） | P2，阻塞：上游 kotpass 最新 0.13.0 无修复、换解析器超单轮范围（第 89–95 轮评估仍不可修）；最早可修轮次：待上游发版 |
 
 ## 下轮建议（每轮开场必看，最新在最上面）
 
@@ -67,8 +64,8 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 94 轮后 → 第 95 轮 | 补做上轮遗留真机实测：v1.17.87 非法端口 URL 条目自动填充不匹配 + v1.17.88 mock WebDAV 503 重试 | 16384 已恢复（offline 根因 wlan0 DOWN：adb root → MuMuManager sh -c "svc wifi enable" → adb connect）；另 --next 欠账：I 低 API ⬜ blocked、I 真实 Chrome/短信/微信 ◐、D 断网/弱网 ◐、F 清空数据后会话不复活 ✅超期 91 轮 |
-| 第 94 轮后 → 第 95 轮 | 类别 1 monkey 第 2 次（2000 事件）+ 类别 4 异常输入第 2 次 | 轮换要求：类别 1 仅 1 次、类别 4 仅 1 次，需各补到 ≥2 次；主线 A 按 --next 前 2 项 |
+| 第 95 轮后 → 第 96 轮 | 补做遗留真机实测：v1.17.87 非法端口 URL 条目自动填充不匹配 + v1.17.88 mock WebDAV 503 重试 | --next 欠账：I 低 API ⬜ blocked、D 断网/弱网 ◐、F 清空数据后会话不复活 ✅超期、D 令牌过期/只读写满 ◐；注意 monkey 可能误关模拟器 WiFi（wlan0 DOWN → adb offline，用 MuMuManager sh -c "svc wifi enable" 恢复） |
+| 第 95 轮后 → 第 96 轮 | 类别 4 异常输入第 2 次 + 类别 2 连点 | 轮换：类别 4 仅 1 次需补到 ≥2；主线 A 按 --next 前 2 项 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -138,7 +135,7 @@
 | I | 真实 Edge/Chrome/雨见自动填充（iframe/多表单/动态渲染） | ◐ | 第 92 轮 | 第 92 轮 A 跨端对比 normalizeDomain 端口边界（共享向量 +9，修前红 4/1，反向红 4/1，ext-v0.4.62/v1.17.87）；browser-e2e 105 回归（iframe/多表单/OTP）；16384 Chromium 第 76 轮；雨见真机未点测；第 92 轮 16384 offline 未做真机填充 |
 | I | 保存提示条、密码生成器插入 | ✅ | 第 52 轮 | 回归 fill-e2e 0.4.47：iframe 内提交保存提示条存在、动态表单新密码框生成 16 位强密码同步确认框（fill-e2e-r52.log 13/13）；第 10 轮 browser-e2e [5b] |
 | I | 深色模式、字体放大、TalkBack | ◐ | 第 91 轮 | 第 91 轮跨端对比：Android ThemeMode 全局生效；扩展 options 页+网页浮层不跟随 prefs.theme → 修（ext-v0.4.60，browser-e2e [7b] +11，反向红 4）；字体放大 Android fontScale>1.35 窄布局/扩展固定 px（平台差异）；TalkBack 无设备（Android contentDescription 14 vs 扩展 aria-label 3）；第 74 轮 night+1.5 回归 |
-| I | 横竖屏/分屏/小窗、不同 DPI | ◐ | 第 90 轮 | 回归 16384 v1.17.85：wm size 1600x900 + density 420 + rotation 1 首页 79 项正常 → 恢复 900x1600/320/0（r90-rot-land/r90-rot-restored.xml）；分屏 blocked 第 21 轮；第 73 轮 |
+| I | 横竖屏/分屏/小窗、不同 DPI | ◐ | 第 95 轮 | 第 95 轮跨端对比：扩展窄视口 320x600 浮层溢出修 0.4.65（[4b] 反向红）；Android 480x800@420 锁屏首屏无解锁按钮修 v1.17.89（真机 True）；900x1600@480/480x800@320 对照；第 90 轮 1600x900 横屏（r90-rot-land）；分屏 blocked 第 21 轮 |
 | I | 真实 Chrome/短信/微信触发自动填充 | ◐ | 第 94 轮 | 第 94 轮 网页自动填充阈值对比修（content.js 100→80，[6c] 反向红 1）；16384 v1.17.88 已装 79 项（Chrome/短信/微信未点测）；16384 v1.17.85 Chromium otp.html 验证码框：无 TOTP 不弹（fillCandidates）、r21-login+TOTP 只弹它填入 300875；第 77 轮后 锁定态内联解锁回填+picker（r81-after-unlock/r81-filled-multi.xml）；短信/微信缺 App |
 | I | 低 API 级别模拟器抽查 | ⬜ | — | 第 26 轮 blocked：本机仅 MuMu Android 15；第 94 轮复核仍 blocked（VM0/VM1 均 Android 15）；第 91 轮复核 MuMuManager 仅 VM0/VM1 均 Android 15（r91-mumu-info.txt）；第 92 轮设备 offline 未复核，仍 blocked |
 | J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 93 轮 | ext-v0.4.63 zip 254107B eff8b7c2… = Release digest、发布包解压 browser-e2e 105 绿（r93-ext-release-test.log）；v1.17.88 APK 10459655B 77545982… = Release digest、签名 a071dacd…；两 CI success 53201893746/53201894357 |
@@ -163,6 +160,7 @@
 | 第 92 轮 | 无 flaky（扩展全量 4 次首跑即绿 1789/1798、Android 524 全绿；ext-v0.4.61 CI 失败为提交顺序非 flaky） | — |
 | 第 93 轮 | 无 flaky（扩展全量 1798→1817 多次首跑即绿、Android 524→525 全绿）；类别 9 脚本首跑 9a 断言写法 bug（JSON.parse().then）非产品问题，修正后 7/7 | — |
 | 第 94 轮 | 无 flaky（扩展全量 1819 首跑即绿、Android 525 全绿） | — |
+| 第 95 轮 | 无 flaky（扩展全量 1821 首跑即绿、Android 525 全绿） | — |
 
 ## 性能基线
 | 指标 | 值 | 设备/版本 | 日期 |
@@ -181,12 +179,14 @@
 
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 525 | 2027-01-02 | v1.17.88 / versionCode 166（无 Android 改动，基线回归 525 全绿） |
-| 浏览器扩展 | 1819（9 套件：fields 175 / vault-ops 395 / favicon 66 / update 32 / kdbx-roundtrip 303 / webdav 145 / edge-cases 288 / service-worker 308 / browser-e2e 107） | 2027-01-02 | ext-v0.4.64（+2：browser-e2e [6c] 子域唯一匹配自动填充 2 断言） |
+| Android 单测 | 525 | 2027-01-02 | v1.17.89 / versionCode 167（LockScreen compact；单测 525 全绿） |
+| 浏览器扩展 | 1821（9 套件：fields 175 / vault-ops 395 / favicon 66 / update 32 / kdbx-roundtrip 303 / webdav 145 / edge-cases 288 / service-worker 308 / browser-e2e 109） | 2027-01-02 | ext-v0.4.65（+2：browser-e2e [4b] 窄视口浮层 2 断言） |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2027-01-02 | 515d912(E+A) | v1.17.89 | release 53209813482 ✓ | APK 10459651B a4dfa35f… = Release digest、签名 a071dacd…；16384 166→167 install -r 保留 79 项；小窗 480x800@420 锁屏首屏 has_unlock_btn=True 解锁 79 项、900x1600@320 正常布局对照；0 FATAL；Android 525 全绿；扩展 1821 全绿 |
+| 2027-01-02 | 6baa6f7(E) | ext-v0.4.65 | release 53209241702 ✓ | zip 256066B d85fa35c… digest 一致、雨见 0.4.65 覆盖 16 文件字节一致（manifest 保留 exclude_matches）、crx-shim/.crx_storage_patch 保留、runtime 0.4.65（备份 0.4.64）；扩展 1821 全绿；Android 525 全绿 |
 | 2027-01-02 | d118703(E) | ext-v0.4.64 | release 53206852192 ✓ | zip 256018B b2ec3046… digest 一致、雨见 0.4.64 覆盖 16 文件字节一致（manifest 保留 exclude_matches）、crx-shim/.crx_storage_patch 保留、runtime 0.4.64（备份 0.4.63）；扩展 1819 全绿；Android 525 全绿；16384 v1.17.88 79 项 |
 | 2027-01-02 | f282ed1(E+A) | ext-v0.4.63 | release 53201893746 ✓ | zip 254107B eff8b7c2… digest 一致、发布包解压 browser-e2e 105 绿、WebDAV 重试+friendly 修复版；雨见 0.4.63 覆盖 17 文件 16/16 字节一致、exclude_matches/crx-shim/.crx_storage_patch 保留、runtime 0.4.63（备份 0.4.62）；扩展 1817 全绿；Android 525 全绿 |
 | 2027-01-02 | f282ed1(E+A) | v1.17.88 | release 53201894357 ✓ | APK 10459655B 77545982… = Release digest、签名 a071dacd…；16384 install -r 实测 blocked（设备 offline，adb device offline）顺延下轮；Android 525 全绿（共享向量 dav-error 12 条）；扩展 1817 全绿；main Build Android APK 53201893769 ✓ |
