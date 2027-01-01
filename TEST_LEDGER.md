@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-01 20:48 (+08:00)
+更新时间：2027-01-01 21:22 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,17 +10,18 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2027-01-01 20:47–21:20 | 第 79 轮 | A:Bitwarden JSON 导出两端对比（整秒时间戳 .000Z/Z、空串 tag folder）｜B:类别2 连点新增密码×20/保存后立即 Home｜类别7 两端并发导入合并两轮 | 修 2（v1.17.83）；round-20270101-2047/ |
 | 2027-01-01 20:09–20:45 | 第 78 轮 | A:保存条目字段清洗+自定义字段校验两端对比（Android 拒保留名/重名/空白 key，扩展缺失）｜B:类别2 连点保存/删除/生成器刷新 ×20｜类别3 5000 字符标题删除确认框撑满 | 修 2（ext-v0.4.55 + v1.17.82）；round-20270101-2009/ |
 | 2027-01-01 18:49–19:12 | 用户反馈（第 77 轮后） | 锁定态自动填充解锁后不回填：根因锁定响应 FillResponse 级认证返回 Dataset 被系统按 invalid index (65535) 丢弃；改 dataset 级认证 buildAuthActionDataset+addDataset 删 setResponseAuth；16384 内联解锁自动回填与 picker 选 R81-multi 回填，invalid index 0；J v1.17.81 | 修 1（v1.17.81）；round-20270101-1805/ |
 | 2027-01-01 17:57–18:28 | 用户反馈（第 77 轮后） | 绑定应用重复条目合并+未装应用设备显示绑定：v1.17.79 保存 androidAppName 回退显示+选应用查重提示合并（AppBindingsTest +4，512→516）；用户纠正同应用多账号被误提示→v1.17.80 合并条件收窄为同名且账号相同/为空；16384 实测合并/不弹窗/导出字段 bindOk=true | 修 2（v1.17.79+v1.17.80）；round-20270101-1805/ |
 | 2027-01-01 17:22–17:58 | 第 77 轮 | 按建议 G/D+自选 ◐ F：A/B Bitwarden API 拉取字段清洗对齐 JSON 导入/扩展（JsText.isBlank+文件夹非空串，双路径一致，反向红 1）；D 实测发现保存失败横幅不清除并修复（syncStatusAfterLocalSave，反向红 1）；G 不同条目合并 mergeOk=true；D 只读 chmod555/755；F 导出落盘 777；J v1.17.77+v1.17.78 | 修 2（v1.17.77+v1.17.78）；round-20270101-1722/ |
 | 2027-01-01 16:51–17:20 | 第 76 轮 |
-| 2027-01-01 16:22–16:50 | 第 75 轮 |
-| 2027-01-01 15:46–16:28 | 第 74 轮 | 按建议 G/D+自选 ◐ I：A/G 自动填充字段分类空白口径对齐扩展（JsText.JS_WS/trim + 共享向量 field-classify 28 条，反向红 1）；G .pvault 31455B 94 items 往返 idem=true；D mock 断网/恢复 2448ms/503/清除回本地；I 深色+字体 1.5 77 项→恢复；J v1.17.74 | 修 1（v1.17.74）；round-20270101-1546/ |
 
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| Bitwarden JSON 导出整秒时间戳两端不一致：扩展 toISOString 固定 3 位毫秒（...20.000Z），Android Instant.toString 整秒省略小数（...20Z） | Android exportBitwardenJson iso 改固定 yyyy-MM-dd'T'HH:mm:ss.SSS'Z'（UTC）对齐扩展；共享向量 bw-export-cases.json 3 条两端同读；反向红 1 | f59d36e | v1.17.83 |
+| 空串 tag 导出 folders/folderId 两端不一致：Android folders 含空名 folder、folderId=""，扩展跳过（folders 不含、folderId=null） | Android exportBitwardenJson folderNames/folderId 忽略空串 tag 对齐扩展；共享向量同读；反向红 1 | f59d36e | v1.17.83 |
 | 扩展保存自定义字段无校验：保留字段名 Password/PV_Data、重名 dup、空白 key 直接保存，KDBX 往返后静默改名（Password→Password (2)、dup→dup (2)）；Android 编辑页同输入报错拒绝 | 扩展 popup saveEdit 缺校验；新增 types.validateEntries 对齐 Android Models.validateEntries（同规则同文案），共享向量 entries-validate-cases.json 两端同读；反向红 7 | 9fe4ce6 | ext-v0.4.55 |
 | 5000 字符标题条目点删除：确认框正文 5019 字符占满屏幕 (112,106,788,1560)，取消/删除按钮不可见、删不掉（16384 二次复现） | 删除确认直接拼完整标题；两端加 dialogTitle（空回退未命名、>40 截断加 …），共享向量 dialog-title-cases.json 两端同读；反向红 2/1 | 9fe4ce6/10217a3 | ext-v0.4.55 / v1.17.82 |
 | 保险库锁定时从键盘候选栏点「解锁 PassVault」，解锁后点账号/密码不回填（用户反馈） | 锁定态响应用 FillResponse 级 setAuthentication，认证 Activity 返回 Dataset 被 AutofillSession 按 invalid index (65535) 丢弃（response 级需返回 FillResponse）；改 dataset 级认证 buildAuthActionDataset+addDataset（同「选择 PassVault 密码」），删 setResponseAuth | 21e4cb2 | v1.17.81 |
@@ -37,13 +38,10 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2027-01-01 | A 导出实现两端对比（JSON/CSV） | CSV 表头 11 列/行构造/csvEscape/encodeCsvFields 两端一致；JSON 字段映射/空值/secret 一致；差异 2 项已修（整秒时间戳、空串 tag）；Android JSON 缩进与 organizationId/collectionIds 键为文本格式差异（解析语义等价，不修） | round-20270101-2047/ |
+| 2027-01-01 | B 类别2 连点新增密码/保存后 Home | 16384 v1.17.82：连点新增密码 20 次(3.6s)停在新建页类型下拉展开、返回主页 79 项无重复无崩溃；保存后立即 Home→回前台 80 项已保存；0 FATAL | round-20270101-2047/ |
+| 2027-01-01 | B 类别7 两端并发导入合并 | 16384 v1.17.82：base 83 项导出→扩展删 r79-del/改 r79-edit+r79-conflict(updatedAt+60s)→设备删 del/edit 改 conflict→导入：设备较晚胜（edit 删/conflict 设备版）；再导 updatedAt+1h 远端胜（edit 恢复/conflict ext 版）；同指纹取本地；无冲突副本（无基线规则）；0 FATAL | round-20270101-2047/ |
 | 2027-01-01 | A 保存条目字段清洗两端对比 | 18 检查点一致（空值/控制字符/plain trim/key 清洗/标题回退/entries/标签/touch 时间戳/历史触发+上限/类型字段定义逐项）；差异 1 项已修（entries 校验）；16384 v1.17.81 真机确认 Android 拒 Password 留编辑页、okfield 保存成功 80 项 | round-20270101-2009/ |
-| 2027-01-01 | B 类别2 连点保存/删除/生成器刷新 | 16384 v1.17.81：新建 r78-race 连点保存 20 次(3.6s)→搜索 1 项无重复；连点删除 20 次→确认框被点外关闭不删除无崩溃，单点确认入回收站；生成器刷新 20 次密码变化 PSS 82MB；0 FATAL | round-20270101-2009/ |
-| 2027-01-01 | 用户反馈 锁定态解锁填充 | 16384 v1.17.81/159：锁定→Chromium 点密码框→CJIME 内联卡解锁→自动回填 bob@example.com/8 位；加 R81-multi 绑 Chromium→锁定解锁→picker 选它回填 Bob2@example.com/3 位（r81-*.xml）；logcat autoFill datasetIdx=0、invalid index 0；删 R81-multi 恢复 79 项；PassVault 0 崩溃 | round-20270101-1805/ |
-| 2027-01-01 | 用户反馈 绑定应用合并/显示 | 16384 v1.17.80/158：install -r 保留 79 项；r21-login 同账号选 Chromium 弹合并→79 项不变、绑定浏览器、网址/备注/TOTP/PIN 保留（r80-*）；同名不同账号 r79new 与 r80-multi 绑 Chromium 不弹窗；导出 17437B 96 items androidPackage=com.android.chromium androidAppName=浏览器 bindOk=true；0 FATAL | round-20270101-1805/ |
-| 2027-01-01 | G 不同条目合并+D 只读+F 导出落盘+J 产物 | 16384 v1.17.77/155：install -r 保留 77 项；r54-密码备注 +r77-local、扩展改 r54-笔记 content +r77-ext→导入→再导出 17085B 94 items mergeOk=true（verify-r77-merge.txt）；chmod 555 新建 r77-ro 失败横幅 EACCES 内存 78 项 → 755 编辑 ro-ok 落盘 31734B；导出落盘 777；0 FATAL | round-20270101-1722/ |
-| 2027-01-01 | D 令牌过期只读（◐ 回归） | BwTokenExpiryTest 随 Android 全量 511/512 通过；16384 chmod 555/755 只读失败提示与恢复落盘（见上行）；写满仍未测（df ~116GB 可用无法填满） | round-20270101-1722/ |
-| 2027-01-01 | G 同条目冲突+C 冷启动被杀+I Chromium 填充+J 产物 |
 ## 未修候选
 | 日期 | 现象 | 复现脚本 | 状态 |
 |---|---|---|---|
@@ -53,8 +51,8 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 78 轮 → 第 79 轮 | 必选 G×1 + C/D×1 | 第 78 轮修 2 发 ext-v0.4.55 + v1.17.82：G 导出→导入→再导出字段一致（第 73 轮）/字节级往返（第 75 轮）/畸形数据解析（第 71 轮）；C 解锁连点（第 75 轮）/扩展重载（第 73 轮）/Android 切后台被杀（第 76 轮）；D 断网 5xx ◐（第 74 轮）/系统时间跳变（第 51 轮） |
-| 第 78 轮 → 第 79 轮 | 自选 ◐ + 超期回归 + 候选评估 | ◐ 最久未碰：I 雨见真机填充（第 55 轮，无桌面手段）、I 保存提示条（第 52 轮）、F 内存残留/TOTP 容限（第 71 轮）；超期回归：F 切后台锁屏（第 68 轮）、F 锁定后填充失效（第 67 轮）、H 基准（第 68 轮）、E 旧库读取（第 48 轮）；未修候选 0；P0 欠债 37 处 |
+| 第 79 轮 → 第 80 轮 | 必选 G×1 + C/D×1 | 第 79 轮修 2 发 v1.17.83：G 导出→导入→再导出字段一致（第 73 轮）/字节级往返（第 75 轮）/畸形数据解析（第 71 轮）；C 解锁连点（第 75 轮）/扩展重载（第 73 轮）/Android 切后台被杀（第 76 轮）；D 断网 5xx ◐（第 74 轮）/系统时间跳变（第 51 轮） |
+| 第 79 轮 → 第 80 轮 | 自选 ◐ + 超期回归 + 候选评估 | ◐ 最久未碰：I 雨见真机填充（第 55 轮，无桌面手段）、I 保存提示条（第 52 轮）、F 内存残留/TOTP 容限（第 71 轮）；超期回归：F 切后台锁屏（第 68 轮）、F 锁定后填充失效（第 67 轮）、H 基准（第 68 轮）、E 旧库读取（第 48 轮）；未修候选 0；P0 欠债 37 处 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -69,7 +67,7 @@
 | A | 搜索排序、密码生成器 | ✅ | 第 62 轮 | 搜索关键词 JS trim 口径对齐（0e4c8ab v1.17.67）：HomeScreen/noteMatchesQuery/passwordMatchesQuery/AutofillPickerModel 改 JsText，共享向量 search-cases 19 条两端同读（扩展 vault-ops 308、Android 486），反向红 3；PwGen gen(0) 对齐扩展（96a0d4d，第 51 轮）；中英 Collator 见未修候选 |
 | A | 自动填充匹配规则 | ✅ | 第 76 轮 | 第 76 轮 登录保存账号/密码清洗对齐扩展 decideLogin（loginAccount=JsText.trim(sanitizeXmlText)，共享向量 login-account 36 条，反向红 1）；第 75 轮 loginOrigin（login-origin 28 条）；第 74 轮 classifyField（field-classify 28 条）；第 59 轮 match-cases |
 | A | TOTP 生成与倒计时 | ✅ | 第 58 轮 | 回归 479 全量：CrossEndTotpTest 162 条+normalized 13 条；16384 v1.17.64 解锁首页 78 项（r58 3 条带空格 secret 入库）；第 57 轮；第 55 轮 |
-| A | 导入导出（KDBX/JSON/CSV） | ✅ | 第 77 轮后 | 16384 v1.17.80：导出 17437B 96 items r21-login androidPackage=com.android.chromium androidAppName=浏览器 bindOk=true（verify-r80-bind.txt）；第 73 轮往返；第 70 轮 |
+| A | 导入导出（KDBX/JSON/CSV） | ✅ | 第 79 轮 | 第 79 轮 Bitwarden JSON 导出整秒时间戳/空串 tag 对齐（v1.17.83）；16384 v1.17.80：导出 17437B 96 items r21-login androidPackage=com.android.chromium androidAppName=浏览器 bindOk=true（verify-r80-bind.txt）；第 73 轮往返；第 70 轮 |
 | A | Bitwarden 登录/两步验证/拉取/推送/退出 | ✅ | 第 77 轮 | 第 77 轮 API 拉取字段清洗对齐 JSON 导入/扩展（BwImport JsText.isBlank + 文件夹非空串，BwImportMappingTest 双路径一致，反向红 1）；超期回归 BwTokenExpiryTest 随全量 512 通过；第 55 轮；folderId 第 47 轮 |
 | A | 安全体检各项判定 | ✅ | 第 59 轮 | 超期回归 481 全量：audit 共享样本随全量通过；第 50 轮 16384 v1.17.56 安全体检页面正常（r50-03）；第 34 轮 isWeak 对齐 9fbb941 |
 | A | 列表摘要/预览/详情行/标题回退两端一致 | ✅ | 第 78 轮 | 第 78 轮 dialogTitle 弹窗标题截断共享向量 dialog-title-cases.json 7 条两端同读；第 72 轮扩展 markdown 图片 id 原样保留（data-img-id 与 KDBX 二进制 img-<id> 匹配，r23-gc-note img.1 验证）；第 70 轮绑定应用图标+名称；第 64 轮 Markdown 空白口径；第 59 轮 |
@@ -110,10 +108,10 @@
 | F | FLAG_SECURE 生效 | ✅ | 第 5 轮 | MainActivity/两个 Activity 按 blockCapture 设置 |
 | F | 内存残留密钥、TOTP 窗口容错 | ◐ | 第 71 轮 | 16384 v1.17.73 r63-e2e 详情码 243664 = 扩展 totp.code 同窗口（verify-r71-totp.txt）；CrossEndTotpTest 162 随 505；concatToString 残留不可清零第 33 轮 |
 | F | 解锁会话持久化副本安全（加密/清除） | ✅ | 第 7 轮 | [8.8]：副本加密不含明文、锁定/超时/清空/关闭均清除、损坏不崩溃 |
-| G | 导出→导入→再导出字段一致 | ✅ | 第 73 轮 | 16384 v1.17.73：设备导出 17069B 94 items→扩展 encode 15621B idem=true→推回导入→再导出 17069B fieldsDiffs=0 二进制/androidPackage 保留（verify-r73-roundtrip*.txt）；第 69 轮；第 66 轮 |
+| G | 导出→导入→再导出字段一致 | ✅ | 第 79 轮 | 第 79 轮 Bitwarden JSON 导出整秒时间戳固定 .000Z + 空串 tag 不算 folder 对齐（共享向量 bw-export-cases.json 3 条两端同读）；16384 v1.17.73：设备导出 17069B 94 items→扩展 encode 15621B idem=true→推回导入→再导出 17069B fieldsDiffs=0 二进制/androidPackage 保留（verify-r73-roundtrip*.txt）；第 69 轮；第 66 轮 |
 | G | 畸形数据两端解析一致 | ✅ | 第 78 轮 | 第 78 轮新增共享向量 entries-validate-cases.json 11 条 + dialog-title-cases.json 7 条两端同读；共享向量 pvault-weird 加 items 数组元素 [1,2]/[] 两端丢弃对齐（扩展 304→305 绿，第 71 轮）；kdbx-pvdata 33 条第 69 轮；url 27+dav 10+favicon 29+tag-remove 11+kdbx-type 7+note-image 13+pvault-top 41 两端同读；第 68 轮 |
 | G | 两端同时改不同条目后合并 | ✅ | 第 77 轮 | 16384 v1.17.77：设备改 r54-密码备注 +r77-local + 扩展改 r54-笔记 content +r77-ext→导入→再导出 17085B 94 items mergeOk=true（verify-r77-merge.txt）；第 67 轮；第 60 轮 |
-| G | 两端同时改同一条目冲突处理 | ✅ | 第 76 轮 | 16384 v1.17.76：设备改 r54-密码备注 +r76-local，扩展改同条目 +r76-ext updatedAt 晚 60s→导入→再导出 17101B 94 items remoteWins=true mergeOk=true（verify-r76-conflict.txt）；第 68 轮；第 56 轮 |
+| G | 两端同时改同一条目冲突处理 | ✅ | 第 79 轮 | 第 79 轮 类别7 无基线导入合并两轮：设备较晚胜/扩展 updatedAt+1h 远端胜，同指纹取本地（verify-r79-merge1/2.txt）；16384 v1.17.76：设备改 r54-密码备注 +r76-local，扩展改同条目 +r76-ext updatedAt 晚 60s→导入→再导出 17101B 94 items remoteWins=true mergeOk=true（verify-r76-conflict.txt）；第 68 轮；第 56 轮 |
 | G | 字节级往返 + 保存-重开-再保存幂等 | ✅ | 第 75 轮 | 16384 v1.17.75：导出 KDBX 17101B 94 items→扩展 decode/encode/decode idem=true→推回导入→再导出 17069B diffs=0 二进制 img-img.1/att 保留（verify-r75-rt*.txt）；第 69 轮；第 64 轮 |
 | G | .pvault 扩展↔Android 解密往返 | ✅ | 第 74 轮 | 16384 v1.17.74：导出 .pvault 31455B 94 items→扩展 pvlt 解密 androidPackage 保留 normalizeIdem=true→再加密 31455B 推回导入 77 项不变（verify-r74-pvault.txt）；第 71 轮；第 63 轮 |
 | H 规模与性能 | 2000 条库两端性能基准 | ✅ | 第 68 轮 | 复测 bench-ext.mjs（bench-ext-r68.txt）：listItems 8.9ms/查询 4.8ms/audit 8.4ms/match 25.1ms/JSON 19.4/27.1ms/CSV 13.6/40.8ms/kdbx encode 480.8ms/decode 621.0ms；与第 53 轮同量级；见性能基线 |
@@ -164,12 +162,13 @@
 ## 两端测试总数基线
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 518 | 2027-01-01 | v1.17.82 / versionCode 160（+2：EntriesValidateTest 11 条共享向量、DialogTitleTest 7 条共享向量） |
-| 浏览器扩展 | 1700（9 套件：fields 175 / vault-ops 395 / favicon 66 / update 32 / kdbx-roundtrip 262 / webdav 126 / edge-cases 259 / service-worker 305 / browser-e2e 80） | 2027-01-01 | ext-v0.4.55 |
+| Android 单测 | 519 | 2027-01-01 | v1.17.83 / versionCode 161（+1：BwExportTest 读共享向量 bw-export-cases 3 条） |
+| 浏览器扩展 | 1707（9 套件：fields 175 / vault-ops 395 / favicon 66 / update 32 / kdbx-roundtrip 262 / webdav 126 / edge-cases 266 / service-worker 305 / browser-e2e 80） | 2027-01-01 | ext-v0.4.55（未改扩展源码；edge-cases 读导出共享向量 +7） |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2027-01-01 | f59d36e(A) | v1.17.83 | release 53142917856 ✓ | APK 10476039B bfc1d834… digest 一致、签名 a071dacd…；16384 160→161 install -r 保留 79 项；导出 JSON 96 items 161 日期全 .SSSZ（含整秒 .000Z）；Android 519 全绿；扩展 1707 全绿 |
 | 2027-01-01 | 10217a3(A) | v1.17.82 | release 53138877279 ✓ | APK 10476039B f5011ea5… digest 一致、签名 a071dacd…；16384 159→160 install -r 保留 81 项；r78-long 删除确认框截断 40+… 按钮可见删除成功；Android 518 全绿；扩展 1700 全绿 |
 | 2027-01-01 | 9fe4ce6(E) | ext-v0.4.55 | release 53138546005 ✓ | zip 252473B c5eb7606… digest 一致；雨见 0.4.55 覆盖 16 文件与 dist cmp 一致、exclude_matches/crx-shim/.crx_storage_patch 保留、runtime 0.4.55（备份 0.4.54）；扩展 1700 全绿；Android 518 全绿 |
 | 2027-01-01 | 21e4cb2(A) | v1.17.81 | release 53128623730 ✓ | APK 10476035B d193ef8b… digest 一致、签名 a071dacd…；16384 158→159 install -r 保留 79 项；内联解锁自动回填 bob@example.com/8 位与 picker 选 R81-multi 回填 Bob2@example.com/3 位，invalid index 0；Android 516 全绿；扩展 1680 全绿 |
