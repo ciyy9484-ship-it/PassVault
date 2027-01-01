@@ -410,6 +410,14 @@ async function main() {
         }
       }
       assert(bad === 0, '共享向量 ' + raw.cases.length + ' 条 TOTP 码一致（含负时间与非法百分号编码）');
+      const norm = raw.normalized || [];
+      let badNorm = 0;
+      for (const n of norm) if (totp.otpauthToSecret(n.secret) !== n.expected) badNorm++;
+      assert(norm.length === 13 && badNorm === 0, '共享向量 ' + norm.length + ' 条 TOTP 归一化一致（普通 secret 保留内部空白，只 trim 两端）');
+      const bw = interop.importBitwardenJson(JSON.stringify({ items: [{ name: 'r58', login: { totp: 'JBSW Y3DP EHPK 3PXP' } }] }));
+      assert(bw.items[0] && bw.items[0].fields.totpSecret === 'JBSW Y3DP EHPK 3PXP', 'Bitwarden JSON 导入保留带空格 totp secret');
+      const csvItems = interop.importCsv('folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,0,login,r58csv,,,0,,u,p,JBSW Y3DP EHPK 3PXP\n');
+      assert(csvItems[0] && csvItems[0].fields.totpSecret === 'JBSW Y3DP EHPK 3PXP', 'CSV 导入保留带空格 totp secret');
       let badRem = 0;
       for (const r of raw.remaining) if (totp.secondsRemaining(r.at) !== r.remaining) badRem++;
       assert(badRem === 0, '共享向量 ' + raw.remaining.length + ' 条剩余秒数一致');

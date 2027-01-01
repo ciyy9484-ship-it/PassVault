@@ -15,7 +15,8 @@ import org.junit.Test
  * 放在 src/test/resources/interop/totp-cases.json；Android Totp.kt 逐条比对输出与剩余秒数。
  * 覆盖：Base32 大小写/空格/填充、otpauth 参数大小写与重复 secret、fragment、中文 label、Steam issuer/label/Base64、
  * 非法字符与空密钥返回 null、2038/2100 高位 counter、畸形 authority/非法百分号编码/URL-safe Base64/内部空白（0.4.41）；
- * 1970 前负时间戳 counter 向下取整（Math.floor）与非法 UTF-8 百分号编码（%FF/%C0%AF/代理区）保留原文（0.4.50，第 57 轮）。
+ * 1970 前负时间戳 counter 向下取整（Math.floor）与非法 UTF-8 百分号编码（%FF/%C0%AF/代理区）保留原文（0.4.50，第 57 轮）；
+ * 普通 secret 归一化只 trim 两端、内部空白保留（与扩展 otpauthToSecret 第 71 行一致，0.4.50，第 58 轮）。
  */
 class CrossEndTotpTest {
 
@@ -63,5 +64,32 @@ class CrossEndTotpTest {
         assertEquals("进入下一个 30 秒窗口后换码", true, a != b)
         assertEquals(1, Totp.secondsRemaining(1700000009))
         assertEquals(30, Totp.secondsRemaining(1700000010))
+    }
+
+    @Test
+    fun `normalized secret keeps inner spaces like extension otpauthToSecret`() {
+        val norm = sample()["normalized"]!!.jsonArray
+        assertEquals(13, norm.size)
+        var diffs = 0
+        val detail = StringBuilder()
+        for (el in norm) {
+            val o = el.jsonObject
+            val secret = o["secret"]!!.jsonPrimitive.content
+            val expected = o["expected"]!!.jsonPrimitive.content
+            val got = Totp.normalizeSecret(secret)
+            if (got != expected) {
+                diffs++
+                if (diffs <= 10) {
+                    detail.append("\n  ").append(secret.map { it.code }.joinToString(","))
+                        .append(": ext=").append(expected).append(" android=").append(got)
+                }
+            }
+        }
+        assertEquals("TOTP normalizeSecret 两端不一致（共 $diffs 条）:$detail", 0, diffs)
+        // Bitwarden JSON / CSV 导入路径（Interop → KdbxVault.otpauthToSecret → Totp.normalizeSecret）保留内部空格
+        val json = """{"items":[{"name":"r58","login":{"username":"u","password":"p","totp":"JBSW Y3DP EHPK 3PXP"}}]}"""
+        assertEquals("JBSW Y3DP EHPK 3PXP", Interop.importBitwardenJson(json).first().fields["totpSecret"])
+        val csv = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,0,login,r58csv,,,0,,u,p,JBSW Y3DP EHPK 3PXP\n"
+        assertEquals("JBSW Y3DP EHPK 3PXP", Interop.importCsv(csv).first().fields["totpSecret"])
     }
 }

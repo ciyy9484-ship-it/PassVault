@@ -117,7 +117,8 @@ object Totp {
             }
             return secret
         }
-        return t.replace(" ", "")
+        // 等价扩展 totp.js otpauthToSecret 第 71 行 `return t`：普通 secret 只 trim 两端，内部空白原样保留（出码时 base32Decode 再去空白）
+        return t
     }
 
     fun code(secret: String, atSeconds: Long = System.currentTimeMillis() / 1000): String? {

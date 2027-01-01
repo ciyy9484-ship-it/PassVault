@@ -1,3 +1,17 @@
+# PassVault v1.17.64
+
+TOTP 普通 secret 归一化对齐扩展：Bitwarden JSON/CSV/KDBX 导入与扫码的 `otpauthToSecret` 保留内部空白（只 trim 两端），不再去掉 ASCII 空格。
+
+## 修复
+
+- **TOTP 普通 secret 归一化两端不同（第 58 轮，B/G）**：扩展 `totp.js` `otpauthToSecret` 第 71 行对非 otpauth/非 steam 的普通 secret `return t`（只 trim 两端，内部空白原样保留）；Android `Totp.normalizeSecret` 原第 120 行 `return t.replace(" ", "")` 去掉所有 ASCII 空格 → `login.totp = "JBSW Y3DP EHPK 3PXP"` 经 Bitwarden JSON/CSV 导入后扩展存 `"JBSW Y3DP EHPK 3PXP"`、Android 存 `"JBSWY3DPEHPK3PXP"`（KDBX 的 PV_Totp 解码与扫码路径同）。改 `return t`；`code()` 内部 `base32Decode` 仍去空白，动态码不变。
+
+## 测试
+
+- 共享向量 `android/app/src/test/resources/interop/totp-cases.json` 新增 `normalized` 13 条（由扩展 totp.js 生成，含带空格/制表/NBSP/首尾空白/steam/otpauth/非法编码）；Android `CrossEndTotpTest` 新增 `normalized secret keeps inner spaces like extension otpauthToSecret`（478 → 479，含 Bitwarden JSON/CSV 导入断言），扩展 `edge-cases [6e]` +3（235 → 238，总 1134 → 1137）。
+- 反向验证：回退 `Totp.kt` → 新测试 FAILED（3 条带空格 secret 不一致）；恢复后 479 全绿。
+- 设备级验证（16384 v1.17.64）：见证据 round-20270101-0804/。
+
 # PassVault v1.17.63
 
 TOTP 两端边界对齐扩展：1970 前负时间戳的窗口取整与非法 UTF-8 百分号编码（`%FF` 等）的 secret 解码不再与扩展分叉。

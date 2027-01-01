@@ -1,5 +1,5 @@
 {
- "generatedBy": "browser-ext 0.4.50 src/lib/totp.js（负时间与非法百分号编码为第 57 轮追加）",
+ "generatedBy": "browser-ext 0.4.50 src/lib/totp.js（normalized 为第 58 轮追加：非 otpauth/steam 普通 secret 保留内部空白，只 trim 两端）",
  "cases": [
   {
    "secret": "JBSWY3DPEHPK3PXP",
@@ -872,6 +872,60 @@
   {
    "at": -60,
    "remaining": 30
+  }
+ ],
+ "normalized": [
+  {
+   "secret": "JBSW Y3DP EHPK 3PXP",
+   "expected": "JBSW Y3DP EHPK 3PXP"
+  },
+  {
+   "secret": "  JBSW Y3DP  ",
+   "expected": "JBSW Y3DP"
+  },
+  {
+   "secret": "JBSW\tY3DP",
+   "expected": "JBSW\tY3DP"
+  },
+  {
+   "secret": "JBSW Y3DP",
+   "expected": "JBSW Y3DP"
+  },
+  {
+   "secret": "jbsw y3dp",
+   "expected": "jbsw y3dp"
+  },
+  {
+   "secret": "steam://JBSW Y3DP",
+   "expected": "steam://JBSWY3DP"
+  },
+  {
+   "secret": "steam:// JBSWY3DPEHPK3PXP",
+   "expected": "steam:// JBSWY3DPEHPK3PXP"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSW%20Y3DP",
+   "expected": "JBSWY3DP"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSW Y3DP",
+   "expected": "JBSWY3DP"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=JBSW%20Y3DP%09EHPK",
+   "expected": "JBSWY3DPEHPK"
+  },
+  {
+   "secret": "﻿otpauth://totp/x?secret=JBSWY3DPEHPK3PXP",
+   "expected": "JBSWY3DPEHPK3PXP"
+  },
+  {
+   "secret": " JBSWY3DPEHPK3PXP",
+   "expected": "JBSWY3DPEHPK3PXP"
+  },
+  {
+   "secret": "otpauth://totp/x?secret=%FFJBSW",
+   "expected": "%FFJBSW"
   }
  ]
 }
