@@ -31,4 +31,15 @@ class AppLocalSaveFailureTest {
         assertTrue("null 异常也要有提示：" + msgNull, msgNull.contains("保存失败"))
         assertFalse("null 异常时不应出现空括号：" + msgNull, msgNull.contains("（）"))
     }
+
+    @Test
+    fun `local save failure banner clears after a later successful save`() {
+        // 只读/写满失败后首页会留一行「本地保存失败：…」；存储恢复后成功保存应恢复常规状态，不能一直误导用户
+        org.junit.Assert.assertEquals("本地模式（未配置 WebDAV）", syncStatusAfterLocalSave(LOCAL_SAVE_FAIL_PREFIX + "EACCES", "本地模式（未配置 WebDAV）"))
+        org.junit.Assert.assertEquals("WebDAV 已连接 · 自动同步开启", syncStatusAfterLocalSave(LOCAL_SAVE_FAIL_PREFIX + "disk full", "WebDAV 已连接 · 自动同步开启"))
+        // 不覆盖同步中 / 已同步 / 同步失败等非保存失败状态
+        org.junit.Assert.assertEquals("同步中…", syncStatusAfterLocalSave("同步中…", "本地模式（未配置 WebDAV）"))
+        org.junit.Assert.assertEquals("已同步 · 17:40", syncStatusAfterLocalSave("已同步 · 17:40", "本地模式（未配置 WebDAV）"))
+        org.junit.Assert.assertEquals("同步失败：timeout", syncStatusAfterLocalSave("同步失败：timeout", "本地模式（未配置 WebDAV）"))
+    }
 }

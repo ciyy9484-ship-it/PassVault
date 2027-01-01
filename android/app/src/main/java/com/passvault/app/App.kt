@@ -87,6 +87,12 @@ internal fun localSaveFailureMessage(err: Throwable?): String {
     else "保存失败：修改未写入本机存储（$detail），请检查存储空间或权限"
 }
 
+internal const val LOCAL_SAVE_FAIL_PREFIX = "本地保存失败："
+
+/** 保存失败横幅只在失败时显示：后续成功保存后恢复为无同步动作的常规状态，不覆盖同步中/已同步等状态 */
+internal fun syncStatusAfterLocalSave(current: String, idle: String): String =
+    if (current.startsWith(LOCAL_SAVE_FAIL_PREFIX)) idle else current
+
 /** 全局状态与业务逻辑（同步/合并/持久化） */
 object App {
 
@@ -327,6 +333,13 @@ object App {
     fun hasLocalCache() = VaultStore.readCache(appContext) != null
     fun davConfigured() = Prefs.davUrl(appContext).isNotBlank()
 
+    /** 无同步动作时的常规状态文案（解锁后 / 清除 WebDAV / 保存失败后恢复成功共用） */
+    internal fun idleSyncStatus(): String = when {
+        !davConfigured() -> "本地模式（未配置 WebDAV）"
+        Prefs.autosync(appContext) -> "WebDAV 已连接 · 自动同步开启"
+        else -> "WebDAV 已连接 · 手动同步"
+    }
+
     private fun davClient(): WebDavClient? {
         val url = Prefs.davUrl(appContext)
         if (url.isBlank()) return null
@@ -467,7 +480,7 @@ object App {
                 lastActivityAt = android.os.SystemClock.elapsedRealtime()
                 Prefs.setUnlockFails(appContext, 0)
                 Prefs.setUnlockUntil(appContext, 0L)
-                syncStatus = if (Prefs.autosync(appContext)) "WebDAV 已连接 · 自动同步开启" else "WebDAV 已连接 · 手动同步"
+                syncStatus = idleSyncStatus()
                 onDone(null)
             } catch (e: KdbxVault.KdbxBadPassword) {
                 onDone("同步库密码不正确")
@@ -518,12 +531,8 @@ object App {
         // 解锁成功（本地缓存 / KDBX / 旧 vault.bin / 新建）都清零失败计数与冷却
         Prefs.setUnlockFails(appContext, 0)
         Prefs.setUnlockUntil(appContext, 0L)
-        if (davConfigured()) {
-            syncStatus = if (Prefs.autosync(appContext)) "WebDAV 已连接 · 自动同步开启" else "WebDAV 已连接 · 手动同步"
-            syncNow(true)
-        } else {
-            syncStatus = "本地模式（未配置 WebDAV）"
-        }
+        syncStatus = idleSyncStatus()
+        if (davConfigured()) syncNow(true)
     }
 
     fun lock() {
@@ -901,6 +910,8 @@ object App {
                 }
                 writeCache(pw, snapshot, generation, session)
                 if (generation == stateGeneration && session == authGeneration) {
+                    // 存储恢复后的成功保存要清掉上一次失败留下的横幅，否则一直误导用户
+                    syncStatus = syncStatusAfterLocalSave(syncStatus, idleSyncStatus())
                     // 新缓存已不含这些媒体，此时删文件不会留下悬空引用
                     cleanup?.let { deleteNoteMediaNow(it) }
                     gcNoteFiles(mediaSnapshot)
@@ -908,7 +919,7 @@ object App {
                 }
             } catch (e: Exception) {
                 if (session == authGeneration) {
-                    syncStatus = "本地保存失败：" + e.message
+                    syncStatus = LOCAL_SAVE_FAIL_PREFIX + e.message
                     AppLog.log("app", "本地缓存写入失败：" + (e.message ?: e.javaClass.simpleName))
                     toast(localSaveFailureMessage(e))
                 }
@@ -1860,7 +1871,7 @@ object App {
         syncJob?.cancel()
         syncPending = false
         Prefs.clearDav(appContext)
-        syncStatus = "本地模式（未配置 WebDAV）"
+        syncStatus = idleSyncStatus()
         AppLog.log("dav", "已清除 WebDAV 配置，回到本地模式")
     }
 

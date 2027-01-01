@@ -1,3 +1,16 @@
+# PassVault v1.17.78
+
+本地保存失败横幅在后续成功保存后清除（第 77 轮，D 实测发现）：存储只读/写满导致首页留下「本地保存失败：…」后，即使存储恢复、后续保存成功，横幅仍一直显示，误导用户以为数据没保存。
+
+## 修复
+
+- **保存失败横幅不随成功保存清除（第 77 轮，D 实测发现）**：`App.persist` 只在 catch 里把 `syncStatus` 设为「本地保存失败：…」，成功路径从未重置；16384 实测 chmod 555 新建 r77-ro 失败留横幅 → chmod 755 编辑保存成功（vault.bin 31734B 落盘、详情备注 ro-ok）后首页仍显示「本地保存失败：…」。修复：新增 `syncStatusAfterLocalSave(current, idle)` 与 `App.idleSyncStatus()`（解锁/清除 WebDAV/恢复成功共用），成功保存时若当前是失败横幅则恢复常规状态（不覆盖同步中/已同步/同步失败）；`LOCAL_SAVE_FAIL_PREFIX` 统一前缀。
+
+## 测试
+
+- Android 511 → 512 项 0 失败（AppLocalSaveFailureTest +1）；扩展 1680 项 0 失败（未改扩展源码）。
+- 修前红：`AppLocalSaveFailureTest.local save failure banner clears after a later successful save` 失败（旧实现原样返回失败文案）；反向验证回退后同测试再红；修后绿。
+
 # PassVault v1.17.77
 
 Bitwarden API 拉取的字段清洗口径对齐 JSON 导入/扩展（第 77 轮，A/B 对齐）：`BwImport.mapSync` 的条目附加字段、信用卡有效期、文件夹名改用 `JsText.isBlank` / 非空串判定，修复同一份 Bitwarden 数据「API 拉取」与「JSON 导入」在 BOM-only / U+001C-only 字段上产出不同（entries 多 BOM 值、有效期丢月份、U+001C 文件夹名被丢）。
