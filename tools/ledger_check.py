@@ -105,6 +105,9 @@ TABLE_SPECS = {
 
 VALID_STATES = ["✅", "◐", "⬜"]
 
+# 回归时效：一个 ✅ 子项超过这么多轮没碰，就重新进入「欠账队列」
+STALE_ROUNDS = 6
+
 ROUND_DIR_RE = re.compile(r"round-(\d{8})-(\d{4})")
 COMMIT_RE = re.compile(r"\b([0-9a-f]{7,40})\b")
 
@@ -132,6 +135,94 @@ def section_rows(text, section):
             continue
         out.append((line, cells))
     return out
+
+
+def build_backlog(text):
+    """生成「欠账队列」：所有 ⬜ / ◐ / 超期 ✅ 子项，按紧迫度排序。
+
+    排序规则（越靠前越该做）：
+      1. ⬜ 未覆盖 —— 永远是第一优先
+      2. ◐ 部分覆盖 —— 次优先，且按距今天数排
+      3. ✅ 但超期（>STALE_ROUNDS 轮没碰）—— 第三优先，按距今天数排
+    同一优先级内，「距今天数」越大越靠前（最久没碰的先做）。
+    """
+    CUR = 999999
+    # 先找当前最大轮次
+    for line, cells in section_rows(text, "覆盖记录"):
+        m = re.match(r"第\s*(\d+)\s*轮", cells[1] if len(cells) > 1 else "")
+        if m:
+            CUR = max(CUR if CUR != 999999 else 0, int(m.group(1)))
+    if CUR == 999999:
+        CUR = 0
+
+    rows = []
+    lastdim = ""
+    for line, cells in section_rows(text, "索引"):
+        if len(cells) < 5:
+            continue
+        # 索引里「维度」列经常留空表示继承上一行，需要向下填充
+        if cells[0] and cells[0][0].isalpha():
+            lastdim = cells[0][0]
+        if not lastdim:
+            continue
+        sub, state, rnd, ev = cells[1], cells[2], cells[3], cells[4]
+        m = re.search(r"第\s*(\d+)\s*轮", rnd or "")
+        last = int(m.group(1)) if m else 0
+        age = CUR - last if last else 999
+        if state == "⬜":
+            pri, label = 0, "⬜未覆盖"
+        elif state == "◐":
+            pri, label = 1, "◐部分"
+        elif state == "✅" and age > STALE_ROUNDS:
+            pri, label = 2, "✅超期"
+        else:
+            continue
+        rows.append({"dim": lastdim, "sub": sub, "state": state, "label": label,
+                     "last": last, "age": age, "pri": pri, "evidence": ev})
+    rows.sort(key=lambda x: (x["pri"], -x["age"]))
+    return CUR, rows
+
+
+def cmd_next(text, count=6):
+    """--next：打印本轮建议做的子项清单（给 Capy 开场直接用）。"""
+    CUR, rows = build_backlog(text)
+    print("当前轮次：第 %d 轮" % CUR)
+    if not rows:
+        print("没有欠账：所有子项都在 %d 轮内验证过。" % STALE_ROUNDS)
+        return 0
+    hard = [r for r in rows if r["pri"] == 0]
+    half = [r for r in rows if r["pri"] == 1]
+    stale = [r for r in rows if r["pri"] == 2]
+    print("欠账合计 %d 项（⬜%d / ◐%d / 超期✅%d）\n" % (len(rows), len(hard), len(half), len(stale)))
+    # 维度均衡：同一维度最多连续占 2 个名额，且一轮里至少覆盖 2 个不同维度。
+    # 否则会像之前那样「45 个超期里 I 维度一次占满」，仍然偏科。
+    picked, per_dim = [], {}
+    for r in rows:
+        if len(picked) >= count:
+            break
+        if per_dim.get(r["dim"], 0) >= 2:
+            continue
+        picked.append(r)
+        per_dim[r["dim"]] = per_dim.get(r["dim"], 0) + 1
+    # 名额没填满就放宽限制补满
+    for r in rows:
+        if len(picked) >= count:
+            break
+        if r not in picked:
+            picked.append(r)
+
+    print("=== 本轮必做：按顺序取前 %d 项（已做维度均衡，同一维度最多 2 项）===" % count)
+    for i, r in enumerate(picked, 1):
+        age = "从未" if r["last"] == 0 else "%d 轮前" % r["age"]
+        print("  %d. [%s] %s | %s   (最后：%s)" % (i, r["label"], r["dim"], r["sub"], age))
+    print("\n=== 各维度欠账概览 ===")
+    from collections import Counter
+    for dim in "ABCDEFGHIJ":
+        c = Counter(r["label"] for r in rows if r["dim"] == dim)
+        if c:
+            print("  %s: %s" % (dim, " / ".join("%s %d" % (k, v) for k, v in sorted(c.items()))))
+    print("\n提示：把上面「本轮必做」的项分配进主线 A / 主线 B，做完在索引里更新对应行。")
+    return 0
 
 
 def parse_index(text):
@@ -176,6 +267,44 @@ def check_matrix_lock():
             % (lock.get("count"), str(lock.get("sha256"))[:8], total, digest[:8]))
     elif lock.get("count") != total:
         problems.append("MATRIX 子项数不符（lock=%s，实际=%d）" % (lock.get("count"), total))
+    return problems
+
+
+def check_round_names_subitem(text):
+    """每轮覆盖记录必须点名至少一个 MATRIX 里的具体子项。
+
+    防「写了等于没写」：像「A:回归验证」「B:跑了一些场景」这种泛泛描述，
+    既无法对应索引，也无法证明真的做了某个子项 —— 必须 FAIL。
+    """
+    problems = []
+
+    def keywords(s):
+        """把子项名拆成可用于粗匹配的片段：优先按分隔符切，再退回 4 字滑窗。"""
+        out = set()
+        for part in re.split(r"[、，,/／（）()×+ ]", s):
+            part = part.strip()
+            if len(part) >= 3:
+                out.add(part)
+        # 4 字滑窗兜底（处理「合并算法」「安全体检」这类被别的词包住的情况）
+        for i in range(len(s) - 3):
+            frag = s[i:i + 4]
+            if not re.search(r"[、，,/／（）()×+ ]", frag):
+                out.add(frag)
+        return out
+
+    allsubs = [(dim, s, keywords(s)) for dim, subs in MATRIX.items() for s in subs]
+    for line, cells in section_rows(text, "覆盖记录"):
+        if len(cells) < 4:
+            continue
+        rnd = cells[1]
+        m = re.match(r"第\s*(\d+)\s*轮", rnd or "")
+        if not m or int(m.group(1)) <= 77:
+            continue
+        dim = cells[2]
+        hit = any(kw and kw in dim for _d, _s, kws in allsubs for kw in kws)
+        if not hit:
+            problems.append("覆盖记录 %s 没有点名任何 MATRIX 子项（「%s」太笼统，无法对应索引）"
+                            % (rnd, dim[:60]))
     return problems
 
 
@@ -449,6 +578,9 @@ def main():
     ap.add_argument("--no-verify-evidence", action="store_true",
                     help="跳过文件系统/git 真实性校验（仅在无法访问证据目录时临时使用）")
     ap.add_argument("--write-matrix-lock", action="store_true", help="写入/更新 tools/matrix.lock")
+    ap.add_argument("--next", action="store_true",
+                    help="打印本轮该做的子项清单（按 ⬜ → ◐ → 超期✅ 排序），不做校验")
+    ap.add_argument("--next-count", type=int, default=6, help="--next 输出几项（默认 6）")
     args = ap.parse_args()
 
     if args.write_matrix_lock:
@@ -468,6 +600,9 @@ def main():
         return 1
     text = read_text(args.ledger)
     lines = text.splitlines()
+
+    if args.next:
+        return cmd_next(text, args.next_count)
 
     # 1. 结构
     for sec in REQUIRED_SECTIONS:
@@ -552,6 +687,8 @@ def main():
 
     # 8. 两条主线
     problems.extend(check_dual_tracks(text))
+    # 8b. 每轮必须点名具体子项（防泛泛描述）
+    problems.extend(check_round_names_subitem(text))
 
     if not args.no_verify_evidence:
         # 9. 时间真实性
