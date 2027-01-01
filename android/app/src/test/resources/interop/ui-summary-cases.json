@@ -1,0 +1,436 @@
+{
+  "source": "browser-ext/src/lib/types.js itemSummary/previewLines（JS trim 口径）为权威，Android ItemPresentationTest 同读",
+  "cases": [
+    {
+      "name": "pw-username-spaces",
+      "item": {
+        "type": "password",
+        "fields": {
+          "username": " alice ",
+          "url": "https://x"
+        }
+      },
+      "summary": "alice",
+      "preview": [
+        "用户名:  alice ",
+        "网址: https://x"
+      ]
+    },
+    {
+      "name": "pw-username-bom",
+      "item": {
+        "type": "password",
+        "fields": {
+          "username": "\uFEFF",
+          "url": "https://x"
+        }
+      },
+      "summary": "https://x",
+      "preview": [
+        "网址: https://x"
+      ]
+    },
+    {
+      "name": "pw-username-nbsp",
+      "item": {
+        "type": "password",
+        "fields": {
+          "username": "\u00A0",
+          "url": "https://x"
+        }
+      },
+      "summary": "https://x",
+      "preview": [
+        "网址: https://x"
+      ]
+    },
+    {
+      "name": "pw-username-1c",
+      "item": {
+        "type": "password",
+        "fields": {
+          "username": "\u001c",
+          "url": "https://x"
+        }
+      },
+      "summary": "\u001c",
+      "preview": [
+        "用户名: \u001c",
+        "网址: https://x"
+      ]
+    },
+    {
+      "name": "pw-username-202f",
+      "item": {
+        "type": "password",
+        "fields": {
+          "username": "\u202F",
+          "url": "https://x"
+        }
+      },
+      "summary": "https://x",
+      "preview": [
+        "网址: https://x"
+      ]
+    },
+    {
+      "name": "pw-username-blank-url-sp",
+      "item": {
+        "type": "password",
+        "fields": {
+          "username": "  ",
+          "url": " https://y "
+        }
+      },
+      "summary": " https://y ",
+      "preview": [
+        "网址:  https://y "
+      ]
+    },
+    {
+      "name": "pw-username-empty-url",
+      "item": {
+        "type": "password",
+        "fields": {
+          "username": "",
+          "url": "https://z"
+        }
+      },
+      "summary": "https://z",
+      "preview": [
+        "网址: https://z"
+      ]
+    },
+    {
+      "name": "panel-url-spaces",
+      "item": {
+        "type": "panel",
+        "fields": {
+          "url": " https://p ",
+          "username": "bob"
+        }
+      },
+      "summary": "https://p",
+      "preview": [
+        "网址:  https://p ",
+        "用户名: bob"
+      ]
+    },
+    {
+      "name": "pw-preview-pass-space",
+      "item": {
+        "type": "password",
+        "fields": {
+          "username": "u",
+          "password": " ",
+          "url": "https://x"
+        }
+      },
+      "summary": "u",
+      "preview": [
+        "用户名: u",
+        "密码: ••••••",
+        "网址: https://x"
+      ]
+    },
+    {
+      "name": "pw-preview-pass-1c",
+      "item": {
+        "type": "password",
+        "fields": {
+          "username": "u",
+          "password": "\u001c",
+          "url": "https://x"
+        }
+      },
+      "summary": "u",
+      "preview": [
+        "用户名: u",
+        "密码: ••••••",
+        "网址: https://x"
+      ]
+    },
+    {
+      "name": "pw-preview-pass-empty",
+      "item": {
+        "type": "password",
+        "fields": {
+          "username": "u",
+          "password": "",
+          "url": "https://x"
+        }
+      },
+      "summary": "u",
+      "preview": [
+        "用户名: u",
+        "网址: https://x"
+      ]
+    },
+    {
+      "name": "pw-preview-blank",
+      "item": {
+        "type": "password",
+        "fields": {
+          "username": "\uFEFF",
+          "password": "\u00A0",
+          "url": "\u202F"
+        }
+      },
+      "summary": "\u202F",
+      "preview": [
+        "密码: ••••••"
+      ]
+    },
+    {
+      "name": "pw-preview-url-1c",
+      "item": {
+        "type": "password",
+        "fields": {
+          "username": "",
+          "password": "",
+          "url": "\u001c"
+        }
+      },
+      "summary": "\u001c",
+      "preview": [
+        "网址: \u001c"
+      ]
+    },
+    {
+      "name": "custom-blank-keys",
+      "item": {
+        "type": "custom",
+        "entries": [
+          {
+            "key": "\uFEFF",
+            "value": "v"
+          },
+          {
+            "key": "\u001c",
+            "value": "v2"
+          },
+          {
+            "key": "k ",
+            "value": "v3"
+          },
+          {
+            "key": "",
+            "value": "v4"
+          },
+          {
+            "key": "正常",
+            "value": "123456",
+            "secret": true
+          }
+        ]
+      },
+      "summary": "\uFEFF / \u001c / k  / 正常",
+      "preview": [
+        "\u001c: v2",
+        "k : v3",
+        "正常: ••••••"
+      ]
+    },
+    {
+      "name": "custom-key-spaces",
+      "item": {
+        "type": "custom",
+        "entries": [
+          {
+            "key": " 卡号 ",
+            "value": "123456"
+          }
+        ]
+      },
+      "summary": " 卡号 ",
+      "preview": [
+        " 卡号 : 123456"
+      ]
+    },
+    {
+      "name": "custom-empty-entries",
+      "item": {
+        "type": "custom",
+        "entries": []
+      },
+      "summary": "",
+      "preview": []
+    },
+    {
+      "name": "card-bank-nbsp",
+      "item": {
+        "type": "card",
+        "fields": {
+          "bank": "\u00A0",
+          "cardNumber": "1234"
+        }
+      },
+      "summary": "••••",
+      "preview": [
+        "卡号: ••••"
+      ]
+    },
+    {
+      "name": "card-bank-1c",
+      "item": {
+        "type": "card",
+        "fields": {
+          "bank": "\u001c",
+          "cardNumber": "1234"
+        }
+      },
+      "summary": "\u001c · ••••",
+      "preview": [
+        "银行: \u001c",
+        "卡号: ••••"
+      ]
+    },
+    {
+      "name": "card-bank-spaces",
+      "item": {
+        "type": "card",
+        "fields": {
+          "bank": " 招行 ",
+          "cardNumber": "6222 0212 3456 7890"
+        }
+      },
+      "summary": " 招行  · •••• 7890",
+      "preview": [
+        "银行:  招行 ",
+        "卡号: •••• 7890"
+      ]
+    },
+    {
+      "name": "card-short-number-space",
+      "item": {
+        "type": "card",
+        "fields": {
+          "bank": "",
+          "cardNumber": " 1234"
+        }
+      },
+      "summary": "••••",
+      "preview": [
+        "卡号: ••••"
+      ]
+    },
+    {
+      "name": "bank-blank-fields",
+      "item": {
+        "type": "bank",
+        "fields": {
+          "bank": "\uFEFF",
+          "accountName": "\u00A0",
+          "accountNumber": "123456789"
+        }
+      },
+      "summary": "",
+      "preview": [
+        "账号: •••• 6789"
+      ]
+    },
+    {
+      "name": "identity-bom",
+      "item": {
+        "type": "identity",
+        "fields": {
+          "documentType": "\uFEFF",
+          "fullName": " 张三 "
+        }
+      },
+      "summary": " 张三 ",
+      "preview": [
+        "姓名:  张三 "
+      ]
+    },
+    {
+      "name": "vps-1c",
+      "item": {
+        "type": "vps",
+        "fields": {
+          "host": " h ",
+          "provider": "\u001c",
+          "expiresAt": ""
+        }
+      },
+      "summary": " h  · \u001c",
+      "preview": [
+        "主机:  h ",
+        "服务商: \u001c"
+      ]
+    },
+    {
+      "name": "domain-spaces",
+      "item": {
+        "type": "domain",
+        "fields": {
+          "domain": "example.com",
+          "registrar": " 阿里云 ",
+          "expiresAt": "2027-01-01"
+        }
+      },
+      "summary": "example.com ·  阿里云  · 到期 2027-01-01",
+      "preview": [
+        "域名: example.com",
+        "注册商:  阿里云 ",
+        "到期: 2027-01-01"
+      ]
+    },
+    {
+      "name": "cert-bom",
+      "item": {
+        "type": "cert",
+        "fields": {
+          "domain": "\uFEFF",
+          "issuer": "\u001c",
+          "expiresAt": ""
+        }
+      },
+      "summary": "\u001c",
+      "preview": [
+        "签发: \u001c"
+      ]
+    },
+    {
+      "name": "note-truncate",
+      "item": {
+        "type": "note",
+        "fields": {
+          "content": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "summary": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "preview": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+    },
+    {
+      "name": "note-preview-lines",
+      "item": {
+        "type": "note",
+        "fields": {
+          "content": "# 标题\n**加粗** 内容\n\n第三行"
+        }
+      },
+      "summary": "# 标题\n**加粗** 内容\n\n第三行",
+      "preview": [
+        "标题",
+        "加粗 内容",
+        "第三行"
+      ]
+    },
+    {
+      "name": "unknown-type-fields",
+      "item": {
+        "type": "mystery",
+        "fields": {
+          "a": "1",
+          "b": "\uFEFF",
+          "c": "3"
+        }
+      },
+      "summary": "1 · \uFEFF · 3",
+      "preview": []
+    }
+  ]
+}

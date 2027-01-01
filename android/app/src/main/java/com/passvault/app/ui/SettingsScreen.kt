@@ -871,7 +871,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                             TypeBadge(TypeDefs.of(item.type), size = 30.dp)
                                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                                 Text(
-                                                    item.title.ifBlank { "未命名" },
+                                                    item.title.ifEmpty { "未命名" },
                                                     fontSize = 14.sp,
                                                     color = vaultPalette().text,
                                                     maxLines = 1,

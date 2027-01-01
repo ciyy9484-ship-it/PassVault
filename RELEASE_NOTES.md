@@ -1,3 +1,24 @@
+# PassVault v1.17.65
+
+Android 列表摘要/预览/详情行与标题回退对齐扩展：判空统一走 JS `trim` 空白集（JsText），password/panel 摘要返回 trim 后的值，空白密码显示掩码行，标题仅空串回退「未命名」。
+
+## 修复
+
+- **列表摘要/预览/详情行判空两端不同（第 59 轮，A/G）**：扩展 `types.js` `itemSummary`/`previewLines` 与 `popup.js` `detailRows` 用 JS `String.prototype.trim` 判空，Android `Ui.kt`/`DetailScreen.kt`/`HomeScreen.kt` 用 Kotlin `isBlank`/`ifBlank`（不把 BOM U+FEFF 当空白，却把 U+001C–U+001F 当空白）→ 同一份 KDBX 两端显示不同：
+  - `username=" alice "`：扩展摘要 `alice`（返回 trim 后值），Android 留原值 ` alice `；`panel` 的 `url` 同理。
+  - BOM-only 的 `username`/`bank`/`host` 等：扩展判空跳过并回退（如 password 回退 url），Android 显示 BOM 空行；U+001C-only 相反（扩展显示、Android 跳过）。
+  - `password=" "`/`""`：扩展 `f.password ? ...` 为真显示「密码: ••••••」掩码行，Android `isNotBlank` 判空不显示。
+  - custom 摘要：扩展 `.filter(Boolean)` 只排除空串（空白/BOM key 保留），Android 用 `isNotBlank` 过滤；custom 预览行则两端都按 trim 过滤。
+  - `vps`/`domain`/`cert` 的 `expiresAt=""`：扩展不拼「到期 」，Android 旧代码拼出「到期 」被 `isNotBlank` 巧合过滤，改用 JsText 后暴露。
+  - 列表副标题：扩展固定 `itemSummary`（password 已含 trim 后的 username 优先），Android `AccountRow` 另取未 trim 的 `username`；标题回退扩展 `item.title || '未命名'`（仅空串），Android `ifBlank` 把空白/控制字符标题也换成「未命名」。
+  修复：`Ui.kt` `itemSummary`/`previewLines` 改用 `JsText.isBlank`/`JsText.trim` 并对齐 JS 真值/非空判断；`DetailScreen.kt` `detailRows`、`hasTotp`、标题与删除确认、`HomeScreen.kt` 副标题/标题/TOTP 显示门、`SettingsScreen.kt` 回收站标题同步。
+
+## 测试
+
+- 新增共享向量 `android/app/src/test/resources/interop/ui-summary-cases.json` 28 条（由扩展 `types.js` 生成，含带空格/BOM/NBSP/U+001C/U+202F 的 username、url、password、custom key、各类型字段）；扩展 `vault-ops.mjs` 读同一份向量断言（203 → 260，总 1137 → 1194），Android `ItemPresentationTest` 读同一份向量断言（479 → 481）并加 `detailRows` JS trim 断言。
+- 反向验证：未修 Android 时 `ItemPresentationTest` 新测试 2 条 FAILED（`pw-username-spaces` 摘要 ` alice ` vs `alice`、`detailRows` 含 BOM 银行行/缺 U+001C 持卡人行）；修复后 481 全绿。
+- 设备级验证（16384 v1.17.65）：见证据 round-20270101-0834/。
+
 # PassVault v1.17.64
 
 TOTP 普通 secret 归一化对齐扩展：Bitwarden JSON/CSV/KDBX 导入与扫码的 `otpauthToSecret` 保留内部空白（只 trim 两端），不再去掉 ASCII 空格。

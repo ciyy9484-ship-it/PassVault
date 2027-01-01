@@ -92,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
+import com.passvault.app.data.JsText
 import com.passvault.app.data.NOTES_TYPES
 import com.passvault.app.data.NoteSort
 import com.passvault.app.data.PasswordSort
@@ -935,7 +936,8 @@ private fun SiteInitial(title: String, colors: HomePalette) {
 private fun AccountRow(item: VaultItem, dataVersion: Int) {
     val colors = homePalette()
     val favicon = rememberFavicon(item.fields["url"], item.fields["address"], item.fields["host"])
-    val sub = remember(item, dataVersion) { item.fields["username"]?.takeIf { it.isNotBlank() } ?: itemSummary(item) }
+    // 副标题同扩展列表 item.summary：itemSummary（password/panel 摘要已 trim 并回退，不再单独取 username 原值）
+    val sub = remember(item, dataVersion) { itemSummary(item) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(colors.card)
@@ -945,7 +947,8 @@ private fun AccountRow(item: VaultItem, dataVersion: Int) {
         SiteIcon(icon = favicon, size = 42.dp) { SiteInitial(item.title, colors) }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(item.title.ifBlank { "未命名" }, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                // 标题回退同扩展 `item.title || '未命名'`：仅空串回退，空白标题原样显示
+                Text(item.title.ifEmpty { "未命名" }, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                     color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
                 if (!item.fields["bwId"].isNullOrBlank() && App.bwHasSession()) {
@@ -953,11 +956,11 @@ private fun AccountRow(item: VaultItem, dataVersion: Int) {
                         .semantics { contentDescription = "已关联 Bitwarden" })
                 }
             }
-            if (sub.isNotBlank()) {
+            if (!JsText.isBlank(sub)) {
                 Text(sub, fontSize = 13.sp, color = colors.muted, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
             }
-            item.fields["totpSecret"]?.takeIf { it.isNotBlank() }?.let { TotpFlatCode(it) }
+            item.fields["totpSecret"]?.takeIf { !JsText.isBlank(it) }?.let { TotpFlatCode(it) }
         }
         val favorite = item.favorite
         Box(

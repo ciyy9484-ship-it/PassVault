@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
+import com.passvault.app.data.JsText
 import com.passvault.app.data.VaultItem
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -53,23 +54,24 @@ private fun maskedLastFour(value: String?): String? {
 
 fun itemSummary(it: VaultItem): String {
     val f = it.fields
+    // 与扩展 types.js itemSummary 同口径：判空走 JS trim（JsText），join 保留原值不 trim
+    fun join(parts: List<String?>): String =
+        parts.filterNotNull().filter { !JsText.isBlank(it) }.joinToString(" · ")
     return when (it.type) {
-        "password" -> (f["username"] ?: "").ifBlank { f["url"] ?: "" }
-        "card" -> listOf(f["bank"], maskedLastFour(f["cardNumber"]))
-            .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
-        "bank" -> listOf(f["bank"], f["accountName"])
-            .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
-        "identity" -> listOf(f["documentType"], f["fullName"])
-            .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
-        "panel" -> (f["url"] ?: "").ifBlank { f["username"] ?: "" }
-        "vps" -> listOf(f["host"], f["provider"], f["expiresAt"]?.let { "到期 $it" })
-            .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
-        "domain" -> listOf(f["domain"], f["registrar"], f["expiresAt"]?.let { "到期 $it" })
-            .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
-        "cert" -> listOf(f["domain"], f["issuer"], f["expiresAt"]?.let { "到期 $it" })
-            .filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")
+        // 等价 JS `String(f.username || '').trim() || f.url || ''`：返回 trim 后的 username，空则回退原值 url
+        "password" -> JsText.trim(f["username"] ?: "").ifEmpty { f["url"] ?: "" }
+        "card" -> join(listOf(f["bank"], maskedLastFour(f["cardNumber"])))
+        "bank" -> join(listOf(f["bank"], f["accountName"]))
+        "identity" -> join(listOf(f["documentType"], f["fullName"]))
+        // 等价 JS `String(f.url || '').trim() || f.username || ''`
+        "panel" -> JsText.trim(f["url"] ?: "").ifEmpty { f["username"] ?: "" }
+        // 到期拼接同扩展 `f.expiresAt ? '到期 ' + f.expiresAt : ''`：仅非空串才拼（空串不拼 "到期 "）
+        "vps" -> join(listOf(f["host"], f["provider"], f["expiresAt"]?.takeIf { it.isNotEmpty() }?.let { "到期 $it" }))
+        "domain" -> join(listOf(f["domain"], f["registrar"], f["expiresAt"]?.takeIf { it.isNotEmpty() }?.let { "到期 $it" }))
+        "cert" -> join(listOf(f["domain"], f["issuer"], f["expiresAt"]?.takeIf { it.isNotEmpty() }?.let { "到期 $it" }))
         "note" -> (f["content"] ?: "").take(60)
-        "custom" -> it.entries.map { it.key }.filter { it.isNotBlank() }.joinToString(" / ")
+        // 等价 JS `.map(e => e.key).filter(Boolean)`：只排除空串，空白/BOM key 原样保留
+        "custom" -> it.entries.map { it.key }.filter { it.isNotEmpty() }.joinToString(" / ")
         else -> f.values.joinToString(" · ").take(60)
     }
 }
@@ -79,14 +81,16 @@ fun previewLines(it: VaultItem): List<String> {
     val f = it.fields
     fun cut(v: String): String = if (v.length > 26) v.take(26) + "…" else v
     fun line(label: String, value: String?): String? {
-        val v = value?.takeIf { it.isNotBlank() } ?: return null
+        // 等价扩展 line()：v.trim() 判空（JS 空白集），显示原值不 trim
+        val v = value?.takeIf { !JsText.isBlank(it) } ?: return null
         return "$label: ${cut(v)}"
     }
     return when (it.type) {
         "password" -> listOfNotNull(
             line("用户名", f["username"]),
             // 列表卡片不展示密码明文：面板/密码卡片会出现在笔记页/列表中，明文等于把密码摊在屏幕上
-            f["password"]?.takeIf { it.isNotBlank() }?.let { "密码: ••••••" },
+            // 掩码行同扩展 `f.password ? ...`：非空即显示（纯空白密码也算有密码）
+            f["password"]?.takeIf { it.isNotEmpty() }?.let { "密码: ••••••" },
             line("网址", f["url"]),
         )
         "card" -> listOfNotNull(
@@ -110,7 +114,7 @@ fun previewLines(it: VaultItem): List<String> {
             line("网址", f["url"]),
             line("用户名", f["username"]),
             // 面板卡片在笔记页直接可见：密码只显示掩码，防止明文摊在列表上
-            f["password"]?.takeIf { it.isNotBlank() }?.let { "密码: ••••••" },
+            f["password"]?.takeIf { it.isNotEmpty() }?.let { "密码: ••••••" },
         )
         "vps" -> listOfNotNull(
             line("主机", f["host"]),
@@ -131,7 +135,7 @@ fun previewLines(it: VaultItem): List<String> {
             line("到期", f["expiresAt"]),
         )
         "note" -> Md.plain(f["content"] ?: "").lines().take(6)
-        "custom" -> it.entries.filter { e -> e.key.isNotBlank() }.map { e ->
+        "custom" -> it.entries.filter { e -> !JsText.isBlank(e.key) }.map { e ->
             "${e.key}: ${if (e.secret) "••••••" else cut(e.value)}"
         }
         else -> emptyList()

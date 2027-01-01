@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
+import com.passvault.app.data.JsText
 import com.passvault.app.data.VaultItem
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -151,7 +152,7 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
                 ) {
                     Text("删除条目", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "确定删除「${item.title}」吗？删除会同步到其他设备。",
+                        "确定删除「${item.title.ifEmpty { "未命名" }}」吗？删除会同步到其他设备。",
                         fontSize = 13.5.sp,
                         color = vaultPalette().muted,
                         modifier = Modifier.padding(top = 10.dp),
@@ -266,7 +267,8 @@ internal fun detailRows(item: VaultItem): List<DetailRow> {
         val f = item.fields
         fun add(label: String, key: String, kind: RowKind = RowKind.TEXT) {
             val v = f[key] ?: return
-            if (v.isBlank()) return
+            // 判空同扩展 detailRows：String(v).trim() === ''（JS 空白集）
+            if (JsText.isBlank(v)) return
             add(DetailRow(label, v, kind))
         }
         if (item.type != "custom") {
@@ -309,7 +311,7 @@ internal fun detailRows(item: VaultItem): List<DetailRow> {
             // 自定义条目（含导入的银行卡/身份信息）也可能带备注
             add("备注", "notes")
         }
-        item.entries.filter { it.key.isNotBlank() }.forEach {
+        item.entries.filter { !JsText.isBlank(it.key) }.forEach {
             add(DetailRow(it.key, it.value, if (it.secret) RowKind.SECRET else RowKind.TEXT))
         }
     }
@@ -334,7 +336,7 @@ private fun SheetContent(
     }
 
     val rows = detailRows(item)
-    val hasTotp = !item.fields["totpSecret"].isNullOrBlank()
+    val hasTotp = !JsText.isBlank(item.fields["totpSecret"])
     val dl = rows.firstOrNull { it.kind == RowKind.DATE && daysLeft(it.value) != null }?.let { daysLeft(it.value) }
 
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.82f).dp
@@ -364,7 +366,7 @@ private fun SheetContent(
             modifier = Modifier.padding(top = 6.dp),
         ) {
             Text(
-                item.title,
+                item.title.ifEmpty { "未命名" },
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = vaultPalette().text,

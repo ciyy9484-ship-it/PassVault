@@ -69,6 +69,15 @@ async function main() {
   assert(noteLines[0] === '标题' && noteLines[1].includes('加粗 内容'), 'previewLines 笔记去 Markdown 标记：' + JSON.stringify(noteLines));
   const customLines = types.previewLines(item({ type: 'custom', entries: [{ key: '卡号', value: '123456', secret: true }] }));
   assert(customLines[0] === '卡号: ••••••', 'custom previewLines 敏感字段掩码');
+  // 共享跨端摘要/预览向量（Android ItemPresentationTest 同读）：判空按 JS trim、password/panel 摘要 trim、密码掩码按 JS 真值
+  const uiCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/ui-summary-cases.json', 'utf8'));
+  assert(Array.isArray(uiCases.cases) && uiCases.cases.length >= 25, 'ui-summary-cases 共享向量条数：' + (uiCases.cases && uiCases.cases.length));
+  for (const tc of uiCases.cases) {
+    const gotSummary = types.itemSummary(tc.item);
+    assert(gotSummary === tc.summary, '共享摘要 ' + tc.name + ' => ' + JSON.stringify(gotSummary));
+    const gotPreview = types.previewLines(tc.item);
+    assert(JSON.stringify(gotPreview) === JSON.stringify(tc.preview), '共享预览 ' + tc.name + ' => ' + JSON.stringify(gotPreview));
+  }
 
   console.log('[2] types：排序与笔记手动排序');
   const a = item({ id: 'a', title: 'B 站', updatedAt: 10, favorite: false });
