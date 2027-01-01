@@ -5,6 +5,7 @@ import android.os.Build
 import android.text.InputType
 import android.view.View
 import android.view.autofill.AutofillId
+import com.passvault.app.data.JsText
 
 /** 单个可填充字段的语义分类（纯 Kotlin，便于 JVM 单测） */
 internal enum class AutofillFieldKind {
@@ -269,19 +270,20 @@ internal object AutofillParser {
         // 有些网站把一次性验证码和安全码也设成 password，必须在密码类型判断前排除。
         val rawSignals = signals.joinToString(" ")
         val joined = rawSignals.lowercase()
-        val declared = (autofillHints + htmlAutocomplete.orEmpty()).joinToString(" ").lowercase()
-        // 归一化：小写后去掉空格/连字符/下划线，兼容「密 码」「Pass word」等写法
-        val compactSignals = joined.replace(Regex("[\\s\\-_]+"), "")
+        val declared = (autofillHints.joinToString(" ") + " " + htmlAutocomplete.orEmpty()).lowercase()
+        // 归一化：小写后去掉 JS 空白（JsText.JS_WS，等价扩展 fields.js 的 /\s\-_/）/连字符/下划线，兼容「密 码」「Pass word」等写法
+        val compactSignals = joined.replace(Regex("[${JsText.JS_WS}\\-_]+"), "")
         // 英文按驼峰/分隔符切成 token，兼容 userPwd / loginPwd，同时不误伤 bypass、compass
-        val tokenizedSignals = rawSignals
-            .replace(Regex("([a-z0-9])([A-Z])"), "$1 $2")
-            .lowercase()
-            .replace('-', ' ')
-            .replace('_', ' ')
-            .replace(Regex("\\s+"), " ")
-            .trim()
+        val tokenizedSignals = JsText.trim(
+            rawSignals
+                .replace(Regex("([a-z0-9])([A-Z])"), "$1 $2")
+                .lowercase()
+                .replace('-', ' ')
+                .replace('_', ' ')
+                .replace(Regex("[${JsText.JS_WS}]+"), " "),
+        )
         // OTP 关键词同样按归一化后的串匹配：one_time_code / one time code / sms_code 都要认出来
-        val compactDeclared = declared.replace(Regex("[\\s\\-_]+"), "")
+        val compactDeclared = declared.replace(Regex("[${JsText.JS_WS}\\-_]+"), "")
         if (OTP_KEYWORDS.any { it.replace("-", "") in compactSignals || it.replace("-", "") in compactDeclared } ||
             "smscode" in compactSignals) {
             return AutofillFieldKind.OTP
@@ -293,7 +295,7 @@ internal object AutofillParser {
             }) return null
         // 1. 显式 autofillHints 最可靠
         for (raw in autofillHints) {
-            val h = raw.trim().lowercase().replace(" ", "")
+            val h = JsText.trim(raw).lowercase().replace(" ", "")
             if (h.isEmpty()) continue
             if (h in OTP_HINTS) return AutofillFieldKind.OTP
             if (h in PASSWORD_HINTS || h.contains("password")) return AutofillFieldKind.PASSWORD
@@ -303,7 +305,7 @@ internal object AutofillParser {
         }
 
         // 2. HTML autocomplete 属性
-        val autoTokens = htmlAutocomplete?.lowercase()?.split(' ', '\t')?.filter { it.isNotBlank() }.orEmpty()
+        val autoTokens = htmlAutocomplete?.lowercase()?.split(Regex("[${JsText.JS_WS}]+"))?.filter { it.isNotEmpty() }.orEmpty()
         for (token in autoTokens) {
             if (token in OTP_HINTS) return AutofillFieldKind.OTP
             if (token in PASSWORD_HINTS) return AutofillFieldKind.PASSWORD
@@ -311,7 +313,7 @@ internal object AutofillParser {
         }
 
         // 3. 系统 inputType / HTML type
-        val htmlType = htmlInputType?.trim()?.lowercase()
+        val htmlType = htmlInputType?.let { JsText.trim(it).lowercase() }
         if (isPasswordInputType || htmlType == "password") return AutofillFieldKind.PASSWORD
         if (htmlType in setOf("search", "hidden", "submit", "button", "checkbox", "radio", "file")) return null
 

@@ -1,0 +1,33 @@
+{
+  "note": "自动填充字段分类 classifyField 共享向量：扩展 test/fields.mjs 与 Android AutofillLogicTest 同读；expected 以扩展 fields.js（JS 空白语义）为准",
+  "cases": [
+    { "name": "hint-username", "input": { "autofillHints": ["username"] }, "expected": "username" },
+    { "name": "hint-current-password", "input": { "autofillHints": ["current-password"] }, "expected": "password" },
+    { "name": "autocomplete-otc", "input": { "htmlAutocomplete": "one-time-code" }, "expected": "otp" },
+    { "name": "input-password-type", "input": { "isPasswordInputType": true }, "expected": "password" },
+    { "name": "signal-cjk-email", "input": { "signals": ["请输入账号/邮箱"] }, "expected": "username" },
+    { "name": "signal-cjk-password", "input": { "signals": ["登录密码"] }, "expected": "password" },
+    { "name": "signal-otp-cjk", "input": { "signals": ["动态验证码"] }, "expected": "otp" },
+    { "name": "search-exclude", "input": { "htmlInputType": "search", "signals": ["搜索用户"] }, "expected": null },
+    { "name": "search-account", "input": { "signals": ["search_account"] }, "expected": null },
+    { "name": "autocomplete-nbsp-split", "input": { "htmlAutocomplete": "one\u00a0time\u00a0code" }, "expected": "otp" },
+    { "name": "autocomplete-bom-inside", "input": { "htmlAutocomplete": "one\ufefftime\ufeffcode" }, "expected": "otp" },
+    { "name": "autocomplete-nbsp-username", "input": { "htmlAutocomplete": "username\u00a0password" }, "expected": "username" },
+    { "name": "autocomplete-nbsp-trailing", "input": { "htmlAutocomplete": "password\u00a0" }, "expected": "password" },
+    { "name": "autocomplete-newline-split", "input": { "htmlAutocomplete": "username\npassword" }, "expected": "username" },
+    { "name": "autocomplete-u001c-otc", "input": { "htmlAutocomplete": "one-time-code\u001c" }, "expected": "otp" },
+    { "name": "input-type-bom-prefix", "input": { "htmlInputType": "\ufeffpassword" }, "expected": "password" },
+    { "name": "input-type-bom-suffix", "input": { "htmlInputType": "password\ufeff" }, "expected": "password" },
+    { "name": "input-type-u001c-prefix", "input": { "htmlInputType": "\u001cpassword" }, "expected": null },
+    { "name": "signal-nbsp-cjk", "input": { "signals": ["密\u00a0码"] }, "expected": "password" },
+    { "name": "signal-bom-cjk", "input": { "signals": ["密\ufeff码"] }, "expected": "password" },
+    { "name": "signal-nbsp-pass-word", "input": { "signals": ["pass\u00a0word"] }, "expected": "password" },
+    { "name": "signal-u001c-password", "input": { "signals": ["\u001cpassword"] }, "expected": "password" },
+    { "name": "signal-nbsp-username", "input": { "signals": ["\u00a0username"] }, "expected": "username" },
+    { "name": "signal-nbsp-cjk-login", "input": { "signals": ["登录\u00a0密码"] }, "expected": "password" },
+    { "name": "hint-bom-username", "input": { "autofillHints": ["\ufeffusername"] }, "expected": "username" },
+    { "name": "hint-bom-username-suffix", "input": { "autofillHints": ["username\ufeff"] }, "expected": "username" },
+    { "name": "hint-nbsp-username", "input": { "autofillHints": ["\u00a0username"] }, "expected": "username" },
+    { "name": "hint-u001c-username", "input": { "autofillHints": ["\u001cusername"] }, "expected": null }
+  ]
+}

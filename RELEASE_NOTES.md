@@ -1,3 +1,16 @@
+# PassVault v1.17.74
+
+自动填充字段分类空白口径对齐扩展（第 74 轮，G/A）：网页表单字段识别 `classifyField` 改用 `JsText` 的 JS 空白集（NBSP/BOM/U+001C 等）与 JS 正则空白集，修复同一表单扩展识别为密码/用户名/验证码、Android 识别为 null（或相反）的两端不一致。
+
+## 修复
+
+- **自动填充字段分类空白口径两端不一致（第 74 轮，G/A 对齐）**：`AutofillParser.classifyField` 的 compactSignals/compactDeclared 用 Java 正则 `\s`（仅 ASCII 空白，不剥 NBSP/BOM）、tokenizedSignals/htmlType/autofillHints 用 Kotlin `trim()`（不剥 BOM、却把 U+001C–U+001F 当空白）、htmlAutocomplete 只按空格/TAB 拆词；扩展 `fields.js` 用 JS `\s` 与 JS `trim()`。同一表单在扩展被识别为 otp/username/password，Android 返回 null（或相反）。修复：全部改走 `JsText.JS_WS` 正则与 `JsText.trim`；新增共享向量 `interop/field-classify-cases.json`（28 条，含 NBSP/BOM/U+001C/换行边界）两端同读。
+
+## 测试
+
+- Android 505 → 506 项 0 失败（AutofillLogicTest 新增 classifyField_sharedVectorsMatchExtension 读共享向量 28 条）；扩展 9 套件 1585 → 1614（fields 80 → 109：共享向量 28 条 + 1 项存在断言）。
+- 修前红：`AutofillLogicTest.classifyField_sharedVectorsMatchExtension` 失败 `classifyField(autocomplete-nbsp-split) expected:<otp> but was:<null>`；反向验证回退修复后再红；修后绿。
+
 # PassVault v0.4.54
 
 浏览器扩展笔记图片显示修复（第 71/72 轮，用户反馈）：笔记图片 id 含点号等字符时不再被过滤，data-img-id 原样保留（与 KDBX 二进制名 `img-<id>` 对应），修复扩展里笔记图片显示「未找到二进制」；`.pvault` 导入 items 数组元素丢弃对齐 Android。

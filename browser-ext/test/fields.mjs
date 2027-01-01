@@ -5,6 +5,8 @@
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const fs = require('node:fs');
+const path = require('node:path');
 const fields = require('../src/lib/fields.js');
 
 let passed = 0;
@@ -55,6 +57,20 @@ eq(fields.classifyField({ signals: ['hotel'] }), null, 'hotel 不是用户名');
 eq(fields.classifyField({ signals: ['automobile'] }), null, 'automobile 不是用户名');
 eq(fields.classifyField({ signals: ['emailAddress'] }), 'username', 'emailAddress 是用户名');
 eq(fields.classifyField({ signals: ['mobileNumber'] }), 'username', 'mobileNumber 是用户名');
+
+// ---------- 共享向量：classifyField 空白口径（Android AutofillLogicTest 同读 interop/field-classify-cases.json） ----------
+
+const classifyVec = [
+  path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/field-classify-cases.json'),
+  path.resolve('android/app/src/test/resources/interop/field-classify-cases.json'),
+].find((p) => fs.existsSync(p));
+ok(!!classifyVec, '共享向量 field-classify-cases.json 存在');
+if (classifyVec) {
+  const vec = JSON.parse(fs.readFileSync(classifyVec, 'utf8'));
+  for (const c of vec.cases) {
+    eq(fields.classifyField(c.input), c.expected, `共享向量 ${c.name}`);
+  }
+}
 
 // ---------- passwordRole ----------
 

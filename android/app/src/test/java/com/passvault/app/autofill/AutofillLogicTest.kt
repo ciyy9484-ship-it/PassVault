@@ -3,6 +3,7 @@ package com.passvault.app.autofill
 import com.passvault.app.data.FieldEntry
 import com.passvault.app.data.VaultItem
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
@@ -561,6 +562,38 @@ class AutofillLogicTest {
         assertFalse(AutofillMatcher.isFillable(item("o1", "o1", username = "", password = "", totpSecret = bom)))
         // normalizeDomain 用 JS trim 口径去掉前导 NBSP（裸主机名）
         assertEquals("example.com", AutofillMatcher.normalizeDomain(nbsp + "example.com"))
+    }
+
+    @Test
+    fun classifyField_sharedVectorsMatchExtension() {
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/field-classify-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/field-classify-cases.json")
+        val root = Json.parseToJsonElement(raw).jsonObject
+        fun text(el: JsonElement?): String? =
+            if (el == null || el is JsonNull) null else el.jsonPrimitive.content
+        fun kindName(k: AutofillFieldKind?): String? = when (k) {
+            AutofillFieldKind.USERNAME -> "username"
+            AutofillFieldKind.PASSWORD -> "password"
+            AutofillFieldKind.OTP -> "otp"
+            null -> null
+        }
+        for (entry in root.getValue("cases").jsonArray) {
+            val obj = entry.jsonObject
+            val input = obj.getValue("input").jsonObject
+            val hints = (input["autofillHints"] as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList()
+            val signals = (input["signals"] as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList()
+            val actual = kindName(
+                AutofillParser.classifyField(
+                    autofillHints = hints,
+                    htmlInputType = text(input["htmlInputType"]),
+                    htmlAutocomplete = text(input["htmlAutocomplete"]),
+                    isPasswordInputType = input["isPasswordInputType"]?.jsonPrimitive?.content == "true",
+                    isEmailInputType = input["isEmailInputType"]?.jsonPrimitive?.content == "true",
+                    signals = signals,
+                ),
+            )
+            assertEquals("classifyField(${obj.getValue("name").jsonPrimitive.content})", text(obj["expected"]), actual)
+        }
     }
 
     @Test
