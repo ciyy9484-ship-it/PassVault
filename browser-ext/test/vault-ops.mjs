@@ -400,7 +400,7 @@ async function main() {
 
   // 密码修改历史解析/序列化（与 Android HistoryTest 同读共享向量 interop/history-cases.json）
   const historyCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/history-cases.json', 'utf8'));
-  assert(Array.isArray(historyCases) && historyCases.length >= 10, 'history 共享向量条数：' + (historyCases && historyCases.length));
+  assert(Array.isArray(historyCases) && historyCases.length >= 25, 'history 共享向量条数：' + (historyCases && historyCases.length));
   for (const tc of historyCases) {
     const parsed = vaultops.parseHistory(tc.raw);
     assert(JSON.stringify(parsed) === tc.encoded, 'history 共享 ' + tc.name + ' => ' + JSON.stringify(parsed));

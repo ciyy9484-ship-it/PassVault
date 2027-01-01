@@ -1,3 +1,16 @@
+# PassVault v1.17.70
+
+密码修改历史解析改为逐条宽容，对齐扩展 `parseHistory`（第 65 轮，G/B）：`History.parse` 不再用 kotlinx 严格整段解码，改为逐条解析（坏元素跳过或按 JS `Number`/`String` 规则转换），一条畸形记录不再让整段历史被丢弃/清空。
+
+## 修复
+
+- **密码修改历史解析一端严格一端宽容（第 65 轮，G/B）**：扩展 `vaultops.parseHistory` 逐条宽容（`h && h.a === '修改密码'` 过滤，`t = Number(h.t) || 0`，`old != null` 时 `String(h.old)`），Android `History.parse` 用 kotlinx 严格解码整个 `List<HistoryEntry>`——`fields.history` 里只要有一条畸形元素（`t` 为字符串 `"7"`/`"bad"`、缺 `t`、元素为 `null`/字符串、`a` 非字符串、`old` 为数字/布尔），Android 整段解析失败返回空列表，详情页不显示历史，且 `History.stripNonPassword` 会把整段 `history` 键删掉（保存/同步后历史数据永久丢失）；扩展同一条目仍保留好记录。修复：`History.parse` 改为 `Json.parseToJsonElement` 逐条解析（Models.kt），按扩展规则过滤/转换：`a` 必须是字符串 `"修改密码"`；`t` 按 JS `Number(v) || 0`（字符串按 JS StringToNumber：JS trim 后空串 0、`0x`/`0b`/`0o` 前缀、十进制含指数、`Infinity`，其余 NaN→0；布尔 true→1；缺省/null→0）；`old` 非 null 时按 JS `String(v)`（字符串原样、布尔字面量、数字取原文）。
+
+## 测试
+
+- 共享向量 `android/app/src/test/resources/interop/history-cases.json` 10 → 25 条（新增 15 条畸形元素用例：坏 `t` 字符串不拖垮整段、`t` 数字字符串/带空格/科学计数法/十六进制/空串/布尔/负数、缺 `t`、`null` 元素、字符串元素、`a` 非字符串、`old` 数字/布尔/null/空串混合；期望由扩展 `parseHistory` 生成，两端同读）：扩展 `vault-ops` +15（349 → 364，9 套件 1287 → 1302）；Android `HistoryTest` 新增 `malformed history entries are skipped leniently like extension`（488 → 489，0 失败 0 跳过）。
+- 反向验证：修前（严格解码）`HistoryTest` 2 项 FAILED（新用例 + 共享向量，history-red.log）；修后全绿（history-green.log）。
+
 # PassVault v1.17.69
 
 笔记 Markdown 渲染/预览空白口径对齐扩展（第 64 轮，B/A）：`Md.plain`/`Md.build`/`MdRich` 行 trim 与判空改用 `JsText`（JS trim：BOM/NBSP/全角空格算空白、U+001C–1F 不算），正则里的 `\s` 改用 JS 空白集字符类 `JS_WS`（Java `\s` 只含 ASCII 空白），与扩展 `markdown.js` 一致。

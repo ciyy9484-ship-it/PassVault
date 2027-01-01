@@ -2,6 +2,12 @@ package com.passvault.app.data
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 @Serializable
 data class Vault(
@@ -224,14 +230,76 @@ object History {
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
     const val MAX = 20
 
-    /** 只返回密码修改记录：同步覆盖、冲突副本、推送记账等旧记录一律忽略，不再展示 */
+    /**
+     * 只返回密码修改记录：同步覆盖、冲突副本、推送记账等旧记录一律忽略，不再展示。
+     * 逐条宽容解析，对齐扩展 vaultops.parseHistory（共享向量 interop/history-cases.json）：
+     * 顶层坏 JSON / 非数组 → 空；数组里坏元素跳过或按 JS Number/String 规则转换，一条坏记录不丢整段历史。
+     */
     fun parse(raw: String?): List<HistoryEntry> {
-        if (raw.isNullOrBlank()) return emptyList()
-        return try {
-            json.decodeFromString<List<HistoryEntry>>(raw).filter { it.a == PASSWORD_ACTION }
+        val s = raw ?: return emptyList()
+        if (JsText.isBlank(s)) return emptyList()
+        val arr = try {
+            Json.parseToJsonElement(s)
         } catch (_: Exception) {
-            emptyList()
+            return emptyList()
         }
+        if (arr !is JsonArray) return emptyList()
+        val out = ArrayList<HistoryEntry>(arr.size)
+        for (el in arr) {
+            val o = el as? JsonObject ?: continue
+            val action = (o["a"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
+            if (action != PASSWORD_ACTION) continue
+            val old = when (val v = o["old"]) {
+                null, is JsonNull -> null
+                is JsonPrimitive -> jsHistoryString(v)
+                else -> null
+            }
+            out.add(HistoryEntry(jsHistoryNumber(o["t"]), action, old))
+        }
+        return out
+    }
+
+    /** JS `String(v)`（扩展 parseHistory 的 `String(h.old)`）：字符串原样、布尔转字面量、数字取 JSON 原文 */
+    private fun jsHistoryString(p: JsonPrimitive): String = when {
+        p.isString -> p.content
+        p.booleanOrNull != null -> p.booleanOrNull.toString()
+        else -> p.content
+    }
+
+    /** JS `Number(v) || 0` 的 Long 版本（扩展 parseHistory 的 t）；浮点截断、对象/数组按 NaN→0 */
+    private fun jsHistoryNumber(el: JsonElement?): Long {
+        val n: Double = when (el) {
+            null, is JsonNull -> 0.0
+            is JsonPrimitive -> when {
+                el.isString -> jsStringToNumber(el.content)
+                el.booleanOrNull != null -> if (el.booleanOrNull == true) 1.0 else 0.0
+                else -> el.content.toDoubleOrNull() ?: Double.NaN
+            }
+            else -> Double.NaN
+        }
+        if (n.isNaN() || n == 0.0) return 0L
+        return n.toLong()
+    }
+
+    private val jsDecNumber = Regex("^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$")
+
+    /** JS StringToNumber：JS trim 后空串 0、Infinity 字面量、0x/0b/0o 前缀、十进制（含指数），其余 NaN */
+    private fun jsStringToNumber(raw: String): Double {
+        val s = JsText.trim(raw)
+        if (s.isEmpty()) return 0.0
+        when (s) {
+            "Infinity", "+Infinity" -> return Double.POSITIVE_INFINITY
+            "-Infinity" -> return Double.NEGATIVE_INFINITY
+        }
+        if (s.length > 2 && s[0] == '0') {
+            when (s[1]) {
+                'x', 'X' -> return s.substring(2).toLongOrNull(16)?.toDouble() ?: Double.NaN
+                'b', 'B' -> return s.substring(2).toLongOrNull(2)?.toDouble() ?: Double.NaN
+                'o', 'O' -> return s.substring(2).toLongOrNull(8)?.toDouble() ?: Double.NaN
+            }
+        }
+        if (!jsDecNumber.matches(s)) return Double.NaN
+        return s.toDoubleOrNull() ?: Double.NaN
     }
 
     fun encode(list: List<HistoryEntry>): String = json.encodeToString(list)

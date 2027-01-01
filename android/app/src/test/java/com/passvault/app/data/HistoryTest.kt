@@ -130,13 +130,31 @@ class HistoryTest {
     }
 
     @Test
+    fun `malformed history entries are skipped leniently like extension`() {
+        // 扩展 parseHistory 逐条宽容：坏元素跳过或按 JS 规则转换，不因一条坏记录丢掉整段历史
+        val raw = "[{\"t\":1,\"a\":\"修改密码\",\"old\":\"keep\"},{\"t\":\"bad\",\"a\":\"修改密码\",\"old\":\"x\"},null,{\"t\":2,\"a\":\"同步覆盖\"},{\"t\":\"7\",\"a\":\"修改密码\"}]"
+        val list = History.parse(raw)
+        assertEquals(3, list.size)
+        assertEquals(1L, list[0].t)
+        assertEquals("keep", list[0].old)
+        assertEquals(0L, list[1].t)
+        assertEquals("x", list[1].old)
+        assertEquals(7L, list[2].t)
+        assertNull(list[2].old)
+        // stripNonPassword 不能因一条坏记录把整段历史清掉
+        val fields = mutableMapOf<String, String>("history" to raw)
+        History.stripNonPassword(fields)
+        assertEquals(3, History.parse(fields["history"]).size)
+    }
+
+    @Test
     fun `shared history vector matches extension parse and encode`() {
         // 共享向量（扩展 vault-ops.mjs 同读）：解析过滤与序列化（old=null 省略）两端一致
         val text = javaClass.classLoader!!.getResourceAsStream("interop/history-cases.json")
             ?.use { it.readBytes().toString(Charsets.UTF_8) }
             ?: error("missing resource interop/history-cases.json")
         val cases = kotlinx.serialization.json.Json.parseToJsonElement(text) as kotlinx.serialization.json.JsonArray
-        assertTrue("cases=" + cases.size, cases.size >= 10)
+        assertTrue("cases=" + cases.size, cases.size >= 25)
         for (c in cases) {
             val o = c as kotlinx.serialization.json.JsonObject
             val name = (o["name"] as kotlinx.serialization.json.JsonPrimitive).content
