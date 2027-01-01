@@ -47,7 +47,7 @@ class UrlPolicyTest {
             ?.use { it.readBytes().toString(Charsets.UTF_8) }
             ?: error("missing resource interop/url-cases.json")
         val cases = kotlinx.serialization.json.Json.parseToJsonElement(text) as kotlinx.serialization.json.JsonArray
-        assertTrue("cases=" + cases.size, cases.size >= 27)
+        assertTrue("cases=" + cases.size, cases.size >= 35)
         for (c in cases) {
             val o = c as kotlinx.serialization.json.JsonObject
             val name = (o["name"] as kotlinx.serialization.json.JsonPrimitive).content

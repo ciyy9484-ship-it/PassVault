@@ -160,5 +160,53 @@
     "raw": "//dav.example.com",
     "error": "地址格式不正确（需要完整 URL，例如 https://dav.example.com）",
     "normalize": null
+  },
+  {
+    "name": "U+001C 前缀（WHATWG 剥离 C0）",
+    "raw": "\u001chttps://dav.example.com",
+    "error": null,
+    "normalize": "\u001chttps://dav.example.com"
+  },
+  {
+    "name": "U+001C 尾部（WHATWG 剥离 C0）",
+    "raw": "https://dav.example.com\u001c",
+    "error": null,
+    "normalize": "https://dav.example.com\u001c"
+  },
+  {
+    "name": "U+0000 前缀",
+    "raw": "\u0000https://dav.example.com",
+    "error": null,
+    "normalize": "\u0000https://dav.example.com"
+  },
+  {
+    "name": "U+001C 在 host 中间拒绝",
+    "raw": "https://dav.\u001cexample.com",
+    "error": "地址格式不正确（需要完整 URL，例如 https://dav.example.com）",
+    "normalize": null
+  },
+  {
+    "name": "空格夹 C0 包裹",
+    "raw": " \u001c https://dav.example.com \u001c ",
+    "error": null,
+    "normalize": "\u001c https://dav.example.com \u001c"
+  },
+  {
+    "name": "U+001F 包裹",
+    "raw": "\u001fhttps://dav.example.com\u001f",
+    "error": null,
+    "normalize": "\u001fhttps://dav.example.com\u001f"
+  },
+  {
+    "name": "尾斜杠后 U+001C",
+    "raw": "https://dav.example.com/\u001c",
+    "error": null,
+    "normalize": "https://dav.example.com/\u001c"
+  },
+  {
+    "name": "多个 C0 前缀",
+    "raw": "\u001c\u001d\u001e\u001fhttps://dav.example.com",
+    "error": null,
+    "normalize": "\u001c\u001d\u001e\u001fhttps://dav.example.com"
   }
 ]

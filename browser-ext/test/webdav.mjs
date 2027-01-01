@@ -352,7 +352,7 @@ async function main() {
   // 共享向量（Android UrlPolicyTest / DavConfigTest 同读）：服务器地址与 DAV 配置空白口径两端一致
   {
     const urlCases = JSON.parse(readFileSync(path.join(REPO, 'android/app/src/test/resources/interop/url-cases.json'), 'utf8'));
-    assert(Array.isArray(urlCases) && urlCases.length >= 27, 'url-cases 共享向量条数：' + urlCases.length);
+    assert(Array.isArray(urlCases) && urlCases.length >= 35, 'url-cases 共享向量条数：' + urlCases.length);
     for (const c of urlCases) {
       const err = validateServerUrl(c.raw);
       assert(err === c.error, 'url 共享 ' + c.name + ' error => ' + JSON.stringify(err));

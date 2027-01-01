@@ -1,3 +1,16 @@
+# PassVault v1.17.72
+
+WebDAV 服务器地址校验对齐扩展对首尾 C0 控制字符的处理（第 67 轮，G/A）：`UrlPolicy.error` 在校验前剥离首尾 C0 控制字符（U+0000–U+0020），与扩展 `new URL()`（WHATWG 解析前剥离 leading/trailing C0 control or space）一致；`UrlPolicy.normalize` 仍保留原样（与扩展 `WebDavClient` 一致）。
+
+## 修复
+
+- **URL 解析器 C0 控制字符差异（第 67 轮，G/A）**：扩展 `validateServerUrl` 先 JS `trim` 再 `new URL()`（WHATWG 解析前剥离首尾 C0 控制字符 U+0000–U+0020）→ `"\u001Chttps://dav.example.com"`、`"https://dav.example.com\u001C"`、`"\u0000https://..."` 扩展接受且 normalize 保留原样；Android `UrlPolicy.error` 只 `JsText.trim` 后直接 `toHttpUrlOrNull()`，okhttp 拒绝含控制字符的 URL → 报「地址格式不正确」；host 中间的控制字符两端都拒绝。修复：`UrlPolicy.error` 在校验/解析前用 `text.trim { it <= ' ' }` 剥离首尾 C0（判空仍在剥离前，`"\u001C"` 仍报格式不正确），`normalize` 不变。
+
+## 测试
+
+- 共享向量 `android/app/src/test/resources/interop/url-cases.json` 27 → 35 条（新增 U+001C 前缀/尾部、U+0000 前缀、host 中间 U+001C 拒绝、空格夹 C0、U+001F 包裹、尾斜杠后 U+001C、多 C0 前缀；期望由扩展 `validateServerUrl`/`WebDavClient` 生成，两端同读）：扩展 `webdav` 111 → 126（9 套件 1401 → 1416）；Android `UrlPolicyTest` 共享向量断言 +8（496 项，0 失败 0 跳过）。
+- 反向验证：修前 `UrlPolicyTest` `shared url vector` FAILED（`U+001C 前缀（WHATWG 剥离 C0） error expected:<null> but was:<地址格式不正确…>`，android-url-before-red.log）；修后全绿（android-url-after-green.log）。
+
 # PassVault v1.17.71
 
 剩余 Kotlin trim 共享点对齐扩展（第 66 轮，G/A）：`UrlPolicy`（服务器地址校验/规范化）、`Prefs.setDav`/`tagOrder`、`App.removeTag`、`FaviconCache` 全部改走 `JsText`（JS trim 空白集）；WebDAV 非 http(s) 协议提示、IDN 域名转 punycode、DAV 认证头判空与扩展一致。
