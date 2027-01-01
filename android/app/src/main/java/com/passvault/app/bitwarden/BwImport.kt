@@ -312,7 +312,8 @@ object BwImport {
                     err++
                     null
                 }
-                if (!name.isNullOrBlank()) folderNames[id] = name
+                // 与 Interop.importBitwardenJson / 扩展 parseBwJsonItem 同口径：文件夹名只丢弃空串（BOM/空白名照留）
+                if (!name.isNullOrEmpty()) folderNames[id] = name
             }
 
             val mapped = mutableListOf<VaultItem>()
@@ -419,7 +420,7 @@ object BwImport {
                 val y = ds(card?.expYear)
                 val m = ds(card?.expMonth)
                 // 与扩展 parseBwJsonItem / Interop 导入同口径：只拼存在的年月（只有年→"2027"、只有月→"12"）
-                val exp = listOf(y, m).filter { !it.isNullOrBlank() }
+                val exp = listOf(y, m).filter { !com.passvault.app.data.JsText.isBlank(it) }
                 if (exp.isNotEmpty()) {
                     item.entries.add(FieldEntry("有效期", exp.joinToString("/"), false))
                 }
@@ -463,9 +464,10 @@ object BwImport {
             }
         }
 
-        c.folderId?.takeIf { it.isNotBlank() }?.let { item.fields["bwFolderId"] = it }
+        c.folderId?.takeIf { it.isNotEmpty() }?.let { item.fields["bwFolderId"] = it }
+        // 与 JSON 导入一致：folderNames 里只有非空名，命中即作 tag（不再按 Kotlin isBlank 丢 U+001C 名）
         val folder = folderNames[c.folderId]
-        if (!folder.isNullOrBlank()) item.tags = listOf(folder)
+        if (folder != null) item.tags = listOf(folder)
 
         return item
     }
@@ -474,7 +476,7 @@ object BwImport {
     private fun parseRevision(raw: String?): Long? = com.passvault.app.data.parseIsoMillis(raw)
 
     private fun addEntry(item: VaultItem, key: String, value: String?, secret: Boolean) {
-        if (value.isNullOrBlank()) return
+        if (value == null || com.passvault.app.data.JsText.isBlank(value)) return
         item.entries.add(FieldEntry(key, value, secret))
     }
 }

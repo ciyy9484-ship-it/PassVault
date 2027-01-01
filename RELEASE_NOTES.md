@@ -1,3 +1,16 @@
+# PassVault v1.17.77
+
+Bitwarden API 拉取的字段清洗口径对齐 JSON 导入/扩展（第 77 轮，A/B 对齐）：`BwImport.mapSync` 的条目附加字段、信用卡有效期、文件夹名改用 `JsText.isBlank` / 非空串判定，修复同一份 Bitwarden 数据「API 拉取」与「JSON 导入」在 BOM-only / U+001C-only 字段上产出不同（entries 多 BOM 值、有效期丢月份、U+001C 文件夹名被丢）。
+
+## 修复
+
+- **Bitwarden API 拉取字段清洗与 JSON 导入不一致（第 77 轮，A/B 对齐）**：`BwImport.kt` 用 Kotlin `isNullOrBlank()`（不剥 BOM、却把 U+001C–U+001F 当空白），`Interop.importBitwardenJson` / 扩展 `interop.js parseBwJsonItem` 用 `JsText.isBlank`（剥 BOM、不剥 U+001C）与「只丢空串」的文件夹名判定。例：信用卡 `expYear` 为 BOM-only、`expMonth` 为 U+001C-only：JSON 导入得有效期 U+001C，API 拉取得 BOM；身份/自定义字段值为 BOM-only：JSON 导入丢弃、API 拉取保留；文件夹名为 U+001C：JSON 导入保留为 tag、API 拉取丢弃。修复：`addEntry`/有效期 `filter` 改 `JsText.isBlank`；文件夹名收集与 tag 改 `isNullOrEmpty` / 非空（对齐 Interop `name.isEmpty()`、扩展 `id && name`）；`folderId` 判空改 `isNotEmpty`。`BwImportMappingTest` 新增同数据双路径一致断言（含 JSON 导入对照）。
+
+## 测试
+
+- Android 510 → 511 项 0 失败（BwImportMappingTest +1）；扩展 1680 项 0 失败（未改扩展源码）。
+- 修前红：`BwImportMappingTest.blank-like fields follow JsText rules like the json import` 失败 `expected:<{有效期=, 安全码=}> but was:<{持卡人=BOM, 有效期=BOM}>`；反向验证回退 `BwImport.kt` 后再红 1 项；修后绿。
+
 # PassVault v1.17.76
 
 浏览器登录保存账号/密码清洗口径对齐扩展（第 76 轮，G/A）：`BrowserLogin` 改走 `sanitizeXmlText` + `JsText.trim`，修复 BOM/控制字符账号在两端匹配与保存结果不同（Android 重复新建条目、保存带 BOM/控制字符账号；密码控制字符保存原文）。

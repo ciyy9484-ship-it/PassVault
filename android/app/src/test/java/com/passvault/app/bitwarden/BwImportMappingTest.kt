@@ -1,5 +1,6 @@
 package com.passvault.app.bitwarden
 
+import com.passvault.app.data.Interop
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -120,5 +121,41 @@ class BwImportMappingTest {
         val entry = result.mapped.single().entries.single { it.key == "已开启" }
         assertEquals("TRUE", entry.value)
         assertEquals(false, entry.secret)
+    }
+
+    @Test
+    fun `blank-like fields follow JsText rules like the json import`() {
+        // 同一份 Bitwarden 数据：API 拉取（mapSync）与 JSON 导入（Interop / 扩展 parseBwJsonItem）必须同结果。
+        // BOM-only 是 JS 空白（JsText.isBlank=true）、U+001C-only 不是（JsText.isBlank=false）；Kotlin isNullOrBlank 正好相反。
+        val card = BwCipher(
+            id = "card-ws", type = 3, name = cs("BOM 卡"),
+            card = BwCard(cardholderName = cs("\uFEFF"), expYear = cs("\uFEFF"), expMonth = cs("\u001C"), code = cs("\u001C")),
+        )
+        val folder = BwFolder(id = "f-u001c", name = cs("\u001C"))
+        val login = BwCipher(
+            id = "login-folder", type = 1, name = cs("文件夹条目"),
+            login = BwLogin(username = cs("u"), password = cs("pw")), folderId = "f-u001c",
+        )
+        val identity = BwCipher(
+            id = "idn-ws", type = 4, name = cs("身份"),
+            identity = BwIdentity(email = cs("\uFEFF"), phone = cs("\u001C")),
+        )
+        val result = BwImport.mapSync(BwSync(folders = listOf(folder), ciphers = listOf(card, login, identity)), userKey, null)
+        val byTitle = result.mapped.associateBy { it.title }
+
+        val cardEntries = byTitle["BOM 卡"]!!.entries.associate { it.key to it.value }
+        assertEquals(mapOf("有效期" to "\u001C", "安全码" to "\u001C"), cardEntries)
+        assertEquals(listOf("\u001C"), byTitle["文件夹条目"]!!.tags)
+        assertEquals(mapOf("电话" to "\u001C"), byTitle["身份"]!!.entries.associate { it.key to it.value })
+
+        val json = """{"folders":[{"id":"f-u001c","name":"\u001C"}],"items":[
+          {"type":3,"name":"BOM 卡","card":{"cardholderName":"\uFEFF","expYear":"\uFEFF","expMonth":"\u001C","code":"\u001C"}},
+          {"type":1,"name":"文件夹条目","folderId":"f-u001c","login":{"username":"u","password":"pw"}},
+          {"type":4,"name":"身份","identity":{"email":"\uFEFF","phone":"\u001C"}}
+        ]}"""
+        val imported = Interop.importBitwardenJson(json).associateBy { it.title }
+        assertEquals(cardEntries, imported["BOM 卡"]!!.entries.associate { it.key to it.value })
+        assertEquals(listOf("\u001C"), imported["文件夹条目"]!!.tags)
+        assertEquals(mapOf("电话" to "\u001C"), imported["身份"]!!.entries.associate { it.key to it.value })
     }
 }
