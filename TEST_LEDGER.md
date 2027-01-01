@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-01 23:32 (+08:00)
+更新时间：2027-01-01 23:54 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2027-01-01 23:42–23:54 | 第 84 轮 | A:Bitwarden JSON 导入两端对比｜B:类别7 真实 WebDAV 412 并发 PUT｜类别2 回收站恢复连点×20 | 无新 bug（无发版）；round-20270101-2342/ |
 | 2027-01-01 23:12–23:32 | 第 83 轮 | A:WebDAV 客户端（putKdbx/412重试/错误处理）两端对比｜B:类别2 连点导入×20｜类别7 真实 WebDAV 同时删除同一条目 | 无新 bug（无发版）；round-20270101-2312/ |
 | 2027-01-01 22:23–23:20 | 第 82 轮 | A:排序/手动排序+CSV 导入两端对比（一致）｜B:类别7 真实 WebDAV 删除vs编辑｜类别3 1MB 备注导入+详情渲染 | 修 1 两端（ext-v0.4.57 + v1.17.84）；round-20270101-2223/ |
 | 2027-01-01 21:52–23:25 | 第 81 轮 | A:KDBX 编解码 isMarkdown 字段两端对比（扩展丢/Android 保留）+字节级往返 | B:类别2 连点立即同步×10｜类别5 同步中断网/恢复 | 修 1（ext-v0.4.56）；round-20270101-2152/ |
@@ -44,6 +45,9 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2027-01-01 | A Bitwarden JSON 导入两端对比 | importBitwardenJson/parseBwJsonItem（interop.js 129–257 vs Interop.kt 142–266）一致：BOM/encrypted=true/items 非数组拒绝、type 1–4 字段与 secret 映射、folderId→tags、parseIsoMillis、skipped 计数 | round-20270101-2342/ |
+| 2027-01-01 | B 类别7 真实 WebDAV 412 并发 PUT | 16384 v1.17.84 mock 18510：Android 23:45:26 改 r54-笔记 标题 × 扩展 28.087 改 r54-密码 备注→Android MOVE 前 ETag 已变 30.515 412→重拉合并重试 32.257 成功；远端 17453B 两端修改均在无冲突副本 0 FATAL | round-20270101-2342/ |
+| 2027-01-01 | B 类别2 回收站恢复连点×20 | 16384 v1.17.84：删 r54-笔记→回收站 1 条→「恢复」连点 20 次 3.07s→回收站 0 条、主页 79 项、笔记列表 r54-笔记 仅 1 条无重复、app 0 FATAL/ANR | round-20270101-2342/ |
 | 2027-01-01 | A WebDAV 客户端两端对比 | putKdbx（COPY .bak/临时文件/If-Match/MOVE 前复核/无校验值回退直接 PUT/回滚/校验回读/412 重试 3 次/错误文案）一致；差异 3（设计非 bug）：5xx 仅 Android execute 重试 1 次、verifyUploaded Android 读全量扩展读 64B 头、超时扩展 60s 总 vs Android call 120s | round-20270101-2312/ |
 | 2027-01-01 | B 类别2 连点导入×20 | 16384 v1.17.84：导入对话框「导入」连点 20 次（2.25s）→ 仅导入 1 条 R83-DUP（主页 80 项、搜索 1 项）无重复导入无崩溃；删除+清空回收站回 79 项 | round-20270101-2312/ |
 | 2027-01-01 | B 类别7 真实 WebDAV 同时删除同一条目 | 16384 v1.17.84 mock 18500：Android 23:17:50.249 删 r54-密码条目 × 扩展 23:17:50.261 item-delete（上传 16261B）；Android 51.773 同步 GET 16261B merged=96 needPut=true 上传 17485B；远端 deleted=true 无冲突副本、两端 0 项一致；恢复→远端 deleted=false 79 项 | round-20270101-2312/ |
@@ -70,8 +74,8 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 83 轮 → 第 84 轮 | 必选 G×1 + C/D×1 | 第 83 轮无修复（无发版）：C 同步中编辑锁定（第 54/65 旧）/扩展重载（第 73）；D 断网 5xx ◐ 第 81（写满未测）/令牌过期只读 ◐ 第 77；类别7 可继续 412 并发 PUT/同时导入 |
-| 第 83 轮 → 第 84 轮 | 自选 ◐ + 超期回归 | ◐ 最久未碰：I 雨见真机填充（第 55，无桌面手段）、I 保存提示条（第 52）、F 内存残留/TOTP 容限（第 71）；超期回归：F 切后台锁屏（第 68）、F 锁定后填充失效（第 67）、H 基准（第 68）、E 旧库读取（第 48）；未修候选 0；P0 欠债 37 处 |
+| 第 84 轮 → 第 85 轮 | 必选 G×1 + C/D×1 | 第 84 轮无修复（无发版）：C 同步中编辑锁定（第 54/65 旧）/扩展重载（第 73）；D 断网 5xx ◐ 第 81（写满未测）/令牌过期只读 ◐ 第 77；类别7 可继续同时导入/412 并发 PUT（第 84 已过 412 并发 PUT） |
+| 第 84 轮 → 第 85 轮 | 自选 ◐ + 超期回归 | ◐ 最久未碰：I 雨见真机填充（第 55，无桌面手段）、I 保存提示条（第 52）、F 内存残留/TOTP 容限（第 71）；超期回归：F 切后台锁屏（第 68）、F 锁定后填充失效（第 67）、H 基准（第 68）、E 旧库读取（第 48）；未修候选 0；P0 欠债 37 处 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -128,8 +132,8 @@
 | F | 内存残留密钥、TOTP 窗口容错 | ◐ | 第 71 轮 | 16384 v1.17.73 r63-e2e 详情码 243664 = 扩展 totp.code 同窗口（verify-r71-totp.txt）；CrossEndTotpTest 162 随 505；concatToString 残留不可清零第 33 轮 |
 | F | 解锁会话持久化副本安全（加密/清除） | ✅ | 第 7 轮 | [8.8]：副本加密不含明文、锁定/超时/清空/关闭均清除、损坏不崩溃 |
 | G | 导出→导入→再导出字段一致 | ✅ | 第 79 轮 | 第 79 轮 Bitwarden JSON 导出整秒时间戳固定 .000Z + 空串 tag 不算 folder 对齐（共享向量 bw-export-cases.json 3 条两端同读）；16384 v1.17.73：设备导出 17069B 94 items→扩展 encode 15621B idem=true→推回导入→再导出 17069B fieldsDiffs=0 二进制/androidPackage 保留（verify-r73-roundtrip*.txt）；第 69 轮；第 66 轮 |
-| G | 畸形数据两端解析一致 | ✅ | 第 78 轮 | 第 78 轮新增共享向量 entries-validate-cases.json 11 条 + dialog-title-cases.json 7 条两端同读；共享向量 pvault-weird 加 items 数组元素 [1,2]/[] 两端丢弃对齐（扩展 304→305 绿，第 71 轮）；kdbx-pvdata 33 条第 69 轮；url 27+dav 10+favicon 29+tag-remove 11+kdbx-type 7+note-image 13+pvault-top 41 两端同读；第 68 轮 |
-| G | 两端同时改不同条目后合并 | ✅ | 第 77 轮 | 16384 v1.17.77：设备改 r54-密码备注 +r77-local + 扩展改 r54-笔记 content +r77-ext→导入→再导出 17085B 94 items mergeOk=true（verify-r77-merge.txt）；第 67 轮；第 60 轮 |
+| G | 畸形数据两端解析一致 | ✅ | 第 84 轮 | 第 84 轮 Bitwarden JSON 导入两端对比（interop.js 129–257 vs Interop.kt 142–266）一致：BOM/encrypted/items 非数组拒绝、type 1–4 字段与 secret 映射、parseIsoMillis、skipped（round-20270101-2342/）；第 78 轮 entries-validate 11 条+dialog-title 7 条共享向量；第 71 轮 pvault-weird |
+| G | 两端同时改不同条目后合并 | ✅ | 第 84 轮 | 第 84 轮真实 WebDAV 412 并发 PUT：Android 改 r54-笔记 标题 + 扩展改 r54-密码 备注→Android 412 重拉合并重试成功，远端 17453B 两端修改保留无冲突副本（round-20270101-2342/）；第 77 轮导入合并 mergeOk；第 67 轮；第 60 轮 |
 | G | 两端同时改同一条目冲突处理 | ✅ | 第 83 轮 | 第 83 轮真实 WebDAV 同时删除同一条目：远端 deleted=true 无冲突副本、两端一致（round-20270101-2312/）；第 82 轮删除 vs 编辑编辑优先；第 80 轮并发冲突副本 1 条 |
 | G | 字节级往返 + 保存-重开-再保存幂等 | ✅ | 第 81 轮 | 第 81 轮 isMarkdown 字段往返对齐（扩展 encode 曾丢字段，共享向量 kdbx-ismarkdown-cases 4 条两端同读，反向红 1）+KDBX 编解码 tags/uuid/KDF 对比一致（b27c3a0）；16384 v1.17.75：导出 KDBX 17101B 94 items→扩展 decode/encode/decode idem=true→推回导入→再导出 17069B diffs=0 二进制 img-img.1/att 保留（verify-r75-rt*.txt） |
 | G | .pvault 扩展↔Android 解密往返 | ✅ | 第 80 轮 | 第 80 轮两端对比无差异（VaultCrypto.kt vs pvlt.js）+16384 导出 32034B 96 items→扩展解密→再加密推回导入 79 项（r80-mainA-pvault.out.txt）；16384 v1.17.74：导出 .pvault 31455B 94 items→扩展 pvlt 解密 androidPackage 保留 normalizeIdem=true→再加密 31455B 推回导入 77 项不变（verify-r74-pvault.txt）；第 71 轮 |
