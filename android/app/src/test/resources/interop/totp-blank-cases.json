@@ -1,0 +1,19 @@
+{
+ "generatedBy": "第 90 轮：TOTP 密钥空白口径（扩展 vaultops.hasTotp 与 Android VaultItem.hasTotp 同读；判空以 JS String.prototype.trim 空白集为准）",
+ "cases": [
+  {"name": "valid", "secret": "JBSWY3DPEHPK3PXP", "hasTotp": true},
+  {"name": "valid-inner-space", "secret": "JBSW Y3DP EHPK 3PXP", "hasTotp": true},
+  {"name": "otpauth", "secret": "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP", "hasTotp": true},
+  {"name": "steam", "secret": "steam://JBSWY3DPEHPK3PXP", "hasTotp": true},
+  {"name": "empty", "secret": "", "hasTotp": false},
+  {"name": "ascii-space", "secret": "   ", "hasTotp": false},
+  {"name": "tab-newline", "secret": "\t\n", "hasTotp": false},
+  {"name": "nbsp", "secret": "\u00A0", "hasTotp": false},
+  {"name": "bom", "secret": "\uFEFF", "hasTotp": false},
+  {"name": "mixed-js-ws", "secret": " \u00A0\uFEFF\u2003\u2028 ", "hasTotp": false},
+  {"name": "u001c", "secret": "\u001C", "hasTotp": true},
+  {"name": "u001f-wrapped", "secret": "\u001FJBSWY3DPEHPK3PXP\u001F", "hasTotp": true},
+  {"name": "bom-prefix-valid", "secret": "\uFEFFJBSWY3DPEHPK3PXP", "hasTotp": true},
+  {"name": "zero-width", "secret": "\u200B\u200C\u200D", "hasTotp": true}
+ ]
+}

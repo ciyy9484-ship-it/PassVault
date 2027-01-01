@@ -345,6 +345,35 @@ async function main() {
     const search = await sendToSw({ type: 'pv:search', query: 'git' });
     assert(search.ok && search.items.length === 2, '搜索 git 返回 2 条');
 
+    // 空白 TOTP 密钥口径（BOM-only）：搜索 hasTotp 按 JS trim 判 false、getTotp 报「没有 TOTP 密钥」（对齐 Android JsText.isBlank）
+    const blankTotpId = 'e2e00000-0000-4000-8000-0000000000b1';
+    const saveBlankTotp = await sendToSw({
+      type: 'pv:item-save',
+      isNew: true,
+      item: {
+        id: blankTotpId,
+        type: 'password',
+        title: 'BlankTotp',
+        favorite: false,
+        tags: [],
+        fields: { username: 'blank', password: 'pw', totpSecret: '\uFEFF' },
+        entries: [],
+      },
+    });
+    assert(saveBlankTotp.ok && saveBlankTotp.created, '保存 BOM-only TOTP 密钥条目');
+    const blankSearch = await sendToSw({ type: 'pv:search', query: 'BlankTotp' });
+    assert(
+      blankSearch.ok && blankSearch.items.length === 1 && blankSearch.items[0].hasTotp === false,
+      '搜索 hasTotp 对 BOM-only 密钥判 false：' + JSON.stringify(blankSearch.items),
+    );
+    const blankTotp = await sendToSw({ type: 'pv:totp', id: blankTotpId });
+    assert(
+      blankTotp.ok === false && blankTotp.error === '该条目没有 TOTP 密钥',
+      'BOM-only 密钥 getTotp 报「没有 TOTP 密钥」：' + JSON.stringify(blankTotp),
+    );
+    await sendToSw({ type: 'pv:item-delete', id: blankTotpId });
+    await sendToSw({ type: 'pv:item-purge', id: blankTotpId });
+
     console.log('[3] 保存登录（精确 origin）');
     const checkNew = await sendToSw({
       type: 'pv:check-login',

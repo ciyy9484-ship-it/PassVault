@@ -650,7 +650,12 @@ import '../lib/pwgen.js';
         main.appendChild(el('span', 'pv-item-sub', item.subtitle || ''));
         btn.appendChild(main);
         if (item.hasTotp) {
-          const badge = el('span', 'pv-badge', state.activeKind === 'otp' ? 'TOTP' : '2FA');
+          const badge = el(
+            'span',
+            state.activeKind === 'otp' ? 'pv-badge pv-totp' : 'pv-badge',
+            state.activeKind === 'otp' ? 'TOTP' : '2FA',
+          );
+          if (state.activeKind === 'otp') badge.setAttribute('data-id', item.id);
           btn.appendChild(badge);
         }
         if (item.favorite) btn.appendChild(el('span', 'pv-badge fav', '★'));
@@ -694,7 +699,9 @@ import '../lib/pwgen.js';
     }
     const res = await send({ type: 'pv:search', query: q });
     if (!res || !res.ok) return;
-    state.searchResults = res.items || [];
+    let items = res.items || [];
+    if (state.activeKind === 'otp') items = items.filter((it) => it.hasTotp);
+    state.searchResults = items;
     renderPanel();
   }
 
@@ -715,11 +722,11 @@ import '../lib/pwgen.js';
     if (!state.panel) return;
     const items = state.searchResults || state.matches;
     if (!items) return;
-    const badges = state.panel.querySelectorAll('.pv-badge');
-    let idx = 0;
+    const badges = new Map();
+    for (const b of state.panel.querySelectorAll('.pv-totp')) badges.set(b.getAttribute('data-id'), b);
     for (const item of items) {
       if (!item.hasTotp) continue;
-      const badge = badges[idx++];
+      const badge = badges.get(item.id);
       if (!badge) continue;
       const res = await send({ type: 'pv:totp', id: item.id });
       if (res && res.ok) badge.textContent = res.code + ' · ' + res.remaining + 's';
@@ -746,11 +753,18 @@ import '../lib/pwgen.js';
     if (state.activeField !== field) return;
     state.locked = !!res.locked;
     state.matches = res.matches || [];
+    // 验证码框聚焦只保留带 TOTP 的条目（对齐 Android AutofillMatcher.fillCandidates）：
+    // 无 TOTP 的密码条目填不了验证码；锁定态不弹解锁面板、无候选不弹空面板
+    if (info.kind === 'otp') state.matches = state.matches.filter((m) => m.hasTotp);
     if (state.locked) {
+      if (info.kind === 'otp') {
+        hidePanel();
+        return;
+      }
       renderPanel();
       return;
     }
-    if (state.matches.length === 0 && info.kind !== 'otp') {
+    if (state.matches.length === 0) {
       hidePanel();
       return;
     }

@@ -781,9 +781,10 @@ import '../lib/vaultops.js';
           rowEl.appendChild(acts);
           card.appendChild(rowEl);
         }
-        // TOTP
+        // TOTP（空白密钥口径同列表/Android DetailScreen：JS trim 后为空视为没有）
         const secret = (item.fields || {}).totpSecret || '';
-        if (secret) {
+        const hasTotp = PV.vaultops.hasTotp(item);
+        if (hasTotp) {
           const totpRow = el('div', 'totp-row');
           const codeEl = el('span', 'totp-code', '------');
           const remainEl = el('span', 'totp-remain', '');
@@ -852,7 +853,7 @@ import '../lib/vaultops.js';
         pBtn.type = 'button';
         pBtn.addEventListener('click', () => copyText((item.fields || {}).password || '', '密码'));
         acts.appendChild(pBtn);
-        if (secret) {
+        if (hasTotp) {
           const tBtn = el('button', 'ghost', '复制 TOTP');
           tBtn.type = 'button';
           tBtn.addEventListener('click', async () => {

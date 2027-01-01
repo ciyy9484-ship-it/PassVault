@@ -150,6 +150,28 @@ function findNode(root, predicate) {
   return null;
 }
 
+function findAllNodes(root, predicate, out) {
+  out = out || [];
+  if (!root) return out;
+  if (predicate(root)) out.push(root);
+  const lists = [];
+  if (root.shadowRoots) lists.push(...root.shadowRoots);
+  if (root.children) lists.push(...root.children);
+  if (root.contentDocument) lists.push(root.contentDocument);
+  for (const child of lists) findAllNodes(child, predicate, out);
+  return out;
+}
+
+async function nodeText(cdp, node) {
+  const resolved = await cdp.send('DOM.resolveNode', { nodeId: node.nodeId });
+  const r = await cdp.send('Runtime.callFunctionOn', {
+    objectId: resolved.object.objectId,
+    functionDeclaration: 'function() { return this.textContent; }',
+    returnByValue: true,
+  });
+  return (r.result && r.result.value) || '';
+}
+
 function hasClass(node, cls) {
   const attrs = node.attributes || [];
   for (let i = 0; i < attrs.length; i += 2) {
@@ -197,7 +219,7 @@ function startSite() {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(page);
   });
-  return new Promise((resolve) => server.listen(SITE_PORT, '127.0.0.1', () => resolve(server)));
+  return new Promise((resolve) => server.listen(SITE_PORT, '0.0.0.0', () => resolve(server)));
 }
 
 function startDav() {
@@ -734,6 +756,164 @@ async function main() {
     assert(!!item && item.fields.password === 'newpass456', 'WebDAV 上的 KDBX 密码已更新为 newpass456');
     const history = JSON.parse((item && item.fields.history) || '[]');
     assert(history.some((h) => h.a === '修改密码' && h.old === 'secret123'), '密码修改历史记录了旧密码');
+
+    console.log('[6b] OTP 聚焦只列带 TOTP 的条目（对齐 Android fillCandidates）+ 空白 TOTP 密钥口径');
+    {
+      const pop = await openTab('chrome-extension://' + extId + '/popup/popup.html');
+      await waitFor(async () => (await pop.eval(`document.getElementById('view-unlocked').hidden === false`)), 8000, 'popup 已解锁');
+      const setAutoSync = (v) =>
+        pop.eval(`new Promise((resolve) => chrome.runtime.sendMessage({ type: 'pv:prefs-save', prefs: { autoSync: ${v} } }, resolve))`);
+      // 关闭自动同步：空白 TOTP 密钥条目不会因 KDBX 编码跳过空密钥而被同步剥离，断言才稳定可复现
+      await setAutoSync(false);
+      const saveItemViaSw = (item) =>
+        pop.eval(`new Promise((resolve) => {
+          chrome.runtime.sendMessage({ type: 'pv:item-save', isNew: true, item: ${JSON.stringify(item)} }, resolve);
+        })`);
+      const siteUrl = 'http://127.0.0.1:' + SITE_PORT;
+      const saveNoTotp = await saveItemViaSw({
+        id: 'e2e00000-0000-4000-8000-0000000000a1',
+        type: 'password',
+        title: 'NoTotp Login',
+        favorite: false,
+        tags: [],
+        fields: { username: 'bob', password: 'pw2', url: siteUrl },
+        entries: [],
+      });
+      assert(!!(saveNoTotp && saveNoTotp.ok), '新建无 TOTP 同站点条目：' + JSON.stringify(saveNoTotp && saveNoTotp.error));
+      const saveSecond = await saveItemViaSw({
+        id: 'e2e00000-0000-4000-8000-0000000000a2',
+        type: 'password',
+        title: 'Second Totp',
+        favorite: false,
+        tags: [],
+        fields: { username: 'carol', password: 'pw3', url: siteUrl, totpSecret: 'JBSWY3DPEHPK3PXP' },
+        entries: [],
+      });
+      assert(!!(saveSecond && saveSecond.ok), '新建第二条带 TOTP 条目：' + JSON.stringify(saveSecond && saveSecond.error));
+      const saveBlank = await saveItemViaSw({
+        id: 'e2e00000-0000-4000-8000-0000000000a3',
+        type: 'password',
+        title: 'Blank Totp',
+        favorite: false,
+        tags: [],
+        fields: { username: 'blank', password: 'pw4', totpSecret: '\uFEFF' },
+        entries: [],
+      });
+      assert(!!(saveBlank && saveBlank.ok), '新建 BOM-only TOTP 密钥条目');
+      const saveLocalhost = await saveItemViaSw({
+        id: 'e2e00000-0000-4000-8000-0000000000a4',
+        type: 'password',
+        title: 'Nototp Site',
+        favorite: false,
+        tags: [],
+        fields: { username: 'lh', password: 'pw5', url: 'http://127.0.0.2:' + SITE_PORT },
+        entries: [],
+      });
+      assert(!!(saveLocalhost && saveLocalhost.ok), '新建 127.0.0.2 无 TOTP 条目');
+      const searchRes = await pop.eval(
+        `new Promise((resolve) => chrome.runtime.sendMessage({ type: 'pv:search', query: 'Blank Totp' }, resolve))`,
+      );
+      assert(
+        searchRes && searchRes.ok && searchRes.items.length === 1 && searchRes.items[0].hasTotp === false,
+        '搜索结果 hasTotp 对 BOM-only 密钥判 false：' + JSON.stringify(searchRes && searchRes.items),
+      );
+      const totpBlankRes = await pop.eval(
+        `new Promise((resolve) => chrome.runtime.sendMessage({ type: 'pv:totp', id: 'e2e00000-0000-4000-8000-0000000000a3' }, resolve))`,
+      );
+      assert(
+        totpBlankRes && totpBlankRes.ok === false && totpBlankRes.error === '该条目没有 TOTP 密钥',
+        'BOM-only 密钥 getTotp 报「没有 TOTP 密钥」：' + JSON.stringify(totpBlankRes),
+      );
+      await setAutoSync(true);
+      pop.close();
+      const popDetail = await openTab('chrome-extension://' + extId + '/popup/popup.html');
+      await waitFor(async () => (await popDetail.eval(`document.getElementById('list').textContent.includes('Blank Totp')`)), 8000, 'Blank Totp 出现在列表');
+      await popDetail.eval(
+        `(() => { for (const b of document.querySelectorAll('#list .item-head')) { if (b.textContent.includes('Blank Totp')) { b.click(); break; } } })()`,
+      );
+      await waitFor(async () => (await popDetail.eval(`document.getElementById('subpage').hidden === false`)), 5000, '打开 Blank Totp 详情');
+      const blankDetail = await popDetail.eval(
+        `JSON.stringify({ totpRow: !!document.querySelector('#subpage .totp-row'), copyTotp: [...document.querySelectorAll('#subpage button')].some((b) => b.textContent === '复制 TOTP') })`,
+      );
+      assert(blankDetail === JSON.stringify({ totpRow: false, copyTotp: false }), 'BOM-only TOTP 密钥条目详情不显示动态密码行：' + blankDetail);
+      popDetail.close();
+
+      // OTP 字段聚焦：只列带 TOTP 的条目（Local Test + Second Totp），不列 NoTotp Login；收藏徽标不被动态码覆盖
+      await page.send('Page.navigate', { url: siteUrl + '/' });
+      await waitFor(async () => (await page.eval('document.readyState')) === 'complete', 10000, '回到登录页');
+      await sleep(1000);
+      const realClickSel = async (sel) => {
+        const r = JSON.parse(
+          await page.eval(
+            `(() => { const e = document.querySelector('${sel}'); const r = e.getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`,
+          ),
+        );
+        await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+      };
+      let otpItemsReady = false;
+      for (let i = 0; i < 10 && !otpItemsReady; i++) {
+        await realClickSel('#otp');
+        await sleep(600);
+        const rootTry = await pierceDoc(page);
+        otpItemsReady = findAllNodes(rootTry, (n) => hasClass(n, 'pv-item')).length >= 1;
+        if (!otpItemsReady) {
+          await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 2, y: 2, button: 'left', clickCount: 1 });
+          await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 2, y: 2, button: 'left', clickCount: 1 });
+          await sleep(300);
+        }
+      }
+      assert(otpItemsReady, 'OTP 浮层候选出现');
+      await sleep(1300);
+      const rootOtp = await pierceDoc(page);
+      const otpItems = findAllNodes(rootOtp, (n) => hasClass(n, 'pv-item'));
+      const otpTexts = [];
+      for (const n of otpItems) otpTexts.push(await nodeText(page, n));
+      assert(
+        otpItems.length === 2 && otpTexts.some((t) => t.includes('Local Test')) && otpTexts.some((t) => t.includes('Second Totp')) && !otpTexts.some((t) => t.includes('NoTotp Login')),
+        'OTP 聚焦只列带 TOTP 的 2 条（不含 NoTotp Login）：' + JSON.stringify(otpTexts),
+      );
+      const totpBadges = findAllNodes(rootOtp, (n) => hasClass(n, 'pv-totp'));
+      const totpBadgeTexts = [];
+      for (const n of totpBadges) totpBadgeTexts.push(await nodeText(page, n));
+      assert(
+        totpBadges.length === 2 && totpBadgeTexts.every((t) => /^\d{6} · \d+s$/.test(t)),
+        '两条 TOTP 徽标各自显示动态码：' + JSON.stringify(totpBadgeTexts),
+      );
+      const favBadges = findAllNodes(rootOtp, (n) => hasClass(n, 'fav'));
+      const favTexts = [];
+      for (const n of favBadges) favTexts.push(await nodeText(page, n));
+      assert(favBadges.length === 1 && favTexts[0] === '★', '收藏徽标保持 ★ 不被动态码覆盖：' + JSON.stringify(favTexts));
+      const secondNode = otpItems.find((n, i) => otpTexts[i].includes('Second Totp'));
+      if (secondNode) await clickNode(page, secondNode);
+      await waitFor(async () => /^\d{6}$/.test(await page.eval(`document.getElementById('otp').value`)), 5000, '点击 TOTP 候选填入验证码');
+      assert(true, 'OTP 聚焦面板点击带 TOTP 条目填入 6 位验证码');
+
+      // 站点只有无 TOTP 的匹配条目：普通输入框仍弹候选（证明 content script 已就绪），OTP 框不弹面板
+      await page.send('Page.navigate', { url: 'http://127.0.0.2:' + SITE_PORT + '/' });
+      await waitFor(async () => (await page.eval('location.hostname')) === '127.0.0.2', 8000, '导航到 127.0.0.2');
+      await sleep(700);
+      let lhPanelReady = false;
+      for (let i = 0; i < 10 && !lhPanelReady; i++) {
+        await realClickSel('#username');
+        await sleep(600);
+        const rootTry = await pierceDoc(page);
+        lhPanelReady = !!findNode(rootTry, (n) => hasClass(n, 'pv-panel'));
+        if (!lhPanelReady) {
+          await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 2, y: 2, button: 'left', clickCount: 1 });
+          await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 2, y: 2, button: 'left', clickCount: 1 });
+          await sleep(300);
+        }
+      }
+      assert(lhPanelReady, '127.0.0.2 普通输入框聚焦弹候选面板（content script 就绪）');
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 2, y: 2, button: 'left', clickCount: 1 });
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 2, y: 2, button: 'left', clickCount: 1 });
+      await sleep(350);
+      await realClickSel('#otp');
+      await sleep(1200);
+      const rootLh = await pierceDoc(page);
+      assert(!findNode(rootLh, (n) => hasClass(n, 'pv-panel')), '只有无 TOTP 条目的站点聚焦 OTP 框不弹面板');
+    }
 
     console.log('[7] 三 tab 界面：密码 / 笔记 / 设置');
     {

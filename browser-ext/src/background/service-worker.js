@@ -1057,7 +1057,7 @@ async function getTotp(id) {
   const item = session.vault.items.find((i) => i.id === id && !i.deleted);
   if (!item) return { ok: false, error: '条目不存在' };
   const secret = (item.fields || {}).totpSecret || '';
-  if (!secret) return { ok: false, error: '该条目没有 TOTP 密钥' };
+  if (!String(secret).trim()) return { ok: false, error: '该条目没有 TOTP 密钥' };
   const code = await pv().totp.code(secret);
   if (!code) return { ok: false, error: 'TOTP 密钥无效' };
   return { ok: true, code, remaining: pv().totp.secondsRemaining() };
@@ -1074,7 +1074,7 @@ async function searchItems(query) {
       id: r.item.id,
       title: r.title,
       subtitle: (r.item.fields || {}).username || pv().match.normalizeDomain((r.item.fields || {}).url) || '',
-      hasTotp: !!(r.item.fields || {}).totpSecret,
+      hasTotp: pv().vaultops.hasTotp(r.item),
       favorite: !!r.item.favorite,
     })),
   };

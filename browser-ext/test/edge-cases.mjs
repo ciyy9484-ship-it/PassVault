@@ -503,6 +503,24 @@ async function main() {
       let badRem = 0;
       for (const r of raw.remaining) if (totp.secondsRemaining(r.at) !== r.remaining) badRem++;
       assert(badRem === 0, '共享向量 ' + raw.remaining.length + ' 条剩余秒数一致');
+
+      // 空白 TOTP 密钥口径（Android VaultItem.hasTotp 同读 interop/totp-blank-cases.json）
+      const blankPath = candidates
+        .map((p) => p.replace('totp-cases.json', 'totp-blank-cases.json'))
+        .find((p) => fs.existsSync(p));
+      assert(!!blankPath, '找到共享向量 totp-blank-cases.json');
+      if (blankPath) {
+        const blankRaw = JSON.parse(fs.readFileSync(blankPath, 'utf8'));
+        let badBlank = 0;
+        for (const c of blankRaw.cases) {
+          const got = vaultops.hasTotp({ fields: { totpSecret: c.secret } });
+          if (got !== c.hasTotp) {
+            badBlank++;
+            console.error('    差异 ' + c.name + ' 期望 hasTotp=' + c.hasTotp + ' 实得 ' + got);
+          }
+        }
+        assert(blankRaw.cases.length === 14 && badBlank === 0, '共享向量 ' + blankRaw.cases.length + ' 条 TOTP 空白口径一致（JS trim）');
+      }
     }
   }
 

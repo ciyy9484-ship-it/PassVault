@@ -408,6 +408,7 @@
   }
 
   const api = {
+    hasTotp,
     sanitizeText,
     cleanTags,
     parseTagInput,

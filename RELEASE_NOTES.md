@@ -1,3 +1,19 @@
+# PassVault v0.4.59
+
+第 90 轮：OTP 聚焦只列带 TOTP 的条目 + 空白 TOTP 密钥口径对齐 Android（扩展）。
+
+## 修复
+
+- **OTP 输入框聚焦仍列出无 TOTP 的密码条目 / 无 TOTP 也弹空面板（第 90 轮，A 跨端对比发现）**：Android v1.17.85 已把验证码框聚焦过滤为只留带 TOTP 的条目（`AutofillMatcher.fillCandidates`）、无候选不弹、锁定态不弹；扩展 `content.js` 的 OTP 聚焦仍把站点匹配的全部条目列进面板、匹配为空时还弹空面板、锁定时弹解锁面板，搜索也不按 TOTP 过滤。现扩展 OTP 聚焦只保留 `hasTotp` 条目、无候选/锁定态不弹面板、搜索同样只列带 TOTP 条目（对齐 Android）。
+- **OTP 面板收藏徽标被动态码覆盖（第 90 轮，读码 + 真机 e2e 复现）**：`refreshTotpBadges` 用 `.pv-badge` 顺序取徽标，收藏条目的 ★ 徽标（同样 `.pv-badge`）占位后，后面条目的动态码被写进前一条的收藏徽标、自己的 TOTP 徽标一直停在「TOTP」。现 TOTP 徽标带独立类 `pv-totp` + `data-id`，按条目 id 更新。
+- **空白 TOTP 密钥口径两端不一致（第 90 轮，共享向量 `interop/totp-blank-cases.json` 14 条）**：扩展搜索 `hasTotp` 用 `!!fields.totpSecret`、详情 `if (secret)`、`getTotp` 用 `if (!secret)`（BOM/NBSP-only 当有 TOTP，显示 2FA 徽标/「无效密钥」行、报「TOTP 密钥无效」）；Android `HomeScreen` 动态码分类用 Kotlin `isNullOrBlank()`（BOM-only 进动态码列表但无码、NBSP 当空白）。现两端统一按 JS `String.trim` 判空：扩展新增 `vaultops.hasTotp`（搜索/详情/`getTotp` 共用），Android 新增 `VaultItem.hasTotp()`（动态码分类用，与详情/体检/自动填充同口径）；共享向量两端同读。
+
+## 测试
+
+- 扩展 1759 → 1778 项 0 失败（edge-cases 277 → 279、service-worker 305 → 308、browser-e2e 80 → 94）；Android 523 → 524 项 0 失败（`CrossEndTotpTest.hasTotp uses js trim whitespace like extension vaultops hasTotp`）。
+- 反向验证：回退扩展 4 个源码文件 → edge-cases `vaultops.hasTotp is not a function`、service-worker 2 失败、browser-e2e 7 失败；Android 把 `hasTotp()` 回退为 `!isNullOrBlank()` → `CrossEndTotpTest > hasTotp uses js trim whitespace... FAILED`；恢复后全绿。
+- 真机（16384 v1.17.85）：导入含 `r90-bom`（totpSecret=U+FEFF）的 `.pvault` → 动态码分类出现 r90-bom 且无动态码、详情无动态密码行（修前）；`.pvault` 导入走 `parsePvaultJson` 保留 BOM，共享向量覆盖。
+
 # PassVault v1.17.85
 
 用户反馈（第 89 轮后）：验证码输入框不再弹密码填充。
