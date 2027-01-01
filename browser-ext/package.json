@@ -1,6 +1,6 @@
 {
   "name": "browser-ext",
-  "version": "0.4.54",
+  "version": "0.4.55",
   "description": "PassVault 密码保险库浏览器扩展（MV3）：网页填充账号密码与 TOTP，与 Android 端共用 passvault.kdbx",
   "main": "index.js",
   "scripts": {

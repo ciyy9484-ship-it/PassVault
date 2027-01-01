@@ -104,6 +104,33 @@
     return RESERVED_FIELDS.has(String(key || ''));
   }
 
+  /**
+   * 自定义字段保存前校验（对齐 Android Models.kt validateEntries，共享向量 interop/entries-validate-cases.json）：
+   * 完全空白行忽略；空白 key 报错；保留字段名报错；重名报错；通过返回 null。
+   */
+  function validateEntries(entries) {
+    const isBlank = (s) => s == null || String(s).trim() === '';
+    const filled = (Array.isArray(entries) ? entries : []).filter((e) => !(isBlank(e && e.key) && isBlank(e && e.value)));
+    const keys = new Set();
+    for (const e of filled) {
+      const key = e && e.key != null ? String(e.key) : '';
+      if (isBlank(key)) return '请填写自定义字段名称';
+      if (isReservedField(key)) return '「' + key + '」是保留字段，请换个名称';
+      if (keys.has(key)) return '自定义字段「' + key + '」重名，请修改';
+      keys.add(key);
+    }
+    return null;
+  }
+
+  /**
+   * 删除确认等弹窗显示的标题（对齐 Android Ui.dialogTitle，共享向量 interop/dialog-title-cases.json）：
+   * 空回退「未命名」，超过 max（默认 40）截断加省略号，避免超长标题撑爆对话框把按钮挤出屏幕。
+   */
+  function dialogTitle(raw, max = 40) {
+    const s = raw == null || String(raw) === '' ? '未命名' : String(raw);
+    return s.length > max ? s.slice(0, max) + '…' : s;
+  }
+
   function maskedLastFour(value) {
     const number = String(value == null ? '' : value).replace(/[^0-9A-Za-z]/g, '');
     if (!number) return '';
@@ -341,6 +368,8 @@
     TYPE_FIELDS,
     typeDef,
     isReservedField,
+    validateEntries,
+    dialogTitle,
     maskedLastFour,
     itemSummary,
     previewLines,

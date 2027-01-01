@@ -981,7 +981,7 @@ import '../lib/vaultops.js';
   }
 
   async function deleteItemConfirm(item) {
-    if (!(await confirmDialog('删除「' + (item.title || '未命名') + '」？删除会同步到其他设备，可在 设置 → 回收站 恢复。', { danger: true, okText: '删除' }))) return;
+    if (!(await confirmDialog('删除「' + T.dialogTitle(item.title) + '」？删除会同步到其他设备，可在 设置 → 回收站 恢复。', { danger: true, okText: '删除' }))) return;
     const res = await send({ type: 'pv:item-delete', id: item.id });
     if (res && res.ok) {
       toast('已删除', 'ok');
@@ -1566,6 +1566,11 @@ import '../lib/vaultops.js';
       toast('请填写标题', 'error');
       return;
     }
+    const entryError = T.validateEntries(e.entries);
+    if (entryError) {
+      toast(entryError, 'error');
+      return;
+    }
     const fields = Object.assign({}, e.originalFields);
     for (const def of T.TYPE_FIELDS[e.type] || []) {
       const v = e.fields[def.key];
@@ -1840,7 +1845,7 @@ import '../lib/vaultops.js';
           const purge = el('button', 'small danger', '彻底删除');
           purge.type = 'button';
           purge.addEventListener('click', async () => {
-            if (!(await confirmDialog('永久删除「' + it.title + '」？不可恢复。', { danger: true, okText: '永久删除' }))) return;
+            if (!(await confirmDialog('永久删除「' + T.dialogTitle(it.title) + '」？不可恢复。', { danger: true, okText: '永久删除' }))) return;
             const r = await send({ type: 'pv:item-purge', id: it.id });
             if (r && r.ok) {
               toast('已永久删除', 'ok');

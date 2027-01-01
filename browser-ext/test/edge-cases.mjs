@@ -116,6 +116,40 @@ async function main() {
       }
     }
   }
+  // 共享跨端自定义字段校验向量（Android EntriesValidateTest 读同一份）
+  {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const candidates = [
+      path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/entries-validate-cases.json'),
+      path.resolve('android/app/src/test/resources/interop/entries-validate-cases.json'),
+    ];
+    const samplePath = candidates.find((p) => fs.existsSync(p));
+    assert(!!samplePath, '找到共享自定义字段校验向量 entries-validate-cases.json');
+    if (samplePath) {
+      const raw = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+      for (const c of raw) {
+        assert(types.validateEntries(c.entries) === c.error, '共享样本 validateEntries ' + c.name + ' → ' + c.error);
+      }
+    }
+  }
+  // 共享跨端删除确认标题截断向量（Android DialogTitleTest 读同一份）
+  {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const candidates = [
+      path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/dialog-title-cases.json'),
+      path.resolve('android/app/src/test/resources/interop/dialog-title-cases.json'),
+    ];
+    const samplePath = candidates.find((p) => fs.existsSync(p));
+    assert(!!samplePath, '找到共享删除确认标题向量 dialog-title-cases.json');
+    if (samplePath) {
+      const raw = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+      for (const c of raw) {
+        assert(types.dialogTitle(c.raw) === c.expect, '共享样本 dialogTitle ' + JSON.stringify(c.raw).slice(0, 16) + ' 截断一致');
+      }
+    }
+  }
   const all = pwgen.gen(32, { symbols: true });
   assert(
     /[A-Z]/.test(all) && /[a-z]/.test(all) && /[0-9]/.test(all) && [...all].some((c) => pwgen.SYMBOLS.includes(c)),

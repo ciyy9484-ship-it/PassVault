@@ -1,0 +1,123 @@
+[
+  {
+    "name": "ok-basic",
+    "entries": [
+      {
+        "key": "field1",
+        "value": "v1"
+      }
+    ],
+    "error": null
+  },
+  {
+    "name": "ok-empty",
+    "entries": [],
+    "error": null
+  },
+  {
+    "name": "blank-row-ignored",
+    "entries": [
+      {
+        "key": "",
+        "value": "  "
+      },
+      {
+        "key": "ok",
+        "value": "1"
+      }
+    ],
+    "error": null
+  },
+  {
+    "name": "blank-key-with-value",
+    "entries": [
+      {
+        "key": "   ",
+        "value": "v"
+      }
+    ],
+    "error": "请填写自定义字段名称"
+  },
+  {
+    "name": "reserved-Password",
+    "entries": [
+      {
+        "key": "Password",
+        "value": "x"
+      }
+    ],
+    "error": "「Password」是保留字段，请换个名称"
+  },
+  {
+    "name": "reserved-PV_Data",
+    "entries": [
+      {
+        "key": "PV_Data",
+        "value": "x"
+      }
+    ],
+    "error": "「PV_Data」是保留字段，请换个名称"
+  },
+  {
+    "name": "reserved-Title",
+    "entries": [
+      {
+        "key": "Title",
+        "value": ""
+      }
+    ],
+    "error": "「Title」是保留字段，请换个名称"
+  },
+  {
+    "name": "duplicate-key",
+    "entries": [
+      {
+        "key": "a",
+        "value": "1"
+      },
+      {
+        "key": "a",
+        "value": "2"
+      }
+    ],
+    "error": "自定义字段「a」重名，请修改"
+  },
+  {
+    "name": "duplicate-with-blank-row",
+    "entries": [
+      {
+        "key": "a",
+        "value": "1"
+      },
+      {
+        "key": "",
+        "value": ""
+      },
+      {
+        "key": "a",
+        "value": "2"
+      }
+    ],
+    "error": "自定义字段「a」重名，请修改"
+  },
+  {
+    "name": "case-sensitive-reserved",
+    "entries": [
+      {
+        "key": "password",
+        "value": "x"
+      }
+    ],
+    "error": null
+  },
+  {
+    "name": "nbsp-key-with-value",
+    "entries": [
+      {
+        "key": " ",
+        "value": "v"
+      }
+    ],
+    "error": "请填写自定义字段名称"
+  }
+]

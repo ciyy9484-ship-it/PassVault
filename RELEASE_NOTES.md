@@ -1,3 +1,17 @@
+# PassVault v0.4.55
+
+第 78 轮：删除确认框超长标题截断防撑爆 + 扩展自定义字段保存校验对齐 Android。
+
+## 修复
+
+- **删除确认/永久删除对话框被超长标题撑满（第 78 轮，B 类别 3 真机实测发现）**：两端删除确认框此前直接拼接完整条目标题；5000 字符标题把确认框正文撑满整屏（Android 16384 实测正文 bounds (112,106,788,1560)，取消/删除按钮被挤出不可见，滑动/返回只会关掉对话框、删不掉条目）。两端统一加 `dialogTitle`：空标题回退「未命名」，超过 40 字符截断加省略号（Android `Ui.dialogTitle`、扩展 `types.dialogTitle`，共享向量 `interop/dialog-title-cases.json` 两端同读）。
+- **扩展端自定义字段保存缺少校验（第 78 轮，A 跨端对比发现）**：Android 编辑页对空白字段名/保留字段名（Password、PV_Data、Title 等）/重名报错拒绝保存；扩展端直接保存，KDBX 往返后字段被静默改名（Password → Password (2)、dup → dup (2)）。扩展 popup 保存前调用 `types.validateEntries`（与 Android `Models.validateEntries` 同规则同文案），共享向量 `interop/entries-validate-cases.json` 两端同读。
+
+## 测试
+
+- 扩展 1680 → 1700 项 0 失败（edge-cases 239 → 259：读两份共享向量 +20）；Android 516 → 518 项 0 失败（EntriesValidateTest、DialogTitleTest）。
+- 反向验证：validateEntries 回退 `return null` → edge-cases 252 通过 7 失败；dialogTitle 回退不截断 → edge-cases 257 通过 2 失败；Android 对应回退 → EntriesValidateTest / DialogTitleTest FAILED；恢复后全绿。
+
 # PassVault v1.17.81
 
 修复：保险库锁定时从键盘候选栏点「解锁 PassVault」，解锁后选择账号/密码不回填到应用（用户反馈）。
