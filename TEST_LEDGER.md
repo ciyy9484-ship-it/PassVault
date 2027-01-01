@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-01 18:28 (+08:00)
+更新时间：2027-01-01 19:15 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2027-01-01 18:49–19:12 | 用户反馈（第 77 轮后） | 锁定态自动填充解锁后不回填：根因锁定响应 FillResponse 级认证返回 Dataset 被系统按 invalid index (65535) 丢弃；改 dataset 级认证 buildAuthActionDataset+addDataset 删 setResponseAuth；16384 内联解锁自动回填与 picker 选 R81-multi 回填，invalid index 0；J v1.17.81 | 修 1（v1.17.81）；round-20270101-1805/ |
 | 2027-01-01 17:57–18:28 | 用户反馈（第 77 轮后） | 绑定应用重复条目合并+未装应用设备显示绑定：v1.17.79 保存 androidAppName 回退显示+选应用查重提示合并（AppBindingsTest +4，512→516）；用户纠正同应用多账号被误提示→v1.17.80 合并条件收窄为同名且账号相同/为空；16384 实测合并/不弹窗/导出字段 bindOk=true | 修 2（v1.17.79+v1.17.80）；round-20270101-1805/ |
 | 2027-01-01 17:22–17:58 | 第 77 轮 | 按建议 G/D+自选 ◐ F：A/B Bitwarden API 拉取字段清洗对齐 JSON 导入/扩展（JsText.isBlank+文件夹非空串，双路径一致，反向红 1）；D 实测发现保存失败横幅不清除并修复（syncStatusAfterLocalSave，反向红 1）；G 不同条目合并 mergeOk=true；D 只读 chmod555/755；F 导出落盘 777；J v1.17.77+v1.17.78 | 修 2（v1.17.77+v1.17.78）；round-20270101-1722/ |
 | 2027-01-01 16:51–17:20 | 第 76 轮 |
@@ -21,6 +22,7 @@
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| 保险库锁定时从键盘候选栏点「解锁 PassVault」，解锁后点账号/密码不回填（用户反馈） | 锁定态响应用 FillResponse 级 setAuthentication，认证 Activity 返回 Dataset 被 AutofillSession 按 invalid index (65535) 丢弃（response 级需返回 FillResponse）；改 dataset 级认证 buildAuthActionDataset+addDataset（同「选择 PassVault 密码」），删 setResponseAuth | 21e4cb2 | v1.17.81 |
 | 绑定应用合并提示按同包名/同名判定，同一应用多个账号被误提示合并（用户纠正） | mergeCandidates 去掉 pkg 条件，仅同名（忽略大小写、JS trim）且账号相同或一方为空才候选；弹窗显示已有账号/网址并注明同应用多账号点「不合并」；AppBindingsTest 改新语义 516 全绿 | 1f550af | v1.17.80 |
 | 绑定本地应用后列表出现两条重复条目（旧「Discord」带网址+新绑定条目无网址）；同步到未装该应用的手机不显示绑定（用户反馈） | AppBindings 加 FIELD_LABEL=androidAppName、displayLabel/labelOf 回退（已安装名→保存名→包名）、mergeCandidates/mergeInto；EditScreen 选应用后查重弹「合并到已有条目？」保留网址/备注/Bitwarden 写入当前字段；DetailScreen labelOf 传 saved；AppBindingsTest +4 | a6d6745 | v1.17.79 |
 | Bitwarden API 拉取与 JSON 导入清洗不一致：BOM-only 身份/字段 API 保留 JSON 丢弃；expYear BOM/expMonth U+001C API 有效期 BOM；U+001C 文件夹名 API 丢弃 JSON 留 tag | BwImport 用 Kotlin isNullOrBlank（不剥 BOM 剥 U+001C）；改 JsText.isBlank+文件夹 isNullOrEmpty/非空 tag+folderId isNotEmpty；BwImportMappingTest 双路径一致，反向红 1 | 7b43038 | v1.17.77 |
@@ -34,6 +36,7 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2027-01-01 | 用户反馈 锁定态解锁填充 | 16384 v1.17.81/159：锁定→Chromium 点密码框→CJIME 内联卡解锁→自动回填 bob@example.com/8 位；加 R81-multi 绑 Chromium→锁定解锁→picker 选它回填 Bob2@example.com/3 位（r81-*.xml）；logcat autoFill datasetIdx=0、invalid index 0；删 R81-multi 恢复 79 项；PassVault 0 崩溃 | round-20270101-1805/ |
 | 2027-01-01 | 用户反馈 绑定应用合并/显示 | 16384 v1.17.80/158：install -r 保留 79 项；r21-login 同账号选 Chromium 弹合并→79 项不变、绑定浏览器、网址/备注/TOTP/PIN 保留（r80-*）；同名不同账号 r79new 与 r80-multi 绑 Chromium 不弹窗；导出 17437B 96 items androidPackage=com.android.chromium androidAppName=浏览器 bindOk=true；0 FATAL | round-20270101-1805/ |
 | 2027-01-01 | G 不同条目合并+D 只读+F 导出落盘+J 产物 | 16384 v1.17.77/155：install -r 保留 77 项；r54-密码备注 +r77-local、扩展改 r54-笔记 content +r77-ext→导入→再导出 17085B 94 items mergeOk=true（verify-r77-merge.txt）；chmod 555 新建 r77-ro 失败横幅 EACCES 内存 78 项 → 755 编辑 ro-ok 落盘 31734B；导出落盘 777；0 FATAL | round-20270101-1722/ |
 | 2027-01-01 | D 令牌过期只读（◐ 回归） | BwTokenExpiryTest 随 Android 全量 511/512 通过；16384 chmod 555/755 只读失败提示与恢复落盘（见上行）；写满仍未测（df ~116GB 可用无法填满） | round-20270101-1722/ |
@@ -125,9 +128,9 @@
 | I | 保存提示条、密码生成器插入 | ✅ | 第 52 轮 | 回归 fill-e2e 0.4.47：iframe 内提交保存提示条存在、动态表单新密码框生成 16 位强密码同步确认框（fill-e2e-r52.log 13/13）；第 10 轮 browser-e2e [5b] |
 | I | 深色模式、字体放大、TalkBack | ◐ | 第 74 轮 | 回归 16384 v1.17.74：night yes + font_scale 1.5 锁屏 4 文本/解锁首页 77 项 0 FATAL→恢复 no/1.0（r74-night-*/r74-restored-*.xml）；TalkBack 无设备 |
 | I | 横竖屏/分屏/小窗、不同 DPI | ◐ | 第 73 轮 | 回归 16384 v1.17.73：wm size 1600x900 + density 420 + rotation 1 首页 77 项正常 → 恢复 900x1600/320（r73-land-home/r73-restored.xml）；分屏 blocked 第 21 轮；第 67 轮 |
-| I | 真实 Chrome/短信/微信触发自动填充 | ◐ | 第 76 轮 | 16384 v1.17.76 Chromium：点密码框→「选择 PassVault 密码」→picker 搜 r63-e2e→填充用户名 r63u、密码 •（r76-chrome-filled.xml）；短信/微信缺 App |
+| I | 真实 Chrome/短信/微信触发自动填充 | ◐ | 第 77 轮后 | 16384 v1.17.81 Chromium 锁定态：CJIME 内联卡「解锁 PassVault」→解锁→自动回填 bob@example.com/•••• 与 picker 选 R81-multi 回填 Bob2@example.com/•••（r81-after-unlock/r81-filled-multi.xml）；第 76 轮已解锁 picker；短信/微信缺 App |
 | I | 低 API 级别模拟器抽查 | ⬜ | — | 第 26 轮 blocked：本机仅 MuMu Android 15（无低 API 模拟器） |
-| J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 77 轮后 | APK v1.17.80 10476035B 87b48acf… 与 Release digest 一致、签名 a071dacd…；v1.17.79 10476039B 19a75e00…；ext zip v0.4.54 251884B（扩展源码未改）；第 77 轮 |
+| J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 77 轮后 | APK v1.17.81 10476035B d193ef8b… 与 Release digest 一致、签名 a071dacd…；v1.17.80 87b48acf…；ext zip v0.4.54 251884B（扩展源码未改）；第 77 轮 |
 | J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 72 轮 | 雨见 0.4.54：zip 17 文件覆盖后 16 文件与 dist cmp 一致（manifest 仅差 exclude_matches 已恢复）、crx-shim.js/.crx_storage_patch 保留、runtime 0.4.54（备份 0.4.53）；第 66 轮 |
 
 **覆盖率速查（每轮更新）**：✅ 已验证 55 项 / ◐ 部分 8 项 / ⬜ 未覆盖 1 项（共 64 子项）；未覆盖率 2%，优先补 ⬜。
@@ -161,6 +164,7 @@
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2027-01-01 | 21e4cb2(A) | v1.17.81 | release 53128623730 ✓ | APK 10476035B d193ef8b… digest 一致、签名 a071dacd…；16384 158→159 install -r 保留 79 项；内联解锁自动回填 bob@example.com/8 位与 picker 选 R81-multi 回填 Bob2@example.com/3 位，invalid index 0；Android 516 全绿；扩展 1680 全绿 |
 | 2027-01-01 | 1f550af(A) | v1.17.80 | release 53124121389 ✓ | APK 10476035B 87b48acf… digest 一致、签名 a071dacd…；16384 156→158 install -r 保留 79 项；r21-login 同名同账号选 Chromium 弹合并→79 项不变字段保留；同名不同账号/不同标题不弹窗；导出 17437B 96 items androidPackage+androidAppName bindOk=true；Android 516 全绿；扩展 1680 全绿 |
 | 2027-01-01 | a6d6745(A) | v1.17.79 | release 53123153829 ✓ | APK 10476039B 19a75e00… digest 一致、签名 a071dacd…（未下载安装）；Android 516 全绿（AppBindingsTest +4）；扩展 1680 全绿；用户反馈：合并同名/同应用条目+保存 androidAppName 供未装应用设备显示 |
 | 2027-01-01 | 75c5d79(A) | v1.17.78 | release 53121179664 ✓ | APK 10459651B 2e27d087… digest 一致、签名 a071dacd…；16384 155→156 install -r 保留 78 项；chmod 555 新建 r77-ro2 失败横幅 → chmod 755 保存成功后横幅消失恢复「本地模式（未配置 WebDAV）」；Android 512 全绿；扩展 1680 全绿 |
