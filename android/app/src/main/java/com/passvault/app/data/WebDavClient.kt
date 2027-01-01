@@ -50,7 +50,7 @@ private fun readLimitedBody(resp: Response, action: String): ByteArray? {
     val body = resp.body ?: return null
     val declared = body.contentLength()
     if (declared > MAX_DOWNLOAD_BYTES) {
-        throw Exception("$action 失败：响应过大（${declared / 1024 / 1024}MB）")
+        throw Exception("${action}失败：响应过大（${declared / 1024 / 1024}MB）")
     }
     val source = body.source()
     val out = okio.Buffer()
@@ -59,7 +59,7 @@ private fun readLimitedBody(resp: Response, action: String): ByteArray? {
         val read = source.read(out, 64 * 1024)
         if (read == -1L) break
         total += read
-        if (total > MAX_DOWNLOAD_BYTES) throw Exception("$action 失败：响应超过 ${MAX_DOWNLOAD_BYTES / 1024 / 1024}MB 上限")
+        if (total > MAX_DOWNLOAD_BYTES) throw Exception("${action}失败：响应超过 ${MAX_DOWNLOAD_BYTES / 1024 / 1024}MB 上限")
     }
     return out.readByteArray()
 }
@@ -232,16 +232,16 @@ class WebDavClient(rawCfg: DavConfig) {
         return b.build()
     }
 
-    private fun friendly(code: Int, action: String): String = when (code) {
-        401 -> "$action 失败：账号或密码错误（401）"
-        403 -> "$action 失败：服务器拒绝访问（403）"
-        404 -> "$action 失败：文件或目录不存在（404）"
-        409 -> "$action 失败：目录不存在（409）"
-        412 -> "$action 失败：文件已被其他设备更新（412）"
-        423 -> "$action 失败：文件被锁定（423）"
-        507 -> "$action 失败：网盘空间不足（507）"
-        in 500..599 -> "$action 失败：服务器错误（$code）"
-        else -> "$action 失败：HTTP $code"
+    internal fun friendly(code: Int, action: String): String = when (code) {
+        401 -> "${action}失败：账号或密码错误（401）"
+        403 -> "${action}失败：服务器拒绝访问（403）"
+        404 -> "${action}失败：文件或目录不存在（404）"
+        409 -> "${action}失败：目录不存在（409）"
+        412 -> "${action}失败：文件已被其他设备更新（412）"
+        423 -> "${action}失败：文件被锁定（423）"
+        507 -> "${action}失败：网盘空间不足（507）"
+        in 500..599 -> "${action}失败：服务器错误（$code）"
+        else -> "${action}失败：HTTP $code"
     }
 
     /** 日志里只保留路径，去掉 query、fragment 与 userinfo，避免凭据/签名写进日志 */
@@ -304,7 +304,7 @@ class WebDavClient(rawCfg: DavConfig) {
             val from = current.request.url
             val nextUrl = from.resolve(loc)
             current.close()
-            if (nextUrl == null) throw Exception("$action 失败：重定向地址无效")
+            if (nextUrl == null) throw Exception("${action}失败：重定向地址无效")
             val sameOrigin = nextUrl.scheme == from.scheme && nextUrl.host == from.host && nextUrl.port == from.port
             val next = if (sameOrigin) {
                 // 同源跳转（补斜杠、目录重写）需要保留 Authorization/Accept
@@ -446,7 +446,7 @@ class WebDavClient(rawCfg: DavConfig) {
         val tmp = tmpUrl()
         try {
             execute(req(tmp, "PUT", oneShot(bytes, type)), "上传临时文件", retry = false).use { resp ->
-                if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传"))
+                if (!resp.isSuccessful) throw DavException(resp.code, friendly(resp.code, "上传临时文件"))
             }
 
             // MOVE 前校验正式文件没被别人改过（缩小竞态窗口；MOVE 本身不带条件头）。

@@ -172,7 +172,33 @@
       return 'Basic ' + base64Utf8(this.cfg.user + ':' + this.cfg.pass);
     }
 
+    /**
+     * 发请求：5xx 或网络异常重试一次（对齐 Android WebDavClient.execute）。
+     * opts.retry === false 时不重试（临时文件 PUT / MOVE / COPY / DELETE / 新建 PUT，对齐 Android 同调用点 retry=false）。
+     */
     async request(url, method, body, headers, opts) {
+      const options = opts || {};
+      const attempts = options.retry === false ? 1 : 2;
+      let lastErr = null;
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        try {
+          const resp = await this.requestOnce(url, method, body, headers, opts);
+          if (attempt + 1 < attempts && resp.status >= 500 && resp.status <= 599) {
+            lastErr = new DavError(resp.status, friendly(resp.status, method));
+            try { await resp.arrayBuffer(); } catch (_) {}
+            if (resp.__pvFinish) resp.__pvFinish();
+            continue;
+          }
+          return resp;
+        } catch (e) {
+          lastErr = e;
+          if (attempt + 1 >= attempts) throw e;
+        }
+      }
+      throw lastErr || new Error('请求失败');
+    }
+
+    async requestOnce(url, method, body, headers, opts) {
       const options = opts || {};
       const auth = this.authHeader();
       const h = new Headers(headers || {});
@@ -388,14 +414,14 @@
       const h = new Headers(headers || {});
       h.set('Content-Type', 'application/x-kdbx');
       // 不手动设 Content-Length：浏览器把它当 forbidden header 忽略，Node undici 对显式 content-length 有校验 bug
-      const resp = await this.request(url, 'PUT', bytes, h);
+      const resp = await this.request(url, 'PUT', bytes, h, { retry: false });
       if (!resp.ok) throw new DavError(resp.status, friendly(resp.status, action || '上传'));
       await resp.arrayBuffer().catch(() => {});
     }
 
     async deleteQuiet(url) {
       try {
-        const resp = await this.request(url, 'DELETE');
+        const resp = await this.request(url, 'DELETE', null, null, { retry: false });
         await resp.arrayBuffer().catch(() => {});
         return resp.ok;
       } catch (_) {
@@ -458,7 +484,7 @@
         const putOnce = async () => {
           const h = new Headers();
           h.set('If-None-Match', '*');
-          const resp = await this.request(this.kdbxUrl(), 'PUT', b, h);
+          const resp = await this.request(this.kdbxUrl(), 'PUT', b, h, { retry: false });
           await resp.arrayBuffer().catch(() => {});
           if (resp.status === 412) throw new DavError(412, '文件已被其他设备创建（412），本次未覆盖；请重新同步合并');
           if (!resp.ok) throw new DavError(resp.status, friendly(resp.status, '上传'));
@@ -539,7 +565,7 @@
         const h = new Headers();
         h.set('Destination', this.backupUrl());
         h.set('Overwrite', 'T');
-        const resp = await this.request(this.kdbxUrl(), 'COPY', null, h);
+        const resp = await this.request(this.kdbxUrl(), 'COPY', null, h, { retry: false });
         await resp.arrayBuffer().catch(() => {});
         return resp.ok;
       } catch (_) {
@@ -553,7 +579,7 @@
         const h = new Headers();
         h.set('Destination', this.kdbxUrl());
         h.set('Overwrite', 'T');
-        const c = await this.request(this.backupUrl(), 'COPY', null, h);
+        const c = await this.request(this.backupUrl(), 'COPY', null, h, { retry: false });
         await c.arrayBuffer().catch(() => {});
         return c.ok;
       } catch (_) {
@@ -567,7 +593,7 @@
         const h = new Headers();
         h.set('Destination', this.kdbxUrl());
         h.set('Overwrite', 'T');
-        const resp = await this.request(fromUrl, 'MOVE', null, h);
+        const resp = await this.request(fromUrl, 'MOVE', null, h, { retry: false });
         await resp.arrayBuffer().catch(() => {});
         return resp.ok;
       } catch (_) {
@@ -722,6 +748,7 @@
     DavError,
     validateServerUrl,
     normalizeDir,
+    friendly,
     isKdbx,
     strongEtag,
     sameEtag,

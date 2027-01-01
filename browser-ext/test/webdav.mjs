@@ -12,7 +12,7 @@ import path from 'node:path';
 const require = createRequire(import.meta.url);
 const {
   WebDavClient, DavError, validateServerUrl, parseMultistatusMeta,
-  strongEtag, sameEtag, sameHttpDate, sha256Hex,
+  strongEtag, sameEtag, sameHttpDate, sha256Hex, friendly,
 } = require('../src/lib/webdav.js');
 
 const REPO = path.resolve('..', 'PassVault-v1.14.2');
@@ -347,6 +347,87 @@ async function main() {
     }
     const d = new WebDavClient({ url: 'http://127.0.0.1:1', dir: 'passvault' });
     assert(d.timeoutMs === 60000, '默认单请求超时 60 秒（对齐 Android readTimeout）');
+  }
+
+  console.log('\n[15] 5xx / 连接中断重试一次（对齐 Android WebDavClient.execute）');
+  {
+    const startFlaky = (handler) => new Promise((resolve) => {
+      const srv = http.createServer(handler);
+      srv.listen(0, '127.0.0.1', () => resolve({ srv, port: srv.address().port }));
+    });
+    const stop = (s) => {
+      try { s.closeAllConnections && s.closeAllConnections(); } catch (_) {}
+      try { s.close(); } catch (_) {}
+    };
+
+    // 1) GET 首次 503 → 第二次 200：重试一次后成功
+    let seen1 = 0;
+    const s1 = await startFlaky((req, res) => {
+      seen1++;
+      if (seen1 === 1) { res.writeHead(503, { 'Content-Type': 'text/plain' }); res.end('busy'); return; }
+      const b = fakeKdbx('retry-503');
+      res.writeHead(200, { 'Content-Type': 'application/x-kdbx', 'Content-Length': String(b.length) });
+      res.end(Buffer.from(b));
+    });
+    try {
+      const c = new WebDavClient({ url: 'http://127.0.0.1:' + s1.port, dir: 'passvault' });
+      const got = await c.getKdbx();
+      assert(!!got && got.bytes.length === 128 && seen1 === 2, 'GET 首次 503 重试一次后成功（请求 ' + seen1 + ' 次）');
+    } finally { stop(s1.srv); }
+
+    // 2) 持续 500：重试一次后抛出完整友好文案
+    let seen2 = 0;
+    const s2 = await startFlaky((req, res) => {
+      seen2++;
+      res.writeHead(500, { 'Content-Type': 'text/plain' });
+      res.end('boom');
+    });
+    try {
+      const c = new WebDavClient({ url: 'http://127.0.0.1:' + s2.port, dir: 'passvault' });
+      let err = null;
+      try { await c.getKdbx(); } catch (e) { err = e; }
+      assert(err && err.code === 500 && err.message === '下载失败：服务器错误（500）', '持续 500 重试一次后抛「下载失败：服务器错误（500）」：' + (err && err.message));
+      assert(seen2 === 2, '持续 500 共请求 2 次（重试 1 次）：' + seen2);
+    } finally { stop(s2.srv); }
+
+    // 3) 临时文件 PUT 不重试（对齐 Android 临时 PUT retry=false）
+    let seen3 = 0;
+    const s3 = await startFlaky((req, res) => {
+      seen3++;
+      res.writeHead(500, { 'Content-Type': 'text/plain' });
+      res.end('boom');
+    });
+    try {
+      const c = new WebDavClient({ url: 'http://127.0.0.1:' + s3.port, dir: 'passvault' });
+      let err = null;
+      try { await c.putBytes('http://127.0.0.1:' + s3.port + '/passvault/tmp', fakeKdbx('tmp'), null, '上传临时文件'); } catch (e) { err = e; }
+      assert(err && err.message === '上传临时文件失败：服务器错误（500）', '临时文件 PUT 500 文案：' + (err && err.message));
+      assert(seen3 === 1, '临时文件 PUT 不重试（请求 ' + seen3 + ' 次）');
+    } finally { stop(s3.srv); }
+
+    // 4) 连接中断：重试一次后成功
+    let seen4 = 0;
+    const s4 = await startFlaky((req, res) => {
+      seen4++;
+      if (seen4 === 1) { req.socket.destroy(); return; }
+      const b = fakeKdbx('retry-drop');
+      res.writeHead(200, { 'Content-Type': 'application/x-kdbx', 'Content-Length': String(b.length) });
+      res.end(Buffer.from(b));
+    });
+    try {
+      const c = new WebDavClient({ url: 'http://127.0.0.1:' + s4.port, dir: 'passvault' });
+      const got = await c.getKdbx();
+      assert(!!got && got.bytes.length === 128 && seen4 === 2, '连接中断重试一次后成功（请求 ' + seen4 + ' 次）');
+    } finally { stop(s4.srv); }
+  }
+
+  // 共享向量（Android WebDavClientTest 同读）：WebDAV 错误文案两端一致（无 action 后空格；临时文件上传用「上传临时文件」）
+  {
+    const errCases = JSON.parse(readFileSync(path.join(REPO, 'android/app/src/test/resources/interop/dav-error-cases.json'), 'utf8'));
+    assert(Array.isArray(errCases) && errCases.length >= 12, 'dav-error 共享向量条数：' + errCases.length);
+    for (const c of errCases) {
+      assert(friendly(c.code, c.action) === c.message, 'dav-error 共享 ' + c.code + ' ' + c.action + ' => ' + friendly(c.code, c.action));
+    }
   }
 
   // 共享向量（Android UrlPolicyTest / DavConfigTest 同读）：服务器地址与 DAV 配置空白口径两端一致

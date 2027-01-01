@@ -19,6 +19,11 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class WebDavClientTest {
 
@@ -876,5 +881,21 @@ class WebDavClientTest {
             assertTrue("消息应含网络错误：${e.message}", (e.message ?: "").contains("网络错误"))
         }
         assertEquals(2, seen.get())
+    }
+
+    @Test
+    fun `friendly error messages match shared vectors`() {
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/dav-error-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/dav-error-cases.json")
+        val arr = Json.parseToJsonElement(raw).jsonArray
+        assertTrue("dav-error 向量条数 ${arr.size}", arr.size >= 12)
+        val c = client()
+        for (entry in arr) {
+            val obj = entry.jsonObject
+            val code = obj.getValue("code").jsonPrimitive.int
+            val action = obj.getValue("action").jsonPrimitive.content
+            val expected = obj.getValue("message").jsonPrimitive.content
+            assertEquals("friendly($code, $action)", expected, c.friendly(code, action))
+        }
     }
 }

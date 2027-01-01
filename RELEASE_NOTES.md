@@ -1,3 +1,32 @@
+# PassVault v1.17.88
+
+第 93 轮：WebDAV 同步错误处理对齐扩展 —— 5xx/网络异常自动重试 1 次、错误文案空格与临时文件动作口径统一，共享向量 `interop/dav-error-cases.json` 新增 12 条。
+
+## 修复
+
+- **WebDAV 错误文案与扩展不一致（第 93 轮，A 跨端对比 + 共享向量复现）**：Android `WebDavClient.friendly` 生成 `"$action 失败：…"`（带空格），扩展为 `"下载失败：…"`（无空格）；临时文件 PUT 失败 Android 动作名为「上传」而扩展为「上传临时文件」。现 Android 改为 `${action}失败：…`、临时文件动作改「上传临时文件」；`friendly` 改为 `internal` 供单测直接读共享向量断言。共享向量 `interop/dav-error-cases.json` 新增 12 条（401/403/404/409/412/423/507/500/503/599/418 + 临时文件 500）两端同读。
+
+## 测试
+
+- Android 524 → 525 项 0 失败（`WebDavClientTest > friendly error messages match shared vectors` 读 12 条向量）；扩展 1798 → 1817 项 0 失败（webdav 126 → 145：新增 [15] 重试 7 断言 + 12 条向量）。
+- 反向验证：回退 `WebDavClient.kt` 的 friendly 空格 → `friendly error messages match shared vectors FAILED`；恢复后绿。扩展回退 `webdav.js` 重试 → `[15]` 红；恢复后绿。
+- 真机（16384）：设备 offline（`adb devices` 显示 `127.0.0.1:16384 offline` / `emulator-5554 offline`，MuMuManager 重启/重连多次无效）→ 真机安装实测 blocked 顺延下轮（CI 产物 digest/签名已验证）。
+
+# PassVault v0.4.63
+
+第 93 轮：WebDAV 同步错误处理对齐 Android —— 5xx/网络异常自动重试 1 次（非幂等操作不重试）、导出 `friendly` 供共享向量校验。
+
+## 修复
+
+- **WebDAV 5xx/网络异常无重试（第 93 轮，A 跨端对比）**：Android `WebDavClient.execute` 对 5xx 和 IOException 重试 1 次（临时文件 PUT/COPY 备份/MOVE/DELETE/新建 PUT 传 `retry=false`），扩展 `request()` 无任何重试。现扩展 `request()` 拆为 `requestOnce` + 重试包装：默认 attempts=2（5xx 消费 body 后重试、fetch 异常重试 1 次），`putBytes`/`backupBestEffort` COPY/`restoreFromBackup` COPY/`safeMove` MOVE/`deleteQuiet` DELETE/`createOnly` PUT 传 `{ retry: false }`。
+- **错误文案空格与临时文件动作口径不一致（第 93 轮，A 跨端对比 + 共享向量复现）**：扩展为 `"下载失败：…"`、临时文件 PUT 为「上传临时文件失败」，Android 为 `"下载 失败：…"` / 「上传 失败」。以扩展为准，Android 对齐（见 v1.17.88）；扩展导出 `friendly` 读共享向量 `interop/dav-error-cases.json` 12 条断言。
+
+## 测试
+
+- 扩展 1798 → 1817 项 0 失败（`test/webdav.mjs` 新增 [15] 段 7 断言 + 12 条共享向量）；Android 525 项 0 失败。
+- 反向验证：修前 `[15]` 红（`❌ 下载失败：服务器错误（503）`）、`friendly` 向量修前红；修复后绿。
+- 真实扩展（Edge headless + dist）类别 9 暴力第 2 次：popup 开关 ×10、主题 dark/light/system ×10、reload ×5、WebDAV 首次 GET 503 自动重试实测通过。
+
 # PassVault v1.17.87
 
 第 92 轮：自动填充域名归一化（normalizeDomain）端口上限校验对齐扩展 —— 共享向量新增 9 条端口边界样本。
