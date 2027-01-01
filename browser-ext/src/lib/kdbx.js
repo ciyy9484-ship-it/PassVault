@@ -306,7 +306,8 @@
     // atts（笔记附件元数据）也要保留：扩展自己读回附件列表时依赖它，Android 端会从 binaries 重建覆盖
     const extra = {};
     for (const k of Object.keys(f)) {
-      if (standard.has(k) || k === 'isMarkdown') continue;
+      // 对齐 Android KdbxVault.encode extra 过滤：只跳过标准字段与空串；isMarkdown 等未知字段一律保留（前向兼容，note 类型读回时仍固定 isMarkdown=1）
+      if (standard.has(k)) continue;
       if (f[k] == null || String(f[k]) === '') continue;
       putOwn(extra, k, typeof f[k] === 'string' ? sanitizeXmlText(f[k]) : f[k]);
     }

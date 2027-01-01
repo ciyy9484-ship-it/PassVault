@@ -1,3 +1,16 @@
+# PassVault v0.4.56
+
+第 81 轮：KDBX 往返保留 `isMarkdown` 字段（扩展 encode 对齐 Android）。
+
+## 修复
+
+- **KDBX 往返丢失 `isMarkdown` 字段（第 81 轮，A 跨端对比发现）**：扩展 `kdbx.js` encode 组装 `PV_Data` 时跳过 `isMarkdown`，Android `KdbxVault.encode` 保留（extra 只排除标准字段、`_pvNoteOrder`、`_pvEntries` 与空串值）。非 note 条目（password/custom）带 `isMarkdown` 字段时，扩展再保存一次会丢字段（Android 保留）。现扩展只跳过标准字段与空串值，`isMarkdown` 等未知字段一律保留（note 类型读回仍固定 `isMarkdown=1`）；共享向量 `interop/kdbx-ismarkdown-cases.json`（4 条）扩展 kdbx-roundtrip step19 与 Android KdbxVaultTest 同读。
+
+## 测试
+
+- 扩展 1707 → 1717 项 0 失败（kdbx-roundtrip 262 → 272）；Android 519 → 520 项 0 失败（KdbxVaultTest 新用例读共享向量 4 条）。
+- 反向验证：回退 `kdbx.js` 过滤（恢复跳过 `isMarkdown`）→ kdbx-roundtrip FAIL `password-isMarkdown-1 fields.isMarkdown 期望 "1" 实际 null`（EXIT=1）；恢复后全绿。
+
 # PassVault v1.17.83
 
 第 79 轮：Bitwarden JSON 导出跨端对齐（整秒时间戳格式、空串 tag 不算 folder）。

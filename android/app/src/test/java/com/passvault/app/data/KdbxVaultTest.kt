@@ -612,4 +612,37 @@ class KdbxVaultTest {
             assertEquals("type " + title, type, it!!.type)
         }
     }
+
+    @Test
+    fun `shared kdbx isMarkdown vector round trips with extension`() {
+        // 共享向量（扩展 kdbx-roundtrip step19 同读 interop/kdbx-ismarkdown-cases.json）：
+        // encode→decode 往返后 isMarkdown 等非标准字段保留（扩展曾跳过 isMarkdown 不写 PV_Data，Android 一直保留）
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/kdbx-ismarkdown-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/kdbx-ismarkdown-cases.json")
+        val cases = kotlinx.serialization.json.Json.parseToJsonElement(raw) as kotlinx.serialization.json.JsonArray
+        assertEquals(4, cases.size)
+        for ((i, c) in cases.withIndex()) {
+            val o = c as kotlinx.serialization.json.JsonObject
+            val name = (o["name"] as kotlinx.serialization.json.JsonPrimitive).content
+            val type = (o["type"] as kotlinx.serialization.json.JsonPrimitive).content
+            val fields = (o["fields"] as kotlinx.serialization.json.JsonObject)
+                .mapValues { (it.value as kotlinx.serialization.json.JsonPrimitive).content }.toMutableMap()
+            val item = VaultItem(
+                id = "81818181-0000-4000-8000-" + (i + 1).toString().padStart(12, '0'),
+                type = type,
+                title = name,
+                createdAt = 1,
+                updatedAt = 2,
+                fields = fields,
+            )
+            val bytes = KdbxVault.encode(Vault(items = mutableListOf(item)), "test-master-password-2026")
+            val back = KdbxVault.decode(bytes, "test-master-password-2026").items.single()
+            val exp = o["expect"] as kotlinx.serialization.json.JsonObject
+            for ((k, v) in exp) {
+                val want = if (v is kotlinx.serialization.json.JsonNull) null
+                else (v as kotlinx.serialization.json.JsonPrimitive).content
+                assertEquals("$name fields.$k", want, back.fields[k])
+            }
+        }
+    }
 }

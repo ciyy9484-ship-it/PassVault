@@ -1,0 +1,54 @@
+[
+  {
+    "name": "password-isMarkdown-1",
+    "type": "password",
+    "fields": {
+      "username": "u",
+      "password": "p",
+      "isMarkdown": "1",
+      "customX": "v"
+    },
+    "expect": {
+      "isMarkdown": "1",
+      "customX": "v",
+      "username": "u"
+    }
+  },
+  {
+    "name": "custom-isMarkdown-1",
+    "type": "custom",
+    "fields": {
+      "isMarkdown": "1",
+      "noteX": "x"
+    },
+    "expect": {
+      "isMarkdown": "1",
+      "noteX": "x"
+    }
+  },
+  {
+    "name": "note-isMarkdown-1",
+    "type": "note",
+    "fields": {
+      "content": "# hi",
+      "isMarkdown": "1"
+    },
+    "expect": {
+      "isMarkdown": "1",
+      "content": "# hi"
+    }
+  },
+  {
+    "name": "password-isMarkdown-empty",
+    "type": "password",
+    "fields": {
+      "username": "u",
+      "password": "p",
+      "isMarkdown": ""
+    },
+    "expect": {
+      "isMarkdown": null,
+      "username": "u"
+    }
+  }
+]

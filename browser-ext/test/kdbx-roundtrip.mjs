@@ -792,7 +792,29 @@ async function main() {
   await step16_proto_type_fields();
   await step17_shared_type_vector();
   await step18_shared_pvdata_vector();
+  await step19_shared_ismarkdown_vector();
   console.log('\n全部交叉验证通过 ✅');
+}
+
+async function step19_shared_ismarkdown_vector() {
+  console.log('[19] 共享向量：isMarkdown 等未知字段往返保留（Android KdbxVaultTest 同读 interop/kdbx-ismarkdown-cases.json）');
+  const fs = await import('node:fs');
+  const cases = JSON.parse(fs.readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/kdbx-ismarkdown-cases.json', 'utf8'));
+  assert(cases.length >= 4, 'isMarkdown 向量 4 条');
+  for (let i = 0; i < cases.length; i++) {
+    const c = cases[i];
+    const item = {
+      id: '81818181-0000-4000-8000-' + String(i + 1).padStart(12, '0'),
+      type: c.type, title: c.name, favorite: false, tags: [], deleted: false, createdAt: 1, updatedAt: 2,
+      fields: { ...c.fields }, entries: [],
+    };
+    const bytes = await kdbx.encode({ app: 'passvault', format: 1, rev: 1, updatedAt: Date.now(), items: [item] }, PASSWORD);
+    const back = (await kdbx.decode(bytes, PASSWORD)).items[0];
+    for (const [k, v] of Object.entries(c.expect)) {
+      const actual = back.fields[k] === undefined ? null : back.fields[k];
+      assert(actual === v, c.name + ' fields.' + k + ' 期望 ' + JSON.stringify(v) + ' 实际 ' + JSON.stringify(actual));
+    }
+  }
 }
 
 async function step18_shared_pvdata_vector() {
