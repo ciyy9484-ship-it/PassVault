@@ -1,3 +1,18 @@
+# PassVault v0.4.61
+
+第 92 轮：自动填充域名归一化（normalizeDomain）非法端口口径两端对齐 —— 共享向量新增 9 条端口边界样本。
+
+## 修复
+
+- **无 scheme 的非法端口被扩展当成域名（第 92 轮，A 跨端对比 + 共享向量复现）**：`normalizeDomain("example.com:abc")` / `"example.com:abc/path"` / `"192.168.1.1:abc"` / `"example.com:abc?x=1"` 在扩展走 `new URL()` 解析失败后的兜底 `split(':')[0]`，返回 `example.com`（当作合法站点），而 Android `AutofillMatcher.normalizeDomain` 对非数字端口返回 null。现扩展解析失败直接返回 null（与 Android 及浏览器 WHATWG URL 口径一致），不再按冒号切分兜底。
+- **Android 未校验端口上限（第 92 轮，A 跨端对比 + 共享向量复现）**：`https://example.com:99999/`、`https://example.com:65536/` 在 Android 只检查端口纯数字、未检查 0..65535，返回 `example.com`；扩展（`new URL()` 抛错）返回 null。现 Android 增加端口范围检查（空端口允许，0..65535 合法，含前导 0 的 `080` 合法），两端统一按浏览器口径视为无效 URL。
+- 共享向量 `android/app/src/test/resources/interop/match-cases.json` 新增 9 条端口边界样本（非法端口 4 条 + 超范围 2 条 + 合法边界 3 条：`:65535`、`:8080/path`、`:0/path`），扩展 `edge-cases` 与 Android `AutofillLogicTest` 同读。
+
+## 测试
+
+- 扩展 1789 → 1798 项 0 失败（edge-cases 279 → 288，新增 9 条共享向量样本）；Android 524 项 0 失败（同轮 Android 修复）。
+- 反向验证：回退 `match.js` → edge-cases 4 失败（`example.com:abc/path`、`example.com:abc`、`192.168.1.1:abc`、`example.com:abc?x=1`）；回退 `AutofillMatcher.kt` → `AutofillLogicTest > matchCases_sharedVectorsMatchExtension FAILED`（`normalizeDomain("https://example.com:99999/") expected:<null> but was:<example.com>`）；恢复后全绿。
+
 # PassVault v0.4.60
 
 第 91 轮：主题（深色模式）跟随用户「外观与主题」偏好 —— options 设置页与网页注入浮层对齐 Android 全局 ThemeMode。

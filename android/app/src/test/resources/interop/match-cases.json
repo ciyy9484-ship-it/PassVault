@@ -255,6 +255,42 @@
   {
    "input": "https://１２３.１.１.１",
    "expected": "123.1.1.1"
+  },
+  {
+   "input": "example.com:abc/path",
+   "expected": null
+  },
+  {
+   "input": "example.com:abc",
+   "expected": null
+  },
+  {
+   "input": "192.168.1.1:abc",
+   "expected": null
+  },
+  {
+   "input": "example.com:abc?x=1",
+   "expected": null
+  },
+  {
+   "input": "https://example.com:99999/",
+   "expected": null
+  },
+  {
+   "input": "https://example.com:65536/",
+   "expected": null
+  },
+  {
+   "input": "https://example.com:65535/",
+   "expected": "example.com"
+  },
+  {
+   "input": "example.com:8080/path",
+   "expected": "example.com"
+  },
+  {
+   "input": "example.com:0/path",
+   "expected": "example.com"
   }
  ],
  "baseDomain": [

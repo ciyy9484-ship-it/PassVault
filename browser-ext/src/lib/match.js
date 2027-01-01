@@ -59,10 +59,9 @@
       if (url.username || url.password) return null;
       host = url.hostname;
     } catch (_) {
-      host = null;
-    }
-    if (!host) {
-      host = text.split('/')[0].split('?')[0].split(':')[0];
+      // URL 解析失败（非法端口如 example.com:abc / 端口超出 0..65535 / 含非法字符）：
+      // 与 Android 端 normalizeDomain 一致视为不是域名，不再按冒号切分兜底
+      return null;
     }
     const clean = host.trim().replace(/\.+$/, '').toLowerCase().replace(/^www\./, '');
     if (!clean || clean.indexOf('.') < 0) return null;
