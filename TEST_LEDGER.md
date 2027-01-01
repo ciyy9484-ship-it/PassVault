@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-02 02:50 (+08:00)
+更新时间：2027-01-02 03:30 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2027-01-02 03:05–03:30 | 用户反馈（第 89 轮后） | 验证码输入框弹密码自动填充：OTP 聚焦只排序不过滤（无 TOTP 条目仍候选）且无匹配仍弹 picker chip；修 AutofillMatcher.fillCandidates 只留带 totpSecret 条目+空则不弹+OTP 无 picker chip+锁定态 OTP 不弹 | 修 1（v1.17.85）；round-20270102-0305/ |
 | 2027-01-02 02:26–02:36 | 第 89 轮 | A:G .pvault 往返回归（两端读码+pvlt 32188B 96 items 导出→扩展解密/再加密→导入→再导出 DIFF=0）｜B:类别2 连点安全体检×20｜类别3 2000 条批量导入+性能｜e2e 新建TOTP→编辑→删除→恢复→导出 | 无新 bug（无发版）；round-20270102-0226/ |
 | 2027-01-02 01:56–02:16 | 第 88 轮 | A:G KDBX 导出→扩展 decode/encode→Android 导入→再导出两端对比（96 items DIFF=0）｜B:类别2 连点编辑条目×20｜类别7 真实 WebDAV 双端并发新增不同条目｜e2e 新建TOTP→编辑→删除→恢复→导出 | 无新 bug（无发版）；round-20270102-0156/ |
 | 2027-01-02 01:26–01:51 | 第 87 轮 | A:KDBX 解码元数据（updatedAt 外部时间/PV 时间解析）两端对比｜B:类别2 连点删除条目按钮×20｜类别8 回归暴力（5000 字符标题确认框+1MB 备注详情） | 修 1（ext-v0.4.58）；round-20270102-0126/ |
@@ -20,12 +21,11 @@
 | 2027-01-01 22:23–23:11 | 第 82 轮 | A:排序/手动排序+CSV 导入两端对比（一致）｜B:类别7 真实 WebDAV 删除vs编辑｜类别3 1MB 备注导入+详情渲染 | 修 1 两端（ext-v0.4.57 + v1.17.84）；round-20270101-2223/ |
 | 2027-01-01 21:52–22:11 | 第 81 轮 | A:KDBX 编解码 isMarkdown 字段两端对比（扩展丢/Android 保留）+字节级往返｜B:类别2 连点立即同步×10｜类别5 同步中断网/恢复 | 修 1（ext-v0.4.56）；round-20270101-2152/ |
 | 2027-01-01 21:27–21:48 | 第 80 轮 | A:.pvault 两端加解密/明文 JSON 对比+真机导出往返｜B:类别7 真实 WebDAV 双端并发（扩展改密码×Android 改标题）｜类别3 100KB 备注+5000 字符标题导入 | 无新 bug；类别7 冲突副本 1 条两端一致；round-20270101-2127/ |
-| 2027-01-01 20:47–21:20 | 第 79 轮 | A:Bitwarden JSON 导出两端对比（整秒时间戳 .000Z/Z、空串 tag folder）｜B:类别2 连点新增密码×20/保存后立即 Home｜类别7 两端并发导入合并两轮 | 修 2（v1.17.83）；round-20270101-2047/ |
-| 2027-01-01 20:09–20:46 | 第 78 轮 | A:保存条目字段清洗+自定义字段校验两端对比（Android 拒保留名/重名/空白 key，扩展缺失）｜B:类别2 连点保存/删除/生成器刷新 ×20｜类别3 5000 字符标题删除确认框撑满 | 修 2（ext-v0.4.55 + v1.17.82）；round-20270101-2009/ |
 
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| 验证码输入框聚焦也弹 PassVault 密码填充：OTP 聚焦只排序不过滤，无 TOTP 条目仍进候选、无匹配仍弹 picker chip、锁定态弹解锁卡（16384 Chromium otp.html 复现 matches=1 弹 r21-login） | isOtpFocused 未过滤；改 AutofillMatcher.fillCandidates 只留带 totpSecret 条目、空则 onSuccess(null)、OTP 不显示 picker chip、锁定态 OTP 不弹；AutofillLogicTest +1 | 2b056cd | v1.17.85 |
 | KDBX 解码 updatedAt 外部时间两端不一致：外部 KeePass 改条目或移入回收站后 Android 取较大 KDBX 时间+同秒 +1，扩展只用 PV_UpdatedAt → 两端 2000000/3000000 vs 1000000 | 扩展 kdbx.js 镜像 Android（recycledAt/kdbxUpdatedAt/externalTrashMove/externalOtpChange、toLongOrNull）；共享向量 kdbx-decode-meta 6 条 step20；反向红 1 | bd2bdf7 | ext-v0.4.58 |
 | 1MB 备注条目点详情卡死：Android Native Heap 10MB→546MB、主线程阻塞 ANR（Waited 25001ms for MotionEvent）；Compose Text 对完整 1MB 字符串做文本布局（maxLines 不减少布局量） | 详情显示层未截断；两端加 detailDisplay 超 2000 码点截断+…（标题/字段/笔记正文，复制仍完整）；共享向量 detail-display-cases.json 8 条两端同读；反向红 2/3 | 956bd2b/ad7e50c | ext-v0.4.57 / v1.17.84 |
 | KDBX 往返丢失 isMarkdown 字段：扩展 kdbx.js encode 跳过 isMarkdown 不写 PV_Data，Android KdbxVault.encode 保留 → 非 note 条目带 isMarkdown 字段扩展再保存丢字段 | 扩展 kdbx.js extra 过滤只跳过标准字段与空串（对齐 KdbxVault.kt:155）；共享向量 kdbx-ismarkdown-cases.json 4 条两端同读（kdbx-roundtrip step19 / KdbxVaultTest）；反向红 1 | b27c3a0 | ext-v0.4.56 |
@@ -74,22 +74,18 @@
 | 2027-01-01 | B 类别7 真实 WebDAV 同时删除同一条目 | 16384 v1.17.84 mock 18500：Android 23:17:50.249 删 r54-密码条目 × 扩展 23:17:50.261 item-delete（上传 16261B）；Android 51.773 同步 GET 16261B merged=96 needPut=true 上传 17485B；远端 deleted=true 无冲突副本、两端 0 项一致；恢复→远端 deleted=false 79 项 | round-20270101-2312/ |
 | 2027-01-01 | 端到端界面脚本 | 16384 v1.17.84：新增 R83-E2E（账号/TOTP 密钥）→详情动态密码 140600/560982+倒计时→编辑备注 e2e-note→删除→回收站恢复（80 项）→导出 Bitwarden JSON 40607B 97 items 含 totp/notes→清理 79 项 | round-20270101-2312/ |
 | 2027-01-01 | A 排序/手动排序两端对比 | PasswordSort/NoteSort 比较器、moveNote 排名/重排步长/touch 一致；差异 1：Android moveNote 原位 return false 扩展无 guard（扩展 UI 仅上移/下移无原位调用，不可达）；pwgen/audit 对比一致 | round-20270101-2223/ |
-| 2027-01-01 | A CSV 导入两端对比 | parseCsv/表头归一/name 空判断/type 映射（note→content+isMarkdown、card/identity→custom）/login 字段/totp/folder/favorite/空字段清理/entries/时间戳 0/随机 id 共 14 检查点一致 | round-20270101-2223/ |
-| 2027-01-01 | B 类别7 真实 WebDAV 双端并发（删除 vs 编辑） | 16384 v1.17.83 mock 18490：Android 22:30:41.549 删除 r54-密码条目 × 扩展 22:30:41.551 改备注（上传 16277B）；Android 43.029 GET 16277B 合并 local=96 merged=96 needPut=false → 编辑优先条目保留 deleted=false notes 含 r82-ext 两端一致、0 冲突副本、0 FATAL | round-20270101-2223/ |
-| 2027-01-01 | B 类别3 1MB 备注导入 | 16384 v1.17.83 导入 r82-mb.json 1048818B（notes 1MB）→主页 80 项；点详情复现 ANR+Native 546MB（已修，见已修问题）；v1.17.84 复测详情正常、Native 10.4MB、无 ANR | round-20270101-2223/ |
-| 2027-01-01 | A KDBX 编解码两端对比（tags/uuid/PV_Data/KDF） | tags 去重+分隔符替换（vaultops.cleanTags vs Models.sanitized）一致；uuid v3 映射一致；PV_* customData/KDF 一致；isMarkdown 不一致已修（见已修问题）；真机 .pvault 导入含 isMarkdown 2 条→删除恢复 79 项 | round-20270101-2152/ |
 ## 未修候选
 | 日期 | 现象 | 复现脚本 | 状态 |
 |---|---|---|---|
-| 2027-01-02 | KDBX 外部库字段值前后空白 Android 被裁剪：kotpass 0.13.0 解析 XML 对字段值 Kotlin trim（Title/Notes/UserName/自定义/明文密码），扩展 kdbxweb 保留；外部 KeePass 库含前后空白字段时 Android 导入丢空白 | r87-probe-kdbx.mjs（r87-probe.kdbx 两端 decode） | P2，阻塞：上游 kotpass 最新 0.13.0 无修复、换解析器超单轮范围（第 89 轮评估仍不可修）；最早可修轮次：待上游发版 |
+| 2027-01-02 | KDBX 外部库字段值前后空白 Android 被裁剪：kotpass 0.13.0 解析 XML 对字段值 Kotlin trim（Title/Notes/UserName/自定义/明文密码），扩展 kdbxweb 保留；外部 KeePass 库含前后空白字段时 Android 导入丢空白 | r87-probe-kdbx.mjs（r87-probe.kdbx 两端 decode） | P2，阻塞：上游 kotpass 最新 0.13.0 无修复、换解析器超单轮范围（第 89 轮后评估仍不可修）；最早可修轮次：待上游发版 |
 
 ## 下轮建议（每轮开场必看，最新在最上面）
 > 每轮结束把「下轮建议主攻维度 + 具体候选」写在这里，并删掉上一轮那行（只保留最近 1~2 条建议，避免堆积）。
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 89 轮 → 第 90 轮 | 必选 G×1 + C/D×1 | 第 89 轮无修：G 回归 KDBX 字节级往返（第 87）/畸形数据两端一致（第 84）；D 断网 5xx ◐ 第 81（写满未测）/令牌过期只读 ◐ 第 77/SAF 0 字节；C 同步中编辑锁定（第 54/65）/扩展重载（第 73） |
-| 第 89 轮 → 第 90 轮 | 自选 ◐ + 超期回归 | ◐ 最久未碰：I 雨见真机填充（第 55，无桌面手段）、I 保存提示条（第 52）、F 内存残留/TOTP 容限（第 71）；超期回归：F 切后台锁屏（第 68）、F 锁定后填充失效（第 67）、E 旧库读取（第 48，H 基准本轮已测）；未修候选 1 条（kotpass trim P2）；P0 欠债 37 处 |
+| 第 89 轮后 → 第 90 轮 | 必选 G×1 + C/D×1 | 第 89 轮无修+用户反馈修 1（v1.17.85）：G 回归 KDBX 字节级往返（第 87）/畸形数据两端一致（第 84）；D 断网 5xx ◐ 第 81（写满未测）/令牌过期只读 ◐ 第 77/SAF 0 字节；C 同步中编辑锁定（第 54/65）/扩展重载（第 73） |
+| 第 89 轮后 → 第 90 轮 | 自选 ◐ + 超期回归 | ◐ 最久未碰：I 雨见真机填充（第 55，无桌面手段）、I 保存提示条（第 52）、F 内存残留/TOTP 容限（第 71）；超期回归：F 切后台锁屏（第 68）、F 锁定后填充失效（第 67）、E 旧库读取（第 48，H 基准第 89 轮已测）；未修候选 1 条（kotpass trim P2）；P0 欠债 37 处 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -160,7 +156,7 @@
 | I | 保存提示条、密码生成器插入 | ✅ | 第 52 轮 | 回归 fill-e2e 0.4.47：iframe 内提交保存提示条存在、动态表单新密码框生成 16 位强密码同步确认框（fill-e2e-r52.log 13/13）；第 10 轮 browser-e2e [5b] |
 | I | 深色模式、字体放大、TalkBack | ◐ | 第 74 轮 | 回归 16384 v1.17.74：night yes + font_scale 1.5 锁屏 4 文本/解锁首页 77 项 0 FATAL→恢复 no/1.0（r74-night-*/r74-restored-*.xml）；TalkBack 无设备 |
 | I | 横竖屏/分屏/小窗、不同 DPI | ◐ | 第 73 轮 | 回归 16384 v1.17.73：wm size 1600x900 + density 420 + rotation 1 首页 77 项正常 → 恢复 900x1600/320（r73-land-home/r73-restored.xml）；分屏 blocked 第 21 轮；第 67 轮 |
-| I | 真实 Chrome/短信/微信触发自动填充 | ◐ | 第 77 轮后 | 16384 v1.17.81 Chromium 锁定态：CJIME 内联卡「解锁 PassVault」→解锁→自动回填 bob@example.com/•••• 与 picker 选 R81-multi 回填 Bob2@example.com/•••（r81-after-unlock/r81-filled-multi.xml）；第 76 轮已解锁 picker；短信/微信缺 App |
+| I | 真实 Chrome/短信/微信触发自动填充 | ◐ | 第 89 轮后 | 16384 v1.17.85 Chromium otp.html 验证码框：无 TOTP 不弹（fillCandidates）、r21-login+TOTP 只弹它填入 300875；第 77 轮后 锁定态内联解锁回填+picker（r81-after-unlock/r81-filled-multi.xml）；第 76 轮；短信/微信缺 App |
 | I | 低 API 级别模拟器抽查 | ⬜ | — | 第 26 轮 blocked：本机仅 MuMu Android 15（无低 API 模拟器） |
 | J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 77 轮后 | APK v1.17.81 10476035B d193ef8b… 与 Release digest 一致、签名 a071dacd…；v1.17.80 87b48acf…；ext zip v0.4.54 251884B（扩展源码未改）；第 77 轮 |
 | J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 72 轮 | 雨见 0.4.54：zip 17 文件覆盖后 16 文件与 dist cmp 一致（manifest 仅差 exclude_matches 已恢复）、crx-shim.js/.crx_storage_patch 保留、runtime 0.4.54（备份 0.4.53）；第 66 轮 |
@@ -179,7 +175,7 @@
 ## flaky 用例
 | 用例 | 现象 | 处理 |
 |---|---|---|
-| 本周期 | 无 flaky（第 89 轮 9 套件 1759 首跑全绿，Android 522 全绿） | — |
+| 本周期 | 无 flaky（第 89 轮后：Android 523 全绿、扩展 1759 全绿） | — |
 
 ## 性能基线
 | 指标 | 值 | 设备/版本 | 日期 |
@@ -193,18 +189,17 @@
 | 扩展 2000 条库复测（第 48 轮） | listItems 6.3ms/搜索 4.5ms/audit 7.8ms/match 15.9ms/JSON 导出 15.4ms/导入 13.6ms/CSV 10.8/24.5ms/kdbx encode 340.5ms/decode 400.6ms；Android 冷启动 478/340ms | 扩展 0.4.47 / v1.17.54 / 16384 | 2027-01-01 |
 | 12MB 笔记附件跨端 | 扩展 encode 687ms / decode 133ms；Android 导入 6.2s、导出 12590317B、PSS 79.8MB | 扩展 0.4.33 / Android v1.17.35 | 2026-12-31 |
 | Android UI jank（16384 操作 137 帧） | janky 6 (4.38%)，50th 5ms / 90th 17ms / 95th 34ms / 99th 450ms，Missed Vsync 0 | v1.17.34 / 16384 | 2026-12-31 |
-| 200MB 压缩炸弹（206KB→209715200B 备注） | 扩展 encode 3675ms / decode 10362ms / rss 1102MB；Android 16384 解码 OOM（修复后拒绝不崩） | 扩展 0.4.33 / Android v1.17.34 | 2026-12-31 |
-| 500 条批量导入 | 扩展 json 导入 14ms / csv 32ms / kdbx 解码 991ms；Android json 237ms / csv 114ms / kdbx 解码 570ms / 编码 841ms / 合并 184ms | 扩展 0.4.31 / Android v1.17.30 | 2026-12-31 |
 
 ## 两端测试总数基线
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 522 | 2027-01-02 | v1.17.84 / versionCode 162（本轮全量绿，无改动） |
+| Android 单测 | 523 | 2027-01-02 | v1.17.85 / versionCode 163（+1 fillCandidates 测试） |
 | 浏览器扩展 | 1759（9 套件：fields 175 / vault-ops 395 / favicon 66 / update 32 / kdbx-roundtrip 303 / webdav 126 / edge-cases 277 / service-worker 305 / browser-e2e 80） | 2027-01-02 | ext-v0.4.58（kdbx-roundtrip +31 读 kdbx-decode-meta 向量） |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2027-01-02 | 2b056cd(A) | v1.17.85 | release 53186444810 ✓ | APK 10476039B c293e4a2… digest 一致、签名 a071dacd…；16384 162→163 install -r 保留 79 项；otp.html 无 TOTP 不弹（no totp match skip）；r21-login+TOTP 只弹它无「更多密码」填入 300875；login.html 密码框照常弹；Android 523 全绿；扩展 1759 全绿 |
 | 2027-01-02 | 无（无代码改动） | 无发版 | — | 基线 Android 522 全绿（UP-TO-DATE）/ 扩展 1759 9 套件全绿；主线 A .pvault 往返 DIFF=0；类别2 连点安全体检、类别3 2000 条导入、e2e 全过；设备回 79 项本地模式 |
 | 2027-01-02 | 无（无代码改动） | 无发版 | — | 基线 Android 522 全绿（UP-TO-DATE）/ 扩展 1759 9 套件全绿；主线 A KDBX 往返 DIFF=0；类别2 连点编辑条目、类别7 双端并发新增、e2e 全过；设备回 79 项本地模式 |
 | 2027-01-02 | bd2bdf7(E) | ext-v0.4.58 | release 53175434590 ✓ | zip 253073B 1a351d23… digest 一致；雨见 0.4.58 覆盖 16 文件与 dist cmp 一致、exclude_matches/crx-shim/.crx_storage_patch 保留、runtime 0.4.58（备份 0.4.57）；扩展 1759 全绿（kdbx-roundtrip 303）；Android 522 全绿 |
