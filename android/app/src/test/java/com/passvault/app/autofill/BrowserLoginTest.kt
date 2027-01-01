@@ -134,7 +134,7 @@ class BrowserLoginTest {
         // 账号缺失时交给确认页让用户补填，而不是拒绝保存
         assertEquals("", login(username = null).username)
         assertEquals("", login(username = "   ").username)
-        assertEquals("", login(username = "a\u0000b").username)
+        assertEquals("ab", login(username = "a\u0000b").username)
         assertEquals("alice", login(username = "  alice  ").username)
     }
 
@@ -192,7 +192,8 @@ class BrowserLoginTest {
     fun decision_needsAnAccountAndEnabledOptions() {
         val items = listOf(item("1", "https://github.com"))
         assertEquals(LoginDecision.MissingAccount, login(username = null).decide(items, "", both))
-        assertEquals(LoginDecision.MissingAccount, login(username = null).decide(items, "a\u0000b", both))
+        assertEquals(LoginDecision.MissingAccount, login(username = null).decide(items, "\u0000\u0007", both))
+        assertEquals(LoginDecision.Create, login(username = null).decide(items, "a\u0000b", both))
         assertEquals(LoginDecision.Disabled, login().decide(items, "alice@example.com", BrowserSaveOptions(false, false)))
         val cleared = login()
         cleared.clear()
@@ -386,6 +387,53 @@ class BrowserLoginTest {
         // 普通登录密码不受影响
         assertEquals(AutofillFieldKind.PASSWORD, AutofillParser.classifyField(emptyList(), isPasswordInputType = true, signals = listOf("登录密码")))
         assertEquals(PasswordRole.CONFIRM, AutofillParser.passwordRole(listOf("id", "password_confirm")))
+    }
+
+    @Test
+    fun login_normalizesAccountAndPasswordLikeExtension() {
+        // 账号：sanitizeText 剥非法控制字符 + JS trim（剥 BOM/NBSP），对齐扩展 service-worker.js decideLogin 的 clean(String(username)).trim()
+        assertEquals("alice", login(username = "\uFEFFalice").username)
+        assertEquals("alice", login(username = "\u001Calice\u0007").username)
+        assertEquals("alice", login(username = "\u00A0alice\u00A0").username)
+        // 密码：剥非法控制字符后保存；只剩控制字符时视为空密码拒绝
+        assertNull(BrowserLogin.from("https://github.com", "alice", listOf("\u0007", "\u0007")))
+        val login = requireNotNull(BrowserLogin.from("https://github.com", "alice", listOf("pa\u0007ss", "pa\u0007ss")))
+        val created = login.prepare(emptyList(), "alice", both, LoginDecision.Create) { VaultItem(id = "new", type = "password") }
+        assertEquals("pass", created!!.fields["password"])
+        val items = listOf(item("1", "https://github.com", username = "alice", password = "pass"))
+        assertEquals(LoginDecision.Unchanged, login.decide(items, "alice", both))
+    }
+
+    @Test
+    fun decision_matchesAccountsWithExtensionWhitespaceRules() {
+        val items = listOf(item("1", "https://github.com"))
+        // BOM 前缀 / 控制字符账号：扩展 clean+trim 后与已存 alice@example.com 匹配 → 更新而非重复新建
+        assertEquals(LoginDecision.Update("1", 5L, "Site 1"), login().decide(items, "\uFEFFalice@example.com", both))
+        assertEquals(LoginDecision.Update("1", 5L, "Site 1"), login().decide(items, "alice@example.com\u0007", both))
+        assertEquals(LoginDecision.Update("1", 5L, "Site 1"), login().decide(items, "al\u001Cice@example.com", both))
+        // 旧条目账号带 BOM：扩展比较时 String(...).trim() 剥 BOM，仍匹配
+        val legacy = listOf(item("1", "https://github.com", username = "\uFEFFalice@example.com"))
+        assertEquals(LoginDecision.Update("1", 5L, "Site 1"), login().decide(legacy, "alice@example.com", both))
+        // 新账号创建时写入归一化后的账号
+        val login = login(username = "\uFEFFbob@example.com")
+        val decision = login.decide(emptyList(), "\uFEFFbob@example.com", both)
+        assertEquals(LoginDecision.Create, decision)
+        val item = login.prepare(emptyList(), "\uFEFFbob@example.com", both, decision) { VaultItem(id = "new", type = "password") }
+        assertEquals("bob@example.com", item!!.fields["username"])
+    }
+
+    @Test
+    fun account_sharedVectorsMatchExtension() {
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/login-account-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/login-account-cases.json")
+        val root = Json.parseToJsonElement(raw).jsonObject
+        for (entry in root.getValue("cases").jsonArray) {
+            val obj = entry.jsonObject
+            val name = obj.getValue("name").jsonPrimitive.content
+            val rawText = obj.getValue("raw").jsonPrimitive.content
+            val expected = obj.getValue("expected").jsonPrimitive.content
+            assertEquals("loginAccount($name)", expected, loginAccount(rawText))
+        }
     }
 
     @Test

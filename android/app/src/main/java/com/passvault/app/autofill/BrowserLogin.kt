@@ -4,6 +4,7 @@ import com.passvault.app.data.History
 import com.passvault.app.data.JsText
 import com.passvault.app.data.UrlPolicy
 import com.passvault.app.data.VaultItem
+import com.passvault.app.data.sanitizeXmlText
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.nio.CharBuffer
 
@@ -26,6 +27,9 @@ internal fun loginOrigin(raw: String?, scheme: String? = null, stored: Boolean =
     val origin = url.newBuilder().host(host).encodedPath("/").query(null).fragment(null).build().toString().removeSuffix("/")
     return origin.takeIf { UrlPolicy.error(it) == null }
 }
+
+/** 保存登录账号归一化：等价扩展 service-worker.js decideLogin 的 sanitizeText(String(username)).trim()（共享向量 interop/login-account-cases.json） */
+internal fun loginAccount(raw: CharSequence?): String = JsText.trim(sanitizeXmlText(raw?.toString().orEmpty()))
 
 /** 浏览器包名 → 标签名；未知包名直接用包名，至少能看出是哪个应用保存的 */
 internal fun browserTag(packageName: String?): String? {
@@ -142,25 +146,28 @@ internal class BrowserLogin private constructor(
             origin: String, username: CharSequence?, passwords: List<CharSequence?>, browser: String? = null,
         ): BrowserLogin? {
             val first = passwords.firstOrNull() ?: return null
-            if (passwords.size > 2 || first.length !in 1..4096 || first.isBlank()) return null
+            // 密码与扩展 decideLogin 同口径：sanitizeText 剥非法控制字符后保存，剥完为空视为空密码
+            val secret = sanitizeXmlText(first.toString())
+            if (passwords.size > 2 || secret.length !in 1..4096 || secret.isBlank()) return null
             if (passwords.any { it == null || !first.contentEquals(it) }) return null
-            val account = username?.toString()?.trim().orEmpty()
+            val account = loginAccount(username)
             return BrowserLogin(
-                origin, account.takeIf(::validAccount).orEmpty(), CharArray(first.length) { first[it] }, browser,
+                origin, account.takeIf(::validAccount).orEmpty(), CharArray(secret.length) { secret[it] }, browser,
             )
         }
 
-        private fun validAccount(text: String) = text.length in 1..320 && text.none { it.isISOControl() }
+        /** 清洗后只剩长度上限（单端防御）：扩展不限制控制字符（sanitizeText 已剥 C0，C1/DEL/中间制表换行两端都保留） */
+        private fun validAccount(text: String) = text.length in 1..320
     }
 
     fun clear() = password.fill('\u0000')
 
     fun decide(items: List<VaultItem>, account: String, options: BrowserSaveOptions): LoginDecision {
         if (!options.enabled || password.all { it == '\u0000' }) return LoginDecision.Disabled
-        val name = account.trim()
+        val name = loginAccount(account)
         if (!validAccount(name)) return LoginDecision.MissingAccount
         val matches = items.asSequence().filter {
-            !it.deleted && it.type == "password" && it.fields["username"]?.trim() == name &&
+            !it.deleted && it.type == "password" && JsText.trim(it.fields["username"].orEmpty()) == name &&
                 loginOrigin(it.fields["url"], stored = true) == origin
         }.take(2).toList()
         if (matches.isEmpty()) return if (options.create) LoginDecision.Create else LoginDecision.CreateBlocked
@@ -180,7 +187,7 @@ internal class BrowserLogin private constructor(
             LoginDecision.Create -> newItem().apply {
                 title = origin.substringAfter("://")
                 fields["url"] = origin
-                fields["username"] = account.trim()
+                fields["username"] = loginAccount(account)
                 browser?.let { tags = listOf(it) }
             }
             is LoginDecision.Update -> {

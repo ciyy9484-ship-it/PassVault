@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url);
 const fs = require('node:fs');
 const path = require('node:path');
 const fields = require('../src/lib/fields.js');
+const vaultops = require('../src/lib/vaultops.js');
 
 let passed = 0;
 let failed = 0;
@@ -149,6 +150,21 @@ if (originVec) {
   const vec = JSON.parse(fs.readFileSync(originVec, 'utf8'));
   for (const c of vec.cases) {
     eq(fields.loginOrigin(c.raw, c.scheme, c.stored), c.expected, `共享向量 origin ${c.name}`);
+  }
+}
+
+// ---------- 共享向量：登录保存账号归一化（Android BrowserLoginTest 同读 interop/login-account-cases.json） ----------
+// 权威实现是 service-worker.js decideLogin 的 sanitizeText(String(username)).trim()（content.js 提交前已 JS trim 一次）
+
+const accountVec = [
+  path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/login-account-cases.json'),
+  path.resolve('android/app/src/test/resources/interop/login-account-cases.json'),
+].find((p) => fs.existsSync(p));
+ok(!!accountVec, '共享向量 login-account-cases.json 存在');
+if (accountVec) {
+  const vec = JSON.parse(fs.readFileSync(accountVec, 'utf8'));
+  for (const c of vec.cases) {
+    eq(vaultops.sanitizeText(c.raw).trim(), c.expected, `共享向量 loginAccount ${c.name}`);
   }
 }
 

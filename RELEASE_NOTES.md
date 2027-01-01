@@ -1,3 +1,16 @@
+# PassVault v1.17.76
+
+浏览器登录保存账号/密码清洗口径对齐扩展（第 76 轮，G/A）：`BrowserLogin` 改走 `sanitizeXmlText` + `JsText.trim`，修复 BOM/控制字符账号在两端匹配与保存结果不同（Android 重复新建条目、保存带 BOM/控制字符账号；密码控制字符保存原文）。
+
+## 修复
+
+- **登录保存账号/密码清洗口径两端不一致（第 76 轮，G/A 对齐）**：`BrowserLogin.kt` 的 `from`/`decide`/`prepare` 用 Kotlin `trim()`（不剥 BOM、把 U+001C–U+001F 当空白）且不做 `sanitizeText`，扩展 `service-worker.js` 的 `decideLogin` 用 `sanitizeText(String(username)).trim()`（剥 C0 非法控制字符与 U+FFFE/U+FFFF，再 JS trim）。例：账号 `\uFEFFalice@example.com`（已有 `alice@example.com` 条目）扩展判定更新、Android 新建重复条目；账号 `al\u0000ice` 扩展保存 `alice`、Android 判 `MissingAccount`；密码 `pa\u0007ss` 扩展保存 `pass`、Android 保存原文且 `Unchanged` 误判为更新。修复：新增 `loginAccount(raw) = JsText.trim(sanitizeXmlText(raw))`（账号归一化，对齐扩展），`from` 密码先 `sanitizeXmlText` 再存（剥完为空视为空密码），匹配已有条目改 `JsText.trim`（对齐扩展 `String(...).trim()`），`validAccount` 只留长度上限（1..320 单端防御）；新增共享向量 `interop/login-account-cases.json`（36 条，含 BOM/NBSP/U+001C/控制字符/C1/代理对边界）两端同读。
+
+## 测试
+
+- Android 507 → 510 项 0 失败（BrowserLoginTest 新增 login_normalizesAccountAndPasswordLikeExtension / decision_matchesAccountsWithExtensionWhitespaceRules / account_sharedVectorsMatchExtension）；扩展 1643 → 1680（fields 138 → 175：共享向量 36 条 + 存在断言）。
+- 修前红：`BrowserLoginTest.account_sharedVectorsMatchExtension` 失败 `loginAccount(pad-bom) expected:<alice> but was:<\\uFEFFalice>`，`decision_matchesAccountsWithExtensionWhitespaceRules` 失败 `expected:<Update(id=1, ...)> but was:<Create>`；反向验证回退 `loginAccount` 后再红 5 项；修后绿。
+
 # PassVault v1.17.75
 
 浏览器登录 origin 归一化空白口径对齐扩展（第 75 轮，G/A）：`loginOrigin` 改 `JsText.trim` + JS 控制字符集，修复 BOM/U+001C 前后缀的 URL 两端结果不同（扩展剥 BOM、拒绝 U+001C；Android 相反）。
