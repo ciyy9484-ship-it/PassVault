@@ -1,3 +1,23 @@
+# PassVault v1.17.73
+
+复制密码后 CJ 输入法等立即显示剪贴板内容 + 条目可绑定应用并显示应用图标（第 70 轮用户需求）；合并第 68/69 轮 KDBX 跨端语义对齐修复（类型判定 / 图片 id / 顶层数字 / PV_Data 非字符串 / 旧版 _pvEntries）。
+
+## 新功能
+
+- **条目绑定应用 + 应用图标（第 70 轮）**：编辑条目新增「绑定应用」卡片，从已安装应用列表（图标 + 名称 + 包名，支持搜索）选择应用；绑定后详情页显示应用图标与名称（点击打开应用）、密码列表左侧显示应用图标。包名存 `fields["androidPackage"]`，与自动填充的严格包绑定同一字段——自动填充选择页「已绑定到此应用」分组与解锁后唯一匹配自动填充直接生效；随 KDBX `PV_Data` 跨端同步（扩展端保留字段）。
+
+## 修复
+
+- **复制密码后输入法剪贴板不立即显示（第 70 轮用户反馈）**：`copySensitive` 给剪贴板打了 `EXTRA_IS_SENSITIVE` 敏感标记，Android 13+ 输入法（CJ 输入法等）默认不把敏感剪贴板内容放进剪贴板面板/历史，要过一会才出现。修复：默认不再标记敏感内容（输入法立即显示），45 秒自动清除不变；「设置 → 安全 → 剪贴板」新增「复制时标记为敏感内容」开关（默认关），需要隐藏系统剪贴板预览时可手动开启。
+- **KDBX 类型判定 / 图片 id / pvault 顶层数字两端不一致（第 68 轮）**：无 `PV_Type` 时 Android 类型判定补 UserName 空条件；笔记图片 id 提取改 `JsText.JS_WS` + `JsText.trim`；`.pvault` 顶层数字改 `JsText.trim`（共享向量 kdbx-type 7 条 / note-image 13 条 / pvault-top 41 条）。
+- **KDBX PV_Data 非字符串 / 顶层非对象两端不一致（第 69 轮）**：Android `KdbxVault.parsePvData` 改 JsonElement 宽容解析（对齐扩展 `JSON.parse || {}` + JS `String(v)`；数组/字符串按 JS Object.keys 索引键、null 跳过、数字走 JS Number::toString），`_pvNoteOrder` 改 JS Number + trunc；扩展 decode 值统一 `String(v)`。
+- **旧版 PV_Data._pvEntries 自定义字段扩展 decode 未迁移（第 69 轮）**：扩展 `parseLegacyEntries` 对齐 Android `List<FieldEntry>` 解码规则；Android legacy key 空白判定改 `JsText.isBlank`。
+
+## 测试
+
+- Android 单测 505 项 0 失败（+7：KdbxVaultTest 共享向量 kdbx-pvdata 33 条、AppBindingsTest 4 项、ClipSensitiveTagTest 2 项）；扩展 1583 项 0 失败（kdbx-roundtrip 262，共享向量 kdbx-pvdata 33 条两端同读）。
+- 反向验证：Android 回退 KdbxVault.kt → `shared kdbx pvdata vector FAILED 1`；扩展回退 kdbx.js → step18 断言失败。
+
 # PassVault v1.17.72
 
 WebDAV 服务器地址校验对齐扩展对首尾 C0 控制字符的处理（第 67 轮，G/A）：`UrlPolicy.error` 在校验前剥离首尾 C0 控制字符（U+0000–U+0020），与扩展 `new URL()`（WHATWG 解析前剥离 leading/trailing C0 control or space）一致；`UrlPolicy.normalize` 仍保留原样（与扩展 `WebDavClient` 一致）。

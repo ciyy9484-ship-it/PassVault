@@ -13,6 +13,11 @@
       2) <package> 规则：保留已知浏览器，便于自检卡在包可见性受限时仍能读到绑定状态。
     -->
     <queries>
+        <!-- 绑定应用功能：列出可启动应用（名称 + 图标） -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.BROWSABLE" />

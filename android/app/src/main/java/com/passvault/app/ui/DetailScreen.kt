@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -47,10 +48,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
+import com.passvault.app.data.AppBindings
 import com.passvault.app.data.JsText
 import com.passvault.app.data.VaultItem
 import top.yukonga.miuix.kmp.basic.Button
@@ -394,6 +397,32 @@ private fun SheetContent(
                 )
             }
             VaultAction(VaultIcon.Trash, "删除条目", tint = vaultPalette().danger, onClick = onRequestDelete)
+        }
+        // 绑定应用：图标 + 应用名（点击打开应用）
+        AppBindings.packageOf(item)?.let { pkg ->
+            val appCtx = androidx.compose.ui.platform.LocalContext.current
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button) {
+                        if (!AppBindings.launch(appCtx, pkg)) App.toast("无法打开应用")
+                    }
+                    .padding(vertical = 6.dp, horizontal = 2.dp),
+            ) {
+                BoundAppIcon(pkg, size = 26.dp)
+                Text(
+                    AppBindings.labelOf(appCtx, pkg),
+                    fontSize = 14.sp,
+                    color = vaultPalette().accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                )
+                VaultGlyph(VaultIcon.Next, vaultPalette().muted, Modifier.size(14.dp))
+            }
         }
         // 字段行
         rows.forEach { r ->

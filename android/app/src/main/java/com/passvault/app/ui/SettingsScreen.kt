@@ -625,6 +625,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         VaultCard(modifier = Modifier.fillMaxWidth()) {
                             val clipOptions = Prefs.CLIP_CLEAR_OPTIONS
                             var clipSec by remember { mutableIntStateOf(Prefs.clipClearSec(ctx)) }
+                            var clipSensitive by remember { mutableStateOf(Prefs.clipSensitiveTag(ctx)) }
                             VaultDropdown(
                                 title = "敏感内容自动清除",
                                 summary = "复制密码 / 验证码后，到时自动清空剪贴板",
@@ -633,6 +634,15 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                 onSelectedIndexChange = {
                                     clipSec = clipOptions[it]
                                     Prefs.setClipClearSec(ctx, clipSec)
+                                },
+                            )
+                            VaultSwitch(
+                                title = "复制时标记为敏感内容",
+                                summary = "开启后系统剪贴板预览隐藏内容，部分输入法（如 CJ 输入法）不会立即显示；默认关闭，复制密码后输入法立即可用",
+                                checked = clipSensitive,
+                                onCheckedChange = {
+                                    clipSensitive = it
+                                    Prefs.setClipSensitiveTag(ctx, it)
                                 },
                             )
                         }

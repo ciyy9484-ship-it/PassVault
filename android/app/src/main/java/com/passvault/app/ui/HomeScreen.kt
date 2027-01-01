@@ -934,6 +934,17 @@ private fun SiteInitial(title: String, colors: HomePalette) {
 private fun AccountRow(item: VaultItem, dataVersion: Int) {
     val colors = homePalette()
     val favicon = rememberFavicon(item.fields["url"], item.fields["address"], item.fields["host"])
+    // 绑定了应用（fields["androidPackage"]）的条目：左侧显示应用图标（异步加载，不阻塞列表滚动）
+    val boundPkg = remember(item, dataVersion) { com.passvault.app.data.AppBindings.packageOf(item) }
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
+    var appIcon by remember(boundPkg) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(boundPkg) {
+        if (boundPkg != null) {
+            appIcon = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.passvault.app.data.AppBindings.iconOf(appCtx, boundPkg)
+            }
+        }
+    }
     // 副标题同扩展列表 item.summary：itemSummary（password/panel 摘要已 trim 并回退，不再单独取 username 原值）
     val sub = remember(item, dataVersion) { itemSummary(item) }
     Row(
@@ -942,7 +953,9 @@ private fun AccountRow(item: VaultItem, dataVersion: Int) {
             .clickable(onClickLabel = "查看详情") { App.detailId = item.id }
             .heightIn(min = 74.dp).padding(start = 13.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
     ) {
-        SiteIcon(icon = favicon, size = 42.dp) { SiteInitial(item.title, colors) }
+        val boundIcon = appIcon
+        if (boundIcon != null) SiteIcon(icon = boundIcon, size = 42.dp) {}
+        else SiteIcon(icon = favicon, size = 42.dp) { SiteInitial(item.title, colors) }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // 标题回退同扩展 `item.title || '未命名'`：仅空串回退，空白标题原样显示

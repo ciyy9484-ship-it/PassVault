@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passvault.app.App
 import com.passvault.app.Screen
+import com.passvault.app.data.AppBindings
 import com.passvault.app.data.FieldEntry
 import com.passvault.app.data.JsText
 import com.passvault.app.data.KdbxVault
@@ -167,6 +168,7 @@ fun EditScreen() {
     var genTarget by remember { mutableStateOf<String?>(null) }
     var typePickerExpanded by remember { mutableStateOf(false) }
     var showTagSheet by remember { mutableStateOf(false) }
+    var showAppPicker by remember { mutableStateOf(false) }
 
     // 扫码返回：并入草稿，用户点保存才写入条目
     LaunchedEffect(Unit) {
@@ -442,6 +444,42 @@ fun EditScreen() {
                 else androidx.compose.ui.text.TextStyle(fontSize = 15.sp),
             )
 
+            // 绑定应用：包名存 fields["androidPackage"]（自动填充严格包绑定同一字段），详情/列表显示应用图标
+            val boundPkg = AppBindings.normalize(fields[AppBindings.FIELD_PACKAGE])
+            VaultCard(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                ) {
+                    if (boundPkg != null) {
+                        BoundAppIcon(boundPkg, size = 34.dp)
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(
+                                AppBindings.labelOf(androidx.compose.ui.platform.LocalContext.current, boundPkg),
+                                fontSize = 14.sp,
+                                color = vaultPalette().text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                boundPkg,
+                                fontSize = 11.sp,
+                                color = vaultPalette().muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        VaultAction(VaultIcon.Clear, "清除绑定") {
+                            fields.remove(AppBindings.FIELD_PACKAGE)
+                            App.markActivity()
+                        }
+                    } else {
+                        Text("未绑定应用", fontSize = 13.sp, color = vaultPalette().muted, modifier = Modifier.weight(1f))
+                    }
+                    VaultAction(VaultIcon.Add, "选择应用") { showAppPicker = true }
+                }
+            }
+
             if (type == "note") {
                 // 编辑 / 预览 切换
                 Row(
@@ -696,6 +734,17 @@ fun EditScreen() {
             onSave = { picked ->
                 tags = picked.joinToString(", ")
                 showTagSheet = false
+            },
+        )
+    }
+    if (showAppPicker) {
+        AppPickerDialog(
+            current = AppBindings.normalize(fields[AppBindings.FIELD_PACKAGE]),
+            onDismiss = { showAppPicker = false },
+            onPick = { pkg ->
+                if (pkg == null) fields.remove(AppBindings.FIELD_PACKAGE) else fields[AppBindings.FIELD_PACKAGE] = pkg
+                App.markActivity()
+                showAppPicker = false
             },
         )
     }

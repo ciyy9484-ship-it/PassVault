@@ -30,6 +30,7 @@ object Prefs {
     private const val K_PASSWORD_SORT = "password_sort"
     private const val K_TAG_ORDER = "tag_order"
     private const val K_CLIP_CLEAR_SEC = "clip_clear_sec"
+    private const val K_CLIP_SENSITIVE = "clip_sensitive_tag"
     private const val K_CLIP_PENDING = "clip_pending_until" // 待清除的敏感剪贴板触发时刻（单调时钟毫秒）
     private const val K_SYNC_PASS = "sync_pass" // 同步库密码（加密 WebDAV 上的 KDBX），Keystore wrap 后 Base64
     private const val K_BW_SERVER = "bw_server"
@@ -88,6 +89,19 @@ object Prefs {
 
     fun setClipClearSec(ctx: Context, sec: Int) =
         sp(ctx).edit().putInt(K_CLIP_CLEAR_SEC, ClipClear.clearSec(sec)).apply()
+
+    /**
+     * 复制敏感内容时是否给剪贴板打 EXTRA_IS_SENSITIVE 标记。默认关：
+     * 带标记的内容在 Android 13+ 输入法（如 CJ 输入法）剪贴板面板里不会立即显示，用户反馈要等一会才出现。
+     */
+    fun clipSensitiveTag(ctx: Context): Boolean = clipSensitiveTagFrom(sp(ctx))
+
+    fun setClipSensitiveTag(ctx: Context, on: Boolean) = setClipSensitiveTagTo(sp(ctx), on)
+
+    internal fun clipSensitiveTagFrom(sp: SharedPreferences): Boolean = sp.getBoolean(K_CLIP_SENSITIVE, false)
+
+    internal fun setClipSensitiveTagTo(sp: SharedPreferences, on: Boolean) =
+        sp.edit().putBoolean(K_CLIP_SENSITIVE, on).apply()
 
     /** 待清除的敏感剪贴板触发时刻（SystemClock.elapsedRealtime 毫秒，0=无记录） */
     fun clipPendingUntil(ctx: Context): Long = sp(ctx).getLong(K_CLIP_PENDING, 0L)
