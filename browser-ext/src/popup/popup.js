@@ -2,6 +2,7 @@ import '../lib/totp.js';
 import '../lib/markdown.js';
 import '../lib/pwgen.js';
 import '../lib/types.js';
+import '../lib/vaultops.js';
 
 (function () {
   'use strict';
@@ -1070,15 +1071,9 @@ import '../lib/types.js';
 
   // ---------- 关联标签面板（对齐 Android TagPickerSheet） ----------
 
-  /** 标签输入清洗：按逗号/分号/冒号（中英文）拆分，去控制字符、trim、去重（对齐 Android TagOrder.parseInput） */
+  /** 标签输入清洗：走 vaultops.parseTagInput（与 Android TagOrder.parseInput 同一口径，共享向量 interop/tag-cases.json） */
   function parseTagInput(raw) {
-    const out = [];
-    const clean = String(raw == null ? '' : raw).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
-    for (const part of clean.split(/[,，;；:：]/)) {
-      const tag = part.trim();
-      if (tag && !out.includes(tag)) out.push(tag);
-    }
-    return out;
+    return PV.vaultops.parseTagInput(raw);
   }
 
   function parseTags(text) {

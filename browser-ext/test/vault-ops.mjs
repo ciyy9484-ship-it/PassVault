@@ -408,6 +408,14 @@ async function main() {
     assert(!fields2.history.includes('"old":null'), 'recordPasswordHistory old=null 省略 old 键：' + fields2.history);
   }
 
+  // 标签输入清洗（与 Android TagOrderTest 同读共享向量 interop/tag-cases.json）
+  const tagCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/tag-cases.json', 'utf8'));
+  assert(Array.isArray(tagCases) && tagCases.length >= 12, 'tag 共享向量条数：' + (tagCases && tagCases.length));
+  for (const tc of tagCases) {
+    const got = vaultops.parseTagInput(tc.raw);
+    assert(JSON.stringify(got) === JSON.stringify(tc.tags), 'tag 共享 ' + tc.name + ' => ' + JSON.stringify(got));
+  }
+
   // item 级畸形类型规范化（与 Android InteropPvaultTest 同读共享向量 interop/pvault-item-cases.json）
   const itemCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/pvault-item-cases.json', 'utf8'));
   assert(Array.isArray(itemCases) && itemCases.length >= 25, '.pvault item 级共享向量条数：' + (itemCases && itemCases.length));

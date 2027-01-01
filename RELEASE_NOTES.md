@@ -1,3 +1,16 @@
+# PassVault v0.4.52
+
+标签输入清洗对齐 Android（第 61 轮，G/A）：`parseTagInput` 抽到 `vaultops` 导出作为单一实现（popup 委托调用），拆分/去控制字符/JS trim/去空/去重口径与 Android `TagOrder.parseInput` 一致，两端同读共享向量。
+
+## 修复
+
+- **标签输入清洗空白口径两端不一致（第 61 轮，G/A）**：Android `TagOrder.parseInput` 用 Kotlin `trim`（BOM U+FEFF 不算空白），扩展 `popup.js` `parseTagInput` 用 JS `trim`（BOM 算空白）→ 同一输入 `"﻿tag﻿"` 扩展得 `tag`、Android 保留 BOM；`TagOrder.ordered` 的 `isNotBlank` 对 BOM-only 标签也保留而扩展 `listAllTags` 过滤。修复：`parseTagInput(raw)` 移到 `vaultops.js` 导出（去控制字符 → 按 `[,，;；:：]` 拆分 → JS trim → 去空 → 去重），`popup.js` 的 `parseTagInput` 改为委托 `PV.vaultops.parseTagInput`；Android `TagOrder.parseInput`/`ordered` 改用 `JsText.trim`/`JsText.isBlank`，`EditScreen` 4 处标签文本解析改用 `TagOrder.parseInput(tags)`（与扩展同分隔符/同 trim/同去重）。
+
+## 测试
+
+- 新增共享向量 `android/app/src/test/resources/interop/tag-cases.json` 13 条（BOM/NBSP/全角空格/U+001C/分号冒号/去重等，两端同读）：扩展 `vault-ops` +14（274 → 288），9 套件 1212 → 1226 全通过；Android `TagOrderTest` 新增 `shared tag vector matches extension parseTagInput`（482 → 483）。
+- 反向验证：回退 `TagOrder.kt` → 新测试 FAILED（BOM 包裹用例 `expected:<[tag]> but was:<[﻿tag﻿]>`）；恢复后 483 全绿。
+
 # PassVault v0.4.51
 
 密码修改历史两端对齐（对齐 Android）：旧密码为空的条目首次设置密码不再写「修改密码」历史；`old` 为 null 时序列化省略该键，与 Android `History.encode` 一致。

@@ -158,6 +158,20 @@
     return out;
   }
 
+  /**
+   * 标签输入清洗（对齐 Android TagOrder.parseInput，共享向量 interop/tag-cases.json）：
+   * 去控制字符 → 按中英文逗号/分号/冒号拆分 → JS trim → 去空 → 去重。
+   */
+  function parseTagInput(raw) {
+    const out = [];
+    const clean = sanitizeText(raw);
+    for (const part of clean.split(/[,，;；:：]/)) {
+      const tag = part.trim();
+      if (tag && !out.includes(tag)) out.push(tag);
+    }
+    return out;
+  }
+
   // 纯文本标准字段写入 KDBX XML，Android 端 kotpass 会 trim 两端空白：扩展端保存时同样 trim
   const PLAIN_TEXT_KEYS = ['username', 'url', 'notes', 'content'];
 
@@ -396,6 +410,7 @@
   const api = {
     sanitizeText,
     cleanTags,
+    parseTagInput,
     trimPlainFields,
     cleanFields,
     normalizeVaultTop,
