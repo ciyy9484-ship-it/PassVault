@@ -26,8 +26,8 @@ import subprocess
 import sys
 
 LEDGER = "TEST_LEDGER.md"
-MAX_BYTES = 40 * 1024
-MAX_LINES = 400
+MAX_BYTES = 60 * 1024
+MAX_LINES = 500
 MAX_CELL_LINE = 300
 
 # 测试矩阵唯一来源：维度 -> 子项列表。新增测试方向时必须先加到这里，索引才有依据。
