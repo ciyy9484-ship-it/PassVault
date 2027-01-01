@@ -1,3 +1,17 @@
+# PassVault v0.4.60
+
+第 91 轮：主题（深色模式）跟随用户「外观与主题」偏好 —— options 设置页与网页注入浮层对齐 Android 全局 ThemeMode。
+
+## 修复
+
+- **options 设置页不跟随「外观与主题」设置（第 91 轮，A 跨端对比 + 浏览器 e2e 复现）**：popup 支持 跟随系统/浅色/深色（`prefs.theme`）并即时应用，但 options 页只有 `@media (prefers-color-scheme: dark)`、不读用户偏好 → 用户选「深色」而系统浅色时 options 仍浅色（选「浅色」系统深色时仍深色）；Android 的深浅模式（`App.themeMode`）全应用生效。现 options 页启动时 `pv:prefs-get` 取偏好设 `html[data-theme]`，并监听 `chrome.storage.onChanged` 实时跟随；CSS 深色块改 `:root:not([data-theme="light"])` + `:root[data-theme="dark"]`。
+- **网页注入浮层（候选面板/保存条/强度条）不跟随「外观与主题」设置（第 91 轮，A 跨端对比 + e2e 复现）**：content script 的 closed shadow DOM 样式只用 `@media (prefers-color-scheme: dark)`、不读 `prefs.theme` → 用户强制深色时浮层仍白色，强制浅色而系统深色时浮层仍深色。现 content script 启动时 `pv:prefs-get` 取偏好并监听 `chrome.storage.onChanged` 与 `matchMedia` 变化，host 设 `data-theme`，深色规则改 `:host([data-theme="dark"]) …`。
+
+## 测试
+
+- 扩展 1778 → 1789 项 0 失败（browser-e2e 94 → 105：新增 [7b] 主题一致性 11 断言，覆盖 options 页与网页浮层在 系统浅色+用户深色 / 系统深色+用户浅色 / 跟随系统深浅 下的配色）。
+- 反向验证：回退 content.js / options.html / options.js 三个文件 → browser-e2e [7b] 4 失败（options 页与浮层不跟随用户强制深浅色）；恢复后 105 项全绿。
+
 # PassVault v1.17.86
 
 第 90 轮：动态码分类空白 TOTP 密钥口径对齐扩展（Android）。

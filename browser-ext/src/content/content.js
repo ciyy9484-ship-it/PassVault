@@ -30,6 +30,7 @@ import '../lib/pwgen.js';
     activeKind: null,
     matches: [],
     locked: false,
+    themePref: 'system',
     searchResults: null,
     searchQuery: '',
     totpTimer: null,
@@ -416,24 +417,22 @@ import '../lib/pwgen.js';
     .pv-strength-label { color: #555555; }
     .pv-gen-btn { border: none; background: #3482ff; color: #ffffff; border-radius: 7px; padding: 4px 8px; font-size: 12px; font-family: inherit; cursor: pointer; }
     .pv-gen-btn:hover { filter: brightness(0.96); }
-    @media (prefers-color-scheme: dark) {
-      .pv-panel, .pv-savebar {
-        background: #1e1e1e;
-        color: #f2f2f2;
-        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
-      }
-      .pv-brand, .pv-item-title, .pv-savebar-head, .pv-savebar-site { color: #f2f2f2; }
-      .pv-search input { background: #2a2a2a; color: #f2f2f2; }
-      .pv-item:hover, .pv-item:focus { background: #2a2a2a; }
-      .pv-badge { background: #173326; color: #3ddc97; }
-      .pv-btn { background: #2a2a2a; color: #f2f2f2; }
-      .pv-toast { background: #f2f2f2; color: #1a1a1a; }
-      .pv-savebar-msg { color: #3ddc97; }
-      .pv-savebar-msg.error { color: #ff6b6f; }
-      .pv-strength { background: #1e1e1e; border-color: rgba(255, 255, 255, 0.12); color: #f2f2f2; }
-      .pv-meter-seg { background: #3a3a3a; }
-      .pv-strength-label { color: #b0b0b0; }
+    :host([data-theme="dark"]) .pv-panel, :host([data-theme="dark"]) .pv-savebar {
+      background: #1e1e1e;
+      color: #f2f2f2;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
     }
+    :host([data-theme="dark"]) .pv-brand, :host([data-theme="dark"]) .pv-item-title, :host([data-theme="dark"]) .pv-savebar-head, :host([data-theme="dark"]) .pv-savebar-site { color: #f2f2f2; }
+    :host([data-theme="dark"]) .pv-search input { background: #2a2a2a; color: #f2f2f2; }
+    :host([data-theme="dark"]) .pv-item:hover, :host([data-theme="dark"]) .pv-item:focus { background: #2a2a2a; }
+    :host([data-theme="dark"]) .pv-badge { background: #173326; color: #3ddc97; }
+    :host([data-theme="dark"]) .pv-btn { background: #2a2a2a; color: #f2f2f2; }
+    :host([data-theme="dark"]) .pv-toast { background: #f2f2f2; color: #1a1a1a; }
+    :host([data-theme="dark"]) .pv-savebar-msg { color: #3ddc97; }
+    :host([data-theme="dark"]) .pv-savebar-msg.error { color: #ff6b6f; }
+    :host([data-theme="dark"]) .pv-strength { background: #1e1e1e; border-color: rgba(255, 255, 255, 0.12); color: #f2f2f2; }
+    :host([data-theme="dark"]) .pv-meter-seg { background: #3a3a3a; }
+    :host([data-theme="dark"]) .pv-strength-label { color: #b0b0b0; }
   `;
 
   function ensureRoot() {
@@ -450,7 +449,19 @@ import '../lib/pwgen.js';
     shadow.appendChild(layer);
     document.documentElement.appendChild(host);
     state.root = { host, shadow, layer };
+    applyTheme();
     return state.root;
+  }
+
+  function resolveDark(pref) {
+    if (pref === 'dark') return true;
+    if (pref === 'light') return false;
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+
+  function applyTheme() {
+    if (!state.root || !state.root.host) return;
+    state.root.host.dataset.theme = resolveDark(state.themePref) ? 'dark' : 'light';
   }
 
   function toast(text) {
@@ -1068,6 +1079,27 @@ import '../lib/pwgen.js';
     }
     return false;
   });
+
+  // 主题偏好：跟随 popup「外观与主题」（system/light/dark），系统切换时同步
+  send({ type: 'pv:prefs-get' }).then((r) => {
+    if (r && r.ok && r.prefs) {
+      state.themePref = r.prefs.theme || 'system';
+      applyTheme();
+    }
+  });
+  try {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    if (mq && mq.addEventListener) mq.addEventListener('change', applyTheme);
+  } catch (_) {}
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes.pvPrefs) {
+        const prefs = changes.pvPrefs.newValue || {};
+        state.themePref = prefs.theme || 'system';
+        applyTheme();
+      }
+    });
+  } catch (_) {}
 
   // 页面加载后检查是否有跨页面跳转带来的待保存登录
   setTimeout(() => {

@@ -169,5 +169,26 @@
     }
   });
 
+  // 主题：跟随 popup「外观与主题」偏好（system/light/dark），未设置时跟随系统
+  function applyTheme(pref) {
+    if (pref === 'dark' || pref === 'light') document.documentElement.dataset.theme = pref;
+    else delete document.documentElement.dataset.theme;
+  }
+
+  async function initTheme() {
+    const r = await send({ type: 'pv:prefs-get' });
+    if (r && r.ok && r.prefs) applyTheme(r.prefs.theme || 'system');
+  }
+
+  if (chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes.pvPrefs) {
+        const prefs = changes.pvPrefs.newValue || {};
+        applyTheme(prefs.theme || 'system');
+      }
+    });
+  }
+
   loadConfig().then(refreshStatus);
+  initTheme();
 })();

@@ -1311,6 +1311,105 @@ async function main() {
       p.close();
     }
 
+    console.log('[7b] 主题一致性：用户强制深/浅色时 options 页与网页浮层跟随（对齐 Android 全局 ThemeMode）');
+    {
+      const setThemePref = async (pref) => {
+        const r = await options.eval(
+          `new Promise((resolve) => chrome.runtime.sendMessage({ type: 'pv:prefs-save', prefs: { theme: ${JSON.stringify(pref)} } }, resolve))`,
+        );
+        await sleep(500);
+        return r;
+      };
+      const optState = async () =>
+        options.eval(
+          `JSON.stringify({ bg: getComputedStyle(document.body).backgroundColor, theme: document.documentElement.dataset.theme || '' })`,
+        );
+      const panelStyle = async (tab) => {
+        const root = await pierceDoc(tab);
+        const panel = findNode(root, (n) => hasClass(n, 'pv-panel'));
+        if (!panel) return '';
+        const resolved = await tab.send('DOM.resolveNode', { nodeId: panel.nodeId });
+        const st = await tab.send('Runtime.callFunctionOn', {
+          objectId: resolved.object.objectId,
+          functionDeclaration:
+            'function() { const s = getComputedStyle(this); return JSON.stringify({ bg: s.backgroundColor, color: s.color }); }',
+          returnByValue: true,
+        });
+        return st.result.value;
+      };
+      const clickSel = async (tab, sel) => {
+        const r = JSON.parse(
+          await tab.eval(
+            `(() => { const e = document.querySelector('${sel}'); const r = e.getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`,
+          ),
+        );
+        await tab.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+        await tab.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+      };
+
+      // options 页也跟随系统媒体查询（headless 默认浅色，显式指定避免依赖环境）
+      await options.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+      // 系统浅色 + 用户强制深色
+      const r1 = await setThemePref('dark');
+      assert(!!(r1 && r1.ok), '设置主题偏好为深色');
+      const optDark = await optState();
+      assert(
+        optDark === JSON.stringify({ bg: 'rgb(18, 18, 18)', theme: 'dark' }),
+        'options 页跟随用户强制深色（系统浅色）：' + optDark,
+      );
+      const tpage = await openTab('http://127.0.0.1:' + SITE_PORT + '/');
+      await tpage.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+      await sleep(900);
+      await clickSel(tpage, '#password');
+      await sleep(1200);
+      const panelDark = await panelStyle(tpage);
+      assert(
+        panelDark === JSON.stringify({ bg: 'rgb(30, 30, 30)', color: 'rgb(242, 242, 242)' }),
+        '网页浮层跟随用户强制深色（系统浅色）：' + panelDark,
+      );
+
+      // 系统深色 + 用户强制浅色
+      await options.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+      const r2 = await setThemePref('light');
+      assert(!!(r2 && r2.ok), '设置主题偏好为浅色');
+      const optLight = await optState();
+      assert(
+        optLight === JSON.stringify({ bg: 'rgb(247, 247, 247)', theme: 'light' }),
+        'options 页跟随用户强制浅色（系统深色）：' + optLight,
+      );
+      await tpage.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+      await sleep(500);
+      const panelLight = await panelStyle(tpage);
+      assert(
+        panelLight === JSON.stringify({ bg: 'rgb(255, 255, 255)', color: 'rgb(26, 26, 26)' }),
+        '网页浮层跟随用户强制浅色（系统深色）：' + panelLight,
+      );
+
+      // 跟随系统：系统深色 → 深色，系统浅色 → 浅色
+      const r3 = await setThemePref('system');
+      assert(!!(r3 && r3.ok), '设置主题偏好为跟随系统');
+      const optSysDark = await optState();
+      assert(optSysDark === JSON.stringify({ bg: 'rgb(18, 18, 18)', theme: '' }), 'options 页跟随系统深色：' + optSysDark);
+      await sleep(300);
+      const panelSysDark = await panelStyle(tpage);
+      assert(
+        panelSysDark === JSON.stringify({ bg: 'rgb(30, 30, 30)', color: 'rgb(242, 242, 242)' }),
+        '网页浮层跟随系统深色：' + panelSysDark,
+      );
+      await tpage.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+      await sleep(500);
+      const panelSysLight = await panelStyle(tpage);
+      assert(
+        panelSysLight === JSON.stringify({ bg: 'rgb(255, 255, 255)', color: 'rgb(26, 26, 26)' }),
+        '网页浮层跟随系统浅色：' + panelSysLight,
+      );
+      await options.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+      await sleep(300);
+      const optSysLight = await optState();
+      assert(optSysLight === JSON.stringify({ bg: 'rgb(247, 247, 247)', theme: '' }), 'options 页跟随系统浅色：' + optSysLight);
+      tpage.close();
+    }
+
     options.close();
     popup.close();
     page.close();
