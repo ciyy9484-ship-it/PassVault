@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-01 17:22 (+08:00)
+更新时间：2027-01-01 17:58 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,7 +10,8 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
-| 2027-01-01 16:51–17:20 | 第 76 轮 | 按建议 G/C+自选 ◐ I：A/G 登录保存账号/密码清洗对齐扩展（sanitizeXmlText+JsText.trim，共享向量 login-account 36 条，反向红 1）；G 同条目冲突 r54 备注 +r76-local/+r76-ext 远端胜 mergeOk=true；C 冷启动 4 文本→解锁 77 项；I Chromium 填充 r63u/•；J v1.17.76 | 修 1（v1.17.76）；round-20270101-1655/ |
+| 2027-01-01 17:22–17:58 | 第 77 轮 | 按建议 G/D+自选 ◐ F：A/B Bitwarden API 拉取字段清洗对齐 JSON 导入/扩展（JsText.isBlank+文件夹非空串，双路径一致，反向红 1）；D 实测发现保存失败横幅不清除并修复（syncStatusAfterLocalSave，反向红 1）；G 不同条目合并 mergeOk=true；D 只读 chmod555/755；F 导出落盘 777；J v1.17.77+v1.17.78 | 修 2（v1.17.77+v1.17.78）；round-20270101-1722/ |
+| 2027-01-01 16:51–17:20 | 第 76 轮 |
 | 2027-01-01 16:22–16:50 | 第 75 轮 |
 | 2027-01-01 15:46–16:28 | 第 74 轮 | 按建议 G/D+自选 ◐ I：A/G 自动填充字段分类空白口径对齐扩展（JsText.JS_WS/trim + 共享向量 field-classify 28 条，反向红 1）；G .pvault 31455B 94 items 往返 idem=true；D mock 断网/恢复 2448ms/503/清除回本地；I 深色+字体 1.5 77 项→恢复；J v1.17.74 | 修 1（v1.17.74）；round-20270101-1546/ |
 | 2027-01-01 15:15–15:50 | 第 73 轮 | 按建议 G/C+自选 ◐ I：G 导出→导入→再导出字段一致（设备 17069B 94 items→扩展 15621B idem→推回导入→再导出 17069B fieldsIdentical=true 二进制/androidPackage 保留）；C 扩展全量 1585（[8.8] 重载恢复）；I 横屏 1600x900/420 77 项→恢复；J 无修复不发版 | 无新 bug；round-20270101-1535/ |
@@ -18,12 +19,13 @@
 | 2027-01-01 14:36–14:55 | 第 71 轮 | 按建议 G/D+自选 ◐ F：.pvault 导入 items 数组元素扩展保留/Android 丢弃两端不一致（扩展 filter 排除数组，向量 pvault-weird 加 [1,2]/[]）；G 设备导出 .pvault 31455B 94 items→扩展 pvlt 解密 androidPackage 保留→加密推回导入；D mock 断网/恢复/503/清除；F TOTP 243664=扩展；J 不发版（1/3） | 修 1（未发版）；round-20270101-1442/ |
 | 2027-01-01 14:05–14:50 | 第 70 轮 | 用户需求：①复制密码后 CJ 输入法剪贴板不立即显示（根因 EXTRA_IS_SENSITIVE → 默认不打标记+设置开关，单测 2）；②新功能绑定应用显示图标（AppBindings/AppPicker，编辑/详情/首页，单测 4）；r70-app 绑定设置 94 items 往返 idem=true；J v1.17.73 | 修 1+新功能 1（v1.17.73）；round-20270101-1417/ |
 | 2027-01-01 13:50–14:30 | 第 69 轮 | 按建议 G/C+自选 ◐ I：PV_Data 非字符串/顶层非对象/_pvNoteOrder 解析两端对齐（Android parsePvData+扩展 String(v)；共享向量 kdbx-pvdata 33 条，反向红 1/1）；旧版 _pvEntries 扩展迁移；G 设备导出 93 items 往返 idem=true；C 冷启动 76 项；I Chromium 填充 r63u；J 不发版（2/3） | 修 2（未发版）；round-20270101-1350/ |
-| 2027-01-01 13:17–13:40 | 第 68 轮 | 按建议 G/C+超期回归 F/H+自选 ◐ I：KDBX 类型判定/图片 id/pvault 顶层数字语义契约迁移对齐扩展（共享向量 kdbx-type 7 条/note-image 13 条/pvault-top 36→41，反向红 3）；G 同条目冲突远端胜 mergeOk=true；C 解锁连点 3 次 76 项；F lock_min=1 后台 81s 锁屏；I 深色+字体 1.5；H 2000 条基准同量级；J 不发版（累积 1/3） | 修 3（未发版）；round-20270101-1317/ |
 
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
-| 登录保存账号/密码清洗两端不一致：BOM 账号同名扩展判更新、Android 新建重复；NUL 账号扩展存剥后值、Android MissingAccount；密码控制字符 Android 存原文、Unchanged 误判 Update | BrowserLogin 用 Kotlin trim 无 sanitizeText；改 loginAccount=JsText.trim(sanitizeXmlText)+密码 sanitizeXmlText+匹配 JsText.trim+去ISO；向量 login-account 36 条同读，反向红 1 | 3280b9c | v1.17.76 |
+| Bitwarden API 拉取与 JSON 导入清洗不一致：BOM-only 身份/字段 API 保留 JSON 丢弃；expYear BOM/expMonth U+001C API 有效期 BOM；U+001C 文件夹名 API 丢弃 JSON 留 tag | BwImport 用 Kotlin isNullOrBlank（不剥 BOM 剥 U+001C）；改 JsText.isBlank+文件夹 isNullOrEmpty/非空 tag+folderId isNotEmpty；BwImportMappingTest 双路径一致，反向红 1 | 7b43038 | v1.17.77 |
+| 本地保存失败横幅不随成功保存清除：chmod 555 新建失败后横幅一直显示，chmod 755 编辑保存成功仍显示「本地保存失败：…」误导用户 | App.persist 只在 catch 设 syncStatus、成功路径不重置；新增 syncStatusAfterLocalSave + App.idleSyncStatus()（解锁/清除 WebDAV/恢复成功共用），成功保存恢复常规状态；反向红 1 | 75c5d79 | v1.17.78 |
+| 登录保存账号/密码清洗两端不一致
 | 登录 origin 空白口径两端不一致
 | 自动填充字段分类空白口径两端不一致：signals/autocomplete/inputType 含 NBSP/BOM/U+001C 时扩展识别为 otp/username/password、Android 返回 null | classifyField 用 Java \s（仅 ASCII）+ Kotlin trim（不剥 BOM、把 U+001C–1F 当空白）+ 只按空格/TAB 拆 autocomplete；改 JsText.JS_WS/JsText.trim；共享向量 field-classify 28 条两端同读，反向红 1 | 5aacf69 | v1.17.74 |
 | 浏览器扩展笔记图片显示「（图片 xxx 未找到二进制）」（用户反馈） | markdown.js 渲染 ![](monica-image://<id>) 用 replace(/[^A-Za-z0-9_-]/g,'') 过滤 id：Android 端图片 id 含点号（img.1，二进制 img-img.1）被改成 img1 → popup 按 img-<data-img-id> 找不到二进制；改 id 原样保留（inline 已整体 HTML 转义）+edge-cases/browser-e2e 断言 | b220643 | ext-v0.4.54 |
@@ -31,12 +33,13 @@
 | 复制密码后 CJ 输入法剪贴板不立即显示（要过一会才出现） | Ui.copySensitive 无条件打 EXTRA_IS_SENSITIVE，Android 13+ 输入法默认不把敏感剪贴板内容放进面板/历史；改默认不打标记+设置「复制时标记为敏感内容」开关默认关（Prefs.clipSensitiveTag）；ClipSensitiveTagTest 2 项 | d53e250 | v1.17.73 |
 | KDBX PV_Data 非字符串/顶层非对象两端不同：Android 严格 Map<String,String> 遇非字符串值整段丢，扩展逐键 String(v) 保留 | KdbxVault.parsePvData 改 JsonElement 宽容解析（数组/字符串索引键、null 跳过、jsString）；_pvNoteOrder 改 JS Number+trunc（JsText.stringToNumber）；扩展 decode 值 String(v)；kdbx-pvdata 向量 33 条两端同读；反向红 1/1 | aefb015 | 未发版（69 轮 2/3） |
 | 旧版 PV_Data._pvEntries 自定义字段扩展 decode 未迁移（Android 解析合并，扩展跳过 → 旧库导入扩展丢自定义字段） | kdbx.js parseLegacyEntries 对齐 Android List<FieldEntry> 规则（整段作废/缺失默认/同名跳过）；Android legacy key isNotBlank→JsText.isBlank；共享向量 entries-legacy 7 条两端同读 | aefb015 | 未发版（第 69 轮，2/3） |
-| KDBX 条目类型判定两端不同：无 PV_Type 时 Android 只判 notes 非空且 password 空→note，扩展 kdbx.js 还要求 UserName 空 → 带用户名+备注无密码条目 Android 判 note 扩展判 password | KdbxVault type 改 pv(PV_Type).ifEmpty{ notes 非空 && Password 空 && UserName 空 -> note }；kdbx-type-cases.kdbx 7 条两端同读；反向红 1 | ee63553 | 未发版（第 68 轮，1/3） |
 
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
-| 2027-01-01 | G 同条目冲突+C 冷启动被杀+I Chromium 填充+J 产物 | 16384 v1.17.76/154：install -r 保留 77 项；r54 备注设备 +r76-local、扩展 +r76-ext updatedAt 晚 60s→导入→再导出 17101B 94 items remoteWins=true mergeOk=true（verify-r76-conflict.txt）；force-stop 冷启动 4 文本→77 项；Chromium 填充 r63u/•；0 FATAL | round-20270101-1655/ |
+| 2027-01-01 | G 不同条目合并+D 只读+F 导出落盘+J 产物 | 16384 v1.17.77/155：install -r 保留 77 项；r54-密码备注 +r77-local、扩展改 r54-笔记 content +r77-ext→导入→再导出 17085B 94 items mergeOk=true（verify-r77-merge.txt）；chmod 555 新建 r77-ro 失败横幅 EACCES 内存 78 项 → 755 编辑 ro-ok 落盘 31734B；导出落盘 777；0 FATAL | round-20270101-1722/ |
+| 2027-01-01 | D 令牌过期只读（◐ 回归） | BwTokenExpiryTest 随 Android 全量 511/512 通过；16384 chmod 555/755 只读失败提示与恢复落盘（见上行）；写满仍未测（df ~116GB 可用无法填满） | round-20270101-1722/ |
+| 2027-01-01 | G 同条目冲突+C 冷启动被杀+I Chromium 填充+J 产物 |
 | 2027-01-01 | A/G 登录保存边界 | 单端防御差异保留：账号长度上限 320、纯空白密码拒绝（扩展无上限/允许纯空白）；清洗字符集与匹配已对齐（loginAccount 共享向量 36 条） | round-20270101-1655/ |
 | 2027-01-01 | G 字节级往返+C 解锁连点+I Chromium 填充+J 产物 |
 | 2027-01-01 | G .pvault 往返+D 断网/5xx+I 深色字体+J 产物 | 16384 v1.17.74/152：install -r 保留 77 项；导出 .pvault 31455B 94 items→扩展 pvlt 解密 androidPackage 保留 normalizeIdem=true→再加密推回导入 77 项不变；WebDAV mock PUT 17117B/断网重试 1 次失败/恢复 2448ms 94=94/503 重试失败/清除回本地；深色+font1.5 77 项→恢复；0 FATAL | round-20270101-1546/ |
@@ -46,7 +49,6 @@
 | 2027-01-01 | 剪贴板+绑定应用+G 导出+I 设置页+J 产物 | 16384 v1.17.73/151：install -r 保留 76 项 0 FATAL；r70-app 绑定 com.android.settings 编辑/详情图标+名称；导出 17133B 94 items→扩展 decode androidPackage 往返 idem=true；复制 r70pass 粘贴成功、prefs 无 clip_sensitive_tag；安全页有开关；APK 10459651B fd6cd34d… 签名 a071dacd… | round-20270101-1417/ |
 | 2027-01-01 | G 导出往返+C 冷启动+I Chrome 填充 | 16384 v1.17.72/150（未发版）：设备导出 16909B 93 items→扩展新代码 decode→encode 15461B→decode idem=true；force-stop 冷启动 4 文本→解锁 76 项 0 FATAL；Chromium 点密码框→「选择 PassVault 密码」→picker 搜 r63-e2e→填充 r63u/• | round-20270101-1350/ |
 | 2027-01-01 | G 同条目冲突+C 解锁连点+F 锁屏自锁+I 深色/字体+H 性能基准 | 16384 v1.17.72/150（未发版）：r54-密码备注+r68-local，扩展同条目+r68-ext updatedAt 晚 60s→导入→导出 16941B 93 items remoteWins=true；冷启动连点解锁 3 次→76 项 0 FATAL；lock_min=1 后台 81s 锁屏；night+font1.5 锁屏/首页 76 项→恢复；2000 条 bench 同量级；prefs 3 键 | round-20270101-1317/ |
-| 2027-01-01 | G 不同条目合并+C 切后台+F 自动填充+I 横屏+J 产物 | 16384 v1.17.72/150：install -r 保留 76 项 0 FATAL；注入 U+001C dav_url 修前保存被拒/修后通过 normalize 去尾斜杠；合并 r67-local+r67-ext mergeOk=true；force-stop 冷启动 4 文本→76 项；Chromium 锁定点密码框仅解锁提示→解锁页；1600x900/420 76 项→恢复；APK 33cfff6a… 签名 a071dacd… | round-20270101-1248/ |
 ## 未修候选
 | 日期 | 现象 | 复现脚本 | 状态 |
 |---|---|---|---|
@@ -56,8 +58,8 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 76 轮 → 第 77 轮 | 必选 G×1 + C/D×1 | 第 76 轮发 v1.17.76：必选 G 导出→导入→再导出字段一致（第 73 轮）/畸形数据两端解析（第 71 轮）/不同条目合并（第 67 轮）/字节级往返（第 75 轮）；C 解锁连点（第 75 轮）/扩展重载（第 73 轮）；D 令牌过期只读 ◐（第 60 轮，超期） |
-| 第 76 轮 → 第 77 轮 | 自选 ◐ + 超期回归 + 候选评估 | ◐ 最久未碰：I 雨见真机填充（第 55 轮）、I 保存提示条（第 52 轮）；超期回归：F 切后台锁屏（第 68 轮）、F 锁定后填充失效（第 67 轮）、H 基准（第 68 轮）；P0 欠债 41 处（BrowserLogin 余 2 处）；台账近 32KB，下轮先归档再写 |
+| 第 77 轮 → 第 78 轮 | 必选 G×1 + C/D×1 | 第 77 轮发 v1.17.77+v1.17.78：必选 G 导出→导入→再导出字段一致（第 73 轮）/畸形数据两端解析（第 71 轮）/同一条目冲突（第 76 轮）/字节级往返（第 75 轮）；C 解锁连点（第 75 轮）/扩展重载（第 73 轮）/Android 切后台被杀（第 76 轮）；D 断网 5xx ◐（第 74 轮）/系统时间跳变（第 51 轮） |
+| 第 77 轮 → 第 78 轮 | 自选 ◐ + 超期回归 + 候选评估 | ◐ 最久未碰：I 雨见真机填充（第 55 轮，无桌面手段）、I 保存提示条（第 52 轮）；超期回归：F 切后台锁屏（第 68 轮）、F 锁定后填充失效（第 67 轮）、H 基准（第 68 轮）、E 旧库读取（第 48 轮）；P0 欠债 37 处；台账近 32KB，下轮先归档再写 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -73,7 +75,7 @@
 | A | 自动填充匹配规则 | ✅ | 第 76 轮 | 第 76 轮 登录保存账号/密码清洗对齐扩展 decideLogin（loginAccount=JsText.trim(sanitizeXmlText)，共享向量 login-account 36 条，反向红 1）；第 75 轮 loginOrigin（login-origin 28 条）；第 74 轮 classifyField（field-classify 28 条）；第 59 轮 match-cases |
 | A | TOTP 生成与倒计时 | ✅ | 第 58 轮 | 回归 479 全量：CrossEndTotpTest 162 条+normalized 13 条；16384 v1.17.64 解锁首页 78 项（r58 3 条带空格 secret 入库）；第 57 轮；第 55 轮 |
 | A | 导入导出（KDBX/JSON/CSV） | ✅ | 第 70 轮 | 16384 v1.17.73：导出 17133B 94 items→扩展 decode r70-app fields 含 androidPackage 往返 idem=true（verify-r70-app.txt）；第 69 轮；第 60 轮 |
-| A | Bitwarden 登录/两步验证/拉取/推送/退出 | ✅ | 第 55 轮 | 超期回归（第 47 轮）：BwImportFlowTest/BwTokenExpiryTest/BwMerge 等随 Android 全量 477 通过；folderId 保留第 47 轮；空白口径第 40 轮 |
+| A | Bitwarden 登录/两步验证/拉取/推送/退出 | ✅ | 第 77 轮 | 第 77 轮 API 拉取字段清洗对齐 JSON 导入/扩展（BwImport JsText.isBlank + 文件夹非空串，BwImportMappingTest 双路径一致，反向红 1）；超期回归 BwTokenExpiryTest 随全量 512 通过；第 55 轮；folderId 第 47 轮 |
 | A | 安全体检各项判定 | ✅ | 第 59 轮 | 超期回归 481 全量：audit 共享样本随全量通过；第 50 轮 16384 v1.17.56 安全体检页面正常（r50-03）；第 34 轮 isWeak 对齐 9fbb941 |
 | A | 列表摘要/预览/详情行/标题回退两端一致 | ✅ | 第 72 轮 | 第 72 轮扩展 markdown 图片 id 原样保留（data-img-id 与 KDBX 二进制 img-<id> 匹配，r23-gc-note img.1 验证）；第 70 轮绑定应用图标+名称；第 64 轮 Markdown 空白口径；第 59 轮 |
 | A | 设置项生效与持久化 | ✅ | 第 70 轮 | 16384 v1.17.73：安全页显示「复制时标记为敏感内容」开关默认关（prefs 无 clip_sensitive_tag）；第 67 轮 dav_url 清洗；第 66 轮；第 52 轮 |
@@ -93,7 +95,7 @@
 | D | 未配置 WebDAV 点同步 | ✅ | 第 1 轮 | toast 不崩溃 |
 | D | SAF 导出权限（0 字节） | ✅ | 第 5 轮 | MediaStore 兜底；KDBX 2861B / .pvault 3050B 实测 |
 | D | 断网/弱网/超时/远端 5xx | ◐ | 第 74 轮 | 16384 v1.17.74 WebDAV mock 18362：首次 PUT 17117B；断网 GET 重试 1 次失败（2023/2018ms）；恢复 2448ms local=94 remote=94 needPut=false；503 重试 1 次失败；清除回本地（r74-*-logcat.txt）；写满未测 |
-| D | 令牌过期、存储只读/写满 | ◐ | 第 60 轮 | 回归：BwTokenExpiryTest 随 Android 全量 482 通过；第 59 轮；16384 chmod 555 第 47 轮；写满未测 |
+| D | 令牌过期、存储只读/写满 | ◐ | 第 77 轮 | 第 77 轮：BwTokenExpiryTest 随全量 512 通过；16384 v1.17.77 chmod 555 新建 r77-ro 失败横幅 EACCES 内存 78 项 → 755 编辑 ro-ok 落盘 31734B（r77-ro-home-fail/r77-ro-detail-ok.xml）；写满未测（df ~116GB） |
 | D | 系统时间跳变、跨时区 | ✅ | 第 51 轮 | 回归 16384 v1.17.57：输错 5 次冷却→改时间 +1h 仍「请 18 秒后再试」→auto_time 恢复后到期解锁 63 项（r51-40..42）；第 41 轮 ±1h 不绕过/不延长 |
 | D | 输入法遮挡、软键盘切换 | ✅ | 第 42 轮 | 回归 16384 v1.17.50：搜狗键盘 mInputShown=true 解锁按钮上移 1046 可点解锁 48 项（r42-21..23）；第 32 轮；xime 全屏键盘回车解锁第 16 轮；仅模拟器两种输入法 |
 | E 升级与迁移 | KDBX 3.1/4.0 旧库两端读取 | ✅ | 第 48 轮 | 回归：扩展 kdbx.decode kdbx31/kdbx40/kdbx31-external 与 Android CrossEndInteropTest 期望逐项一致（r48-oldlib-pwgen-search.txt ALL OK）；全量 464 通过；第 24 轮 |
@@ -109,13 +111,13 @@
 | F | 切后台/锁屏自动锁定 | ✅ | 第 68 轮 | 回归 16384 v1.17.72：注入 lock_min=1→HOME 后台 81s（13:32:34→13:33:55）→回前台锁屏 4 文本（r68-relock.xml）；第 49 轮 |
 | F | 锁定后自动填充立即失效 | ✅ | 第 67 轮 | 回归 16384 v1.17.72：force-stop 后 Chromium 点密码框仅「解锁 PassVault/点击解锁」→ 点击进解锁页（r67-autofill-locked/unlock-auth.xml）；第 50 轮 |
 | F | 日志/崩溃不吐明文密钥 | ✅ | 第 5 轮 | AppLog 调用点扫描无明文密钥 |
-| F | 导出文件权限与落盘位置 | ◐ | 第 65 轮 | 16384 v1.17.70 导出 KDBX 落盘 Downloads passvault-20270101-120313.kdbx 16861B 权限 777（非 0 字节）；第 60 轮；权限位不可深测、写满未测 |
+| F | 导出文件权限与落盘位置 | ◐ | 第 77 轮 | 16384 v1.17.77 两次导出落盘 /sdcard/Download/passvault-20270101-173708/173820.kdbx 17085B 权限 777、SAF 占位 0B；第 65 轮；权限位不可深测、写满未测 |
 | F | FLAG_SECURE 生效 | ✅ | 第 5 轮 | MainActivity/两个 Activity 按 blockCapture 设置 |
 | F | 内存残留密钥、TOTP 窗口容错 | ◐ | 第 71 轮 | 16384 v1.17.73 r63-e2e 详情码 243664 = 扩展 totp.code 同窗口（verify-r71-totp.txt）；CrossEndTotpTest 162 随 505；concatToString 残留不可清零第 33 轮 |
 | F | 解锁会话持久化副本安全（加密/清除） | ✅ | 第 7 轮 | [8.8]：副本加密不含明文、锁定/超时/清空/关闭均清除、损坏不崩溃 |
 | G | 导出→导入→再导出字段一致 | ✅ | 第 73 轮 | 16384 v1.17.73：设备导出 17069B 94 items→扩展 encode 15621B idem=true→推回导入→再导出 17069B fieldsDiffs=0 二进制/androidPackage 保留（verify-r73-roundtrip*.txt）；第 69 轮；第 66 轮 |
 | G | 畸形数据两端解析一致 | ✅ | 第 71 轮 | 共享向量 pvault-weird 加 items 数组元素 [1,2]/[] 两端丢弃对齐（扩展 304→305 绿，第 71 轮）；kdbx-pvdata 33 条第 69 轮；url 27+dav 10+favicon 29+tag-remove 11+kdbx-type 7+note-image 13+pvault-top 41 两端同读；第 68 轮 |
-| G | 两端同时改不同条目后合并 | ✅ | 第 67 轮 | 16384 v1.17.72：设备改 r54-密码条目 notes r67-local + 扩展改 r54-笔记 content r67-ext→导入→导出 16925B 93 items mergeOk=true（verify-r67-merge.txt）；第 60 轮 |
+| G | 两端同时改不同条目后合并 | ✅ | 第 77 轮 | 16384 v1.17.77：设备改 r54-密码备注 +r77-local + 扩展改 r54-笔记 content +r77-ext→导入→再导出 17085B 94 items mergeOk=true（verify-r77-merge.txt）；第 67 轮；第 60 轮 |
 | G | 两端同时改同一条目冲突处理 | ✅ | 第 76 轮 | 16384 v1.17.76：设备改 r54-密码备注 +r76-local，扩展改同条目 +r76-ext updatedAt 晚 60s→导入→再导出 17101B 94 items remoteWins=true mergeOk=true（verify-r76-conflict.txt）；第 68 轮；第 56 轮 |
 | G | 字节级往返 + 保存-重开-再保存幂等 | ✅ | 第 75 轮 | 16384 v1.17.75：导出 KDBX 17101B 94 items→扩展 decode/encode/decode idem=true→推回导入→再导出 17069B diffs=0 二进制 img-img.1/att 保留（verify-r75-rt*.txt）；第 69 轮；第 64 轮 |
 | G | .pvault 扩展↔Android 解密往返 | ✅ | 第 74 轮 | 16384 v1.17.74：导出 .pvault 31455B 94 items→扩展 pvlt 解密 androidPackage 保留 normalizeIdem=true→再加密 31455B 推回导入 77 项不变（verify-r74-pvault.txt）；第 71 轮；第 63 轮 |
@@ -130,7 +132,7 @@
 | I | 横竖屏/分屏/小窗、不同 DPI | ◐ | 第 73 轮 | 回归 16384 v1.17.73：wm size 1600x900 + density 420 + rotation 1 首页 77 项正常 → 恢复 900x1600/320（r73-land-home/r73-restored.xml）；分屏 blocked 第 21 轮；第 67 轮 |
 | I | 真实 Chrome/短信/微信触发自动填充 | ◐ | 第 76 轮 | 16384 v1.17.76 Chromium：点密码框→「选择 PassVault 密码」→picker 搜 r63-e2e→填充用户名 r63u、密码 •（r76-chrome-filled.xml）；短信/微信缺 App |
 | I | 低 API 级别模拟器抽查 | ⬜ | — | 第 26 轮 blocked：本机仅 MuMu Android 15（无低 API 模拟器） |
-| J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 76 轮 | APK v1.17.76 10459655B 3cdd8e0e… digest 一致、签名 a071dacd…；ext zip v0.4.54 251884B 61c424b1…（扩展源码未改，雨见 0.4.54 无需更新）；第 75 轮 |
+| J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 77 轮 | APK v1.17.78 10459651B 2e27d087… 与 v1.17.77 d58b1110… digest 一致、签名 a071dacd…；ext zip v0.4.54 251884B（扩展源码未改，雨见 0.4.54 无需更新）；第 76 轮 |
 | J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 72 轮 | 雨见 0.4.54：zip 17 文件覆盖后 16 文件与 dist cmp 一致（manifest 仅差 exclude_matches 已恢复）、crx-shim.js/.crx_storage_patch 保留、runtime 0.4.54（备份 0.4.53）；第 66 轮 |
 
 **覆盖率速查（每轮更新）**：✅ 已验证 55 项 / ◐ 部分 8 项 / ⬜ 未覆盖 1 项（共 64 子项）；未覆盖率 2%，优先补 ⬜。
@@ -158,16 +160,17 @@
 ## 两端测试总数基线
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 510 | 2027-01-01 | v1.17.76 / versionCode 154（+3：BrowserLoginTest 账号/密码清洗 2 项 + account_sharedVectorsMatchExtension 读共享向量 36 条） |
-| 浏览器扩展 | 1680（9 套件：fields 175 / vault-ops 395 / favicon 66 / update 32 / kdbx-roundtrip 262 / webdav 126 / edge-cases 239 / service-worker 305 / browser-e2e 80） | 2027-01-01 | ext-v0.4.54（未改扩展源码；fields 138→175：共享向量 login-account 36 条 + 存在断言） |
+| Android 单测 | 512 | 2027-01-01 | v1.17.78 / versionCode 156（+2：BwImportMappingTest 双路径 1 项 + AppLocalSaveFailureTest 横幅 1 项） |
+| 浏览器扩展 | 1680（9 套件：fields 175 / vault-ops 395 / favicon 66 / update 32 / kdbx-roundtrip 262 / webdav 126 / edge-cases 239 / service-worker 305 / browser-e2e 80） | 2027-01-01 | ext-v0.4.54（未改扩展源码） |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
-| 2027-01-01 | 3280b9c(A) | v1.17.76 | release 53116416506 ✓ | APK 10459655B 3cdd8e0e… digest 一致、签名 a071dacd…；16384 153→154 install -r 保留 77 项 0 FATAL；r54 备注冲突远端胜 mergeOk=true（94 items）；冷启动解锁 77 项；Chromium 填充 r63u/•；Android 510 全绿；扩展 1680 全绿 |
+| 2027-01-01 | 75c5d79(A) | v1.17.78 | release 53121179664 ✓ | APK 10459651B 2e27d087… digest 一致、签名 a071dacd…；16384 155→156 install -r 保留 78 项；chmod 555 新建 r77-ro2 失败横幅 → chmod 755 保存成功后横幅消失恢复「本地模式（未配置 WebDAV）」；Android 512 全绿；扩展 1680 全绿 |
+| 2027-01-01 | 7b43038(A) | v1.17.77 | release 53119369060 ✓ | APK 10459655B d58b1110… digest 一致、签名 a071dacd…；16384 154→155 保留 77 项；r54 备注 +r77-local 与扩展 r54-笔记 +r77-ext 合并 mergeOk=true（94 items）；chmod 555 新建 r77-ro 失败横幅 → 755 保存成功落盘 31734B；Android 511 全绿；扩展 1680 全绿 |
+| 2027-01-01 | 3280b9c(A) | v1.17.76 |
 | 2027-01-01 | d0dd9ae(A) | v1.17.75 |
 | 2027-01-01 | 5aacf69(A) | v1.17.74 | release 53109902780 ✓ | APK 10459651B a5bb5d1c… digest 一致、签名 a071dacd…；16384 151→152 install -r 保留 77 项 0 FATAL；导出 .pvault 31455B 往返 idem=true 导入 77 项不变；WebDAV mock 断网/恢复 2448ms/503/清除；深色+字体 1.5 77 项→恢复；Android 506 全绿；扩展 1614 全绿 |
-| 2027-01-01 | —（无代码改动） | 未发版（无修复） | — | 16384 v1.17.73/151 + ext-v0.4.54：G 导出→导入→再导出 fieldsIdentical=true（94 items，二进制/androidPackage 保留）；C 扩展 1585 全绿；I 横屏 1600x900/420 77 项；0 FATAL；Android 505 全绿 |
 
 
 > 更早记录见 `docs/ledger-archive/2026-Q4.md`、`docs/ledger-archive/2027-Q1.md`
