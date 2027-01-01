@@ -52,6 +52,7 @@ import com.passvault.app.data.JsText
 import com.passvault.app.data.KdbxVault
 import com.passvault.app.data.TagOrder
 import com.passvault.app.data.VaultItem
+import com.passvault.app.data.validateEntries
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Checkbox
@@ -195,18 +196,9 @@ fun EditScreen() {
         }
         // 完全空白的字段行直接丢弃（和旧版一致），只填了一半的报错，避免悄悄丢数据
         val filledEntries = entries.filterNot { JsText.isBlank(it.key) && JsText.isBlank(it.value) }
-        val keys = mutableSetOf<String>()
-        for (entry in filledEntries) {
-            val error = when {
-                JsText.isBlank(entry.key) -> "请填写自定义字段名称"
-                KdbxVault.isReservedField(entry.key) -> "「${entry.key}」是保留字段，请换个名称"
-                !keys.add(entry.key) -> "自定义字段「${entry.key}」重名，请修改"
-                else -> null
-            }
-            if (error != null) {
-                App.toast(error)
-                return null
-            }
+        validateEntries(entries)?.let {
+            App.toast(it)
+            return null
         }
         // 改动历史只记录密码修改（附旧值）
         val oldPassword = item.fields["password"]

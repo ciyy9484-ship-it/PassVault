@@ -217,6 +217,21 @@ internal fun VaultItem.sanitizeForSaveInPlace(): VaultItem {
     return this
 }
 
+/**
+ * 自定义字段保存前校验（对齐扩展 types.validateEntries，共享向量 interop/entries-validate-cases.json）：
+ * 完全空白行忽略；空白 key 报错；保留字段名报错；重名报错；通过返回 null。
+ */
+internal fun validateEntries(entries: List<FieldEntry>): String? {
+    val filled = entries.filterNot { JsText.isBlank(it.key) && JsText.isBlank(it.value) }
+    val keys = mutableSetOf<String>()
+    for (entry in filled) {
+        if (JsText.isBlank(entry.key)) return "请填写自定义字段名称"
+        if (KdbxVault.isReservedField(entry.key)) return "「${entry.key}」是保留字段，请换个名称"
+        if (!keys.add(entry.key)) return "自定义字段「${entry.key}」重名，请修改"
+    }
+    return null
+}
+
 /** 条目密码修改历史（存 fields["history"] JSON，随 KDBX PV_Data 同步）；只保留密码修改记录 */
 @Serializable
 data class HistoryEntry(

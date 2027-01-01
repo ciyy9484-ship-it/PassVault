@@ -1,3 +1,17 @@
+# PassVault v1.17.82
+
+第 78 轮：删除确认对话框被超长标题撑满修复（真机实测发现）+ 自定义字段校验共享向量（跨端对比）。
+
+## 修复
+
+- **删除确认对话框被超长标题撑满（第 78 轮，B 类别 3 真机实测发现）**：5000 字符标题的条目在详情页点「删除条目」，确认框正文拼接完整标题（5019 字符）占满屏幕 (112,106,788,1560)，取消/删除按钮被挤出不可见，滑动/返回只关闭对话框、删不掉条目（二次复现一致）。新增 `Ui.dialogTitle`：空标题回退「未命名」，超过 40 字符截断加省略号，DetailScreen 删除确认改用（与扩展 `types.dialogTitle` 同规则，共享向量 `interop/dialog-title-cases.json` 两端同读）。
+- **自定义字段保存校验抽成共享纯函数（第 78 轮，A 跨端对比）**：Android EditScreen 的空白字段名/保留字段名/重名校验原写在 UI 函数内，扩展端缺失导致 KDBX 往返后字段静默改名（Password → Password (2)）。现抽为 `Models.validateEntries`（行为不变），与扩展 `types.validateEntries` 共用向量 `interop/entries-validate-cases.json` 两端同读。
+
+## 测试
+
+- Android 516 → 518 项 0 失败（EntriesValidateTest 11 条向量、DialogTitleTest 7 条向量）；扩展 1680 → 1700 项 0 失败。
+- 反向验证：validateEntries 回退 return null → EntriesValidateTest FAILED；dialogTitle 回退不截断 → DialogTitleTest FAILED；恢复后全绿。
+
 # PassVault v0.4.55
 
 第 78 轮：删除确认框超长标题截断防撑爆 + 扩展自定义字段保存校验对齐 Android。

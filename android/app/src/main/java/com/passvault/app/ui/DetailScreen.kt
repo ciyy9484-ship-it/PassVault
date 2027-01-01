@@ -155,7 +155,7 @@ fun DetailSheet(itemId: String, onDismiss: () -> Unit) {
                 ) {
                     Text("删除条目", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "确定删除「${item.title.ifEmpty { "未命名" }}」吗？删除会同步到其他设备。",
+                        "确定删除「${dialogTitle(item.title)}」吗？删除会同步到其他设备。",
                         fontSize = 13.5.sp,
                         color = vaultPalette().muted,
                         modifier = Modifier.padding(top = 10.dp),

@@ -52,6 +52,15 @@ private fun maskedLastFour(value: String?): String? {
     return if (number.length <= 4) "••••" else "•••• ${number.takeLast(4)}"
 }
 
+/**
+ * 删除确认等弹窗显示的标题（对齐扩展 types.dialogTitle，共享向量 interop/dialog-title-cases.json）：
+ * 空回退「未命名」，超过 max（默认 40）截断加省略号，避免超长标题把对话框撑满屏幕、按钮被挤出不可见。
+ */
+fun dialogTitle(raw: String?, max: Int = 40): String {
+    val s = if (raw.isNullOrEmpty()) "未命名" else raw
+    return if (s.length > max) s.take(max) + "…" else s
+}
+
 fun itemSummary(it: VaultItem): String {
     val f = it.fields
     // 与扩展 types.js itemSummary 同口径：判空走 JS trim（JsText），join 保留原值不 trim
