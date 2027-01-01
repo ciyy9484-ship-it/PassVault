@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-01 10:10 (+08:00)
+更新时间：2027-01-01 10:28 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2027-01-01 10:14–10:28 | 第 62 轮 | 按建议 G/A：搜索关键词 trim 口径两端对齐（HomeScreen 搜索/noteMatchesQuery/passwordMatchesQuery +AutofillPickerModel 改 JsText；共享向量 search-cases 19 条两端同读，反向红 3）；16384 v1.17.67/145 install -r 保留 73 项解锁、搜 r35→8 项、搜 " r35 "→8 项、清空 73 项；J v1.17.67 | 修 1（v1.17.67）；round-20270101-1014/ |
 | 2027-01-01 09:44–10:10 | 第 61 轮 | G/A 标签：标签清洗/排序空白口径两端对齐（TagOrder 改 JsText、EditScreen 4 处改用 parseInput、扩展 parseTagInput 抽到 vaultops；共享向量 tag-cases 13 条两端同读，反向红 1）；16384 v1.17.66 install -r 保留 73 项解锁、标签面板 tagA/tagB 去重实测；J ext-v0.4.52+v1.17.66 | 修 1（ext-v0.4.52+v1.17.66）；round-20270101-0944/ |
 | 2027-01-01 09:06–09:50 | 第 60 轮 | 按建议：密码修改历史两端对齐（applyLogin 旧密码为空不记、old=null 省略，共享向量 history-cases 10 条两端同读，反向红 5/2）；G 改不同条目合并 mergeOk=true；C 冷启动 73 项；D 令牌过期随 482；E 主密码未知→pm clear 重建+导入 r56 备份 90 items；J ext-v0.4.51 | 修 1（ext-v0.4.51）；round-20270101-0910/ |
 | 2027-01-01 08:34–09:10 | 第 59 轮 | 按建议+对比显示层：Android 列表摘要/预览/详情行/标题回退空白与 trim 口径对齐扩展（59bd766 v1.17.65，共享向量 ui-summary 28 条两端同读，反向红 2）；G .pvault 往返 102 items 空格密码保留；D BwTokenExpiryTest+A AutofillLogicTest/安全体检随 481 全绿；E install -r 保留 82 项；J 产物 | 修 1（v1.17.65）；round-20270101-0834/ |
@@ -18,6 +19,7 @@
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| 搜索空白集两端不一致：Android 搜索/选择器 Kotlin trim/isBlank，扩展 listItems/matchQuery/runSearch JS trim → BOM-only/BOM+r35 扩展返全部/命中与 Android 相反 | searchQuery/passwordMatchesQuery/HomeScreen/AutofillPickerModel 改 JsText；共享 search-cases 19 条；反向红 3 | 0e4c8ab | v1.17.67 |
 | 标签清洗口径不同：Android TagOrder/EditScreen Kotlin trim（BOM 非空白），扩展 parseTagInput/listAllTags JS trim（BOM 空白）→ BOM 包裹扩展得 tag、Android 留 BOM；BOM-only 扩展过滤 Android 留 | TagOrder 改 JsText、EditScreen 4 处改用 parseInput；parseTagInput 抽 vaultops；共享 tag-cases 13 条；反向红 1 | 9228507+cdbcb07 | ext-v0.4.52+v1.17.66 |
 | 密码修改历史两端不同：扩展 applyLogin 旧密码为空也写 history(old:null)（Android 不记）；parseHistory/recordPasswordHistory 写 "old":null 而 Android History.encode 省略 | applyLogin 加 oldPw 非空判断；两函数 old==null 省略；stripNonPasswordHistory 委托 parseHistory；共享向量 history-cases 10 条；反向红 5/2 | a7ed3b6 | ext-v0.4.51 |
 | 显示层摘要/预览/详情行判空两端不同：扩展 JS trim，Android Kotlin isBlank/ifBlank（BOM 不算空白、U+001C–1F 算空白）→ " alice " 摘要扩展 alice Android 留空格、BOM 字段扩展回退 Android 显 BOM、空白密码扩展显掩码 Android 不显、标题回退仅空串 | Ui/DetailScreen/HomeScreen/Settings 改 JsText.isBlank/trim；共享向量 ui-summary 28 条两端同读；反向红 2 | 59bd766 | v1.17.65 |
@@ -26,6 +28,7 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2027-01-01 | A/G 搜索 trim + E 升级 + J 产物 | 16384 v1.17.67/145：install -r 保留密码 73 项解锁 0 FATAL；搜 r35→8 项、搜 " r35 "（前后空格）→8 项、清空→73 项；APK 10443251B digest 36a9c254…、签名 a071dacd…；扩展 1246 项（vault-ops 308） | round-20270101-1014/ |
 | 2027-01-01 | A/G 标签清洗排序 + E 升级 + J 产物 | 16384 v1.17.66/144：install -r 保留密码 73 项解锁 0 FATAL；编辑 r35nbspu 标签面板输入 " tagA , tagB , tagA "→确定仅 tagA/tagB 两 chip（trim+去重）→保存详情 #r35 #tagA #tagB→取消选中恢复 #r35；ext zip 251693B digest 6a935711…；APK 10443251B f6c20cc8… | round-20270101-0944/ |
 | 2027-01-01 | G 改不同条目合并+C 冷启动+D 令牌过期+J 产物 | 16384 v1.17.65/143：本地改 r54-密码备注 r60-local + 扩展改 r54-笔记 content r60-ext→导入→导出 16029B 90 items 两条各取所改 mergeOk=true（verify-r60-merge2.txt）；force-stop 冷启动解锁 73 项 0 FATAL；BwTokenExpiryTest 随 482；ext zip 248560B digest 884ab442… | round-20270101-0910/ |
 | 2027-01-01 | G .pvault 往返+D 令牌过期+A 自动填充匹配+安全体检+J 产物 | 16384 v1.17.65/143：导入 r59 6 条→102 items→导出 33653B→扩展解密 r59-pv-panel/r59b-pv-panel password=" " 保留 spaceOk/bomOk=true；旧版卡片无「密码: ••••••」→新版有；BwTokenExpiryTest/AutofillLogicTest 随 481 全绿；0 FATAL | round-20270101-0834/ |
@@ -49,8 +52,8 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 61 轮 → 第 62 轮 | 必选 G×1 + C/D×1 + 超期回归 | 候选：G .pvault 往返（第 59 轮）、G 导出→导入→再导出（第 60 轮）、G 字节级往返幂等（第 54 轮）、C 扩展重载（第 60 轮）、D 断网/弱网（第 57 轮）、D 存储只读/写满；超期回归：F 剪贴板定时清除（第 48 轮）、F 锁定后自动填充失效（第 50 轮）、I 真实 Chrome/短信填充（第 52 轮）、A 搜索排序/密码生成器（第 51 轮） |
-| 第 61 轮 → 第 62 轮 | 自选 ◐ 最久未碰 + 补做 | 自选：F 导出权限（◐ 第 60 轮）、I 真实 Chrome/雨见填充（◐ 第 55 轮）、I 深色/字体（◐ 第 56 轮）、F 内存残留/TOTP 窗口（◐ 第 57 轮）；未修候选：history 严格 vs 宽容解析（P2，需 JS Number 语义镜像）、标签排序 Collator 跨端对照；设备库 90 items（密码 tab 73）主密码 <主密码>；⬜ 低 API（blocked） |
+| 第 62 轮 → 第 63 轮 | 必选 G×1 + C/D×1 + 超期回归 | 候选：G .pvault 往返（第 59 轮）、G 导出→导入→再导出（第 60 轮）、G 字节级往返幂等（第 54 轮）、C 扩展重载（第 60 轮）、D 断网/弱网（第 57 轮）、D 存储只读/写满；超期回归：F 剪贴板定时清除（第 48 轮）、F 锁定后自动填充失效（第 50 轮）、I 真实 Chrome/短信填充（第 52 轮）、A 搜索排序/密码生成器（第 51 轮） |
+| 第 62 轮 → 第 63 轮 | 自选 ◐ 最久未碰 + 补做 | F 导出权限（◐ 第 60 轮）、I Chrome/雨见填充（◐ 第 55 轮）、I 深色/字体（◐ 第 56 轮）、F 内存残留/TOTP 窗口（◐ 第 57 轮）；未修候选：history 严格 vs 宽容（P2）、App.removeTag/Prefs/UrlPolicy/WebDavClient/UpdateChecker/Markdown/Favicon Kotlin trim 未对齐、标签排序 Collator；设备库 90 items（密码 73）主密码 <主密码>；⬜ 低 API（blocked） |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -62,7 +65,7 @@
 | 维度 | 子项 | 状态 | 最后轮次 | 证据 / 备注 |
 |---|---|---|---|---|
 | A 功能正确性与边界 | 条目/分组 CRUD、回收站恢复 | ✅ | 第 55 轮 | 回归 16384 v1.17.61 r55-e2e 新建 73→TOTP 927920→删除 0 项→回收站恢复 73→导出 16141B 90 items（verify-r55-merge.txt）；第 52 轮；第 48 轮 |
-| A | 搜索排序、密码生成器 | ✅ | 第 51 轮 | PwGen gen(0) 对齐扩展（96a0d4d：len=0→16，pwgen-cases.json 7 条共享向量，PwGenTest 红 1→绿）；扩展 pwgen 边界 + match.search 回归（第 48 轮）；中英 Collator 见未修候选 |
+| A | 搜索排序、密码生成器 | ✅ | 第 62 轮 | 搜索关键词 JS trim 口径对齐（0e4c8ab v1.17.67）：HomeScreen/noteMatchesQuery/passwordMatchesQuery/AutofillPickerModel 改 JsText，共享向量 search-cases 19 条两端同读（扩展 vault-ops 308、Android 486），反向红 3；PwGen gen(0) 对齐扩展（96a0d4d，第 51 轮）；中英 Collator 见未修候选 |
 | A | 自动填充匹配规则 | ✅ | 第 59 轮 | 超期回归 481 全量：AutofillLogicTest（match-cases 64+17 共享向量）通过；第 49 轮 normalizeDomain/isIpv4 对齐扩展（7be2e62 v1.17.55）；第 35 轮 isJsBlank/jsTrim |
 | A | TOTP 生成与倒计时 | ✅ | 第 58 轮 | 回归 479 全量：CrossEndTotpTest 162 条+normalized 13 条；16384 v1.17.64 解锁首页 78 项（r58 3 条带空格 secret 入库）；第 57 轮；第 55 轮 |
 | A | 导入导出（KDBX/JSON/CSV） | ✅ | 第 60 轮 | 16384 v1.17.65 重建库：导入 r56 备份 KDBX 90 items→合并 r60-ext-mod2→导出 16029B 90 items（verify-r60-merge2.txt）；第 59 轮；第 56 轮 |
@@ -92,7 +95,7 @@
 | E 升级与迁移 | KDBX 3.1/4.0 旧库两端读取 | ✅ | 第 48 轮 | 回归：扩展 kdbx.decode kdbx31/kdbx40/kdbx31-external 与 Android CrossEndInteropTest 期望逐项一致（r48-oldlib-pwgen-search.txt ALL OK）；全量 464 通过；第 24 轮 |
 | E | 外部 KeePass 库 id 对齐 | ✅ | 第 4 轮 | 6ec6cda |
 | E | 旧配置字段缺失默认值 | ✅ | 第 4 轮 | getConfig/getPrefs 核对 |
-| E | 覆盖安装保留数据（install -r） | ✅ | 第 61 轮 | 回归 16384：v1.17.65/143→v1.17.66/144 install -r 保留 73 项（密码 tab）解锁 0 FATAL；第 59 轮；第 58 轮 |
+| E | 覆盖安装保留数据（install -r） | ✅ | 第 62 轮 | 回归 16384：v1.17.66/144→v1.17.67/145 install -r 保留 73 项（密码 tab）解锁 0 FATAL；第 61 轮；第 59 轮 |
 | E | 扩展目录原地热覆盖后状态不丢 | ✅ | 第 61 轮 | 雨见 0.4.51→0.4.52 覆盖 16 文件 cmp 一致（备份 0.4.51，exclude_matches/crx-shim/.crx_storage_patch 保留，runtime 0.4.52）；第 56 轮；第 55 轮 |
 | E | 卸载重装清数据后首启 | ✅ | 第 60 轮 | 16384 v1.17.65：主密码未知→pm clear→首启建库(<主密码>)→导入 r56 备份 90 items（73 密码）；基线变更：丢失 r57-r59 12 条测试条目；第 57 轮；第 49 轮 |
 | E | 降级安装行为 | ✅ | 第 52 轮 | 回归 16384：v1.17.58/136 → install -d v1.17.57/135 成功→解锁保留 67 项本地模式 0 FATAL（r52-30）→install -r 升回 v1.17.58/136；第 19 轮 v1.17.34→33 |
@@ -123,8 +126,8 @@
 | I | 横竖屏/分屏/小窗、不同 DPI | ◐ | 第 58 轮 | 回归 16384 v1.17.64：wm size 1600x900 + density 420 + rotation 1 锁屏 4 文本/首页 78 项（99 nodes）0 FATAL→恢复 900x1600/320/rotation 0；分屏 blocked 第 21 轮；第 53 轮 |
 | I | 真实 Chrome/短信/微信触发自动填充 | ◐ | 第 52 轮 | 回归 16384 v1.17.58 Chromium：点密码框→「选择 PassVault 密码」→picker 搜 r52-e2e→填充用户名 r52u、密码 ••••••••、验证码 460470（r52-50）；第 49 轮 r40u/096809；短信/微信缺 App |
 | I | 低 API 级别模拟器抽查 | ⬜ | — | 第 26 轮 blocked：本机仅 MuMu Android 15（无低 API 模拟器） |
-| J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 61 轮 | ext-v0.4.52 zip 251693B digest 6a935711… 一致；APK v1.17.66 10443251B f6c20cc8… digest 一致、签名 a071dacd…；雨见 0.4.51→0.4.52（备份 0.4.51，runtime 0.4.52）；Android Release 带 zip f4115a3e…（CI 重建） |
-| J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 61 轮 | ext-v0.4.52 zip 16 文件覆盖雨见 cmp 一致（manifest 仅多 exclude_matches，runtime 0.4.52，crx-shim/.crx_storage_patch 保留，备份 0.4.51） |
+| J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 62 轮 | APK v1.17.67 10443251B digest 36a9c254… 一致、签名 a071dacd…；Android Release 带 zip 47fb4dde…（CI 重建）；ext-v0.4.52 未变（扩展代码未改不发版）；雨见 0.4.52 |
+| J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 62 轮 | ext-v0.4.52 未变（雨见 16 文件 cmp 一致/runtime 0.4.52 沿用第 61 轮，本轮无扩展发版） |
 
 **覆盖率速查（每轮更新）**：✅ 已验证 55 项 / ◐ 部分 8 项 / ⬜ 未覆盖 1 项（共 64 子项）；未覆盖率 2%，优先补 ⬜。
 
@@ -149,12 +152,13 @@
 ## 两端测试总数基线
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 483 | 2027-01-01 | v1.17.66 / versionCode 144（+1：TagOrderTest 读共享向量 tag-cases 13 条） |
-| 浏览器扩展 | 1226（9 套件：fields 80 / vault-ops 288 / favicon 35 / update 32 / kdbx-roundtrip 114 / webdav 56 / edge-cases 238 / service-worker 304 / browser-e2e 79） | 2027-01-01 | ext-v0.4.52（+14：vault-ops 274→288 读共享向量 tag-cases） |
+| Android 单测 | 486 | 2027-01-01 | v1.17.67 / versionCode 145（+3：SearchQueryTest 读共享向量 search-cases 19 条 + AutofillPickerModelTest +2） |
+| 浏览器扩展 | 1246（9 套件：fields 80 / vault-ops 308 / favicon 35 / update 32 / kdbx-roundtrip 114 / webdav 56 / edge-cases 238 / service-worker 304 / browser-e2e 79） | 2027-01-01 | ext-v0.4.52（未发版；+20：vault-ops 288→308 读共享向量 search-cases） |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2027-01-01 | 0e4c8ab(A) | v1.17.67 | release 53075078927 ✓ | APK 10443251B 36a9c254… digest 一致、签名 a071dacd…；16384 v1.17.66/144→v1.17.67/145 install -r 保留 73 项解锁 0 FATAL；搜 r35→8 项、搜 " r35 "→8 项、清空 73 项；Android 486 全绿；扩展 1246（vault-ops 308 读 search-cases，无发版） |
 | 2027-01-01 | 9228507(E) | ext-v0.4.52 | release 53072110542 ✓ | zip 251693B 6a935711… digest 一致；雨见 0.4.51→0.4.52 16 文件 cmp 一致、runtime 0.4.52、备份 0.4.51；扩展 1226 项（vault-ops +14 读 tag-cases，反向红 1）；Android Release 带 zip f4115a3e…（CI 重建） |
 | 2027-01-01 | cdbcb07(A) | v1.17.66 | release 53072439687 ✓ | APK 10443251B f6c20cc8… digest 一致、签名 a071dacd…；16384 v1.17.65/143→v1.17.66/144 install -r 保留 73 项解锁 0 FATAL；标签面板输入 " tagA , tagB , tagA "→tagA/tagB 去重→详情 #r35 #tagA #tagB→取消恢复 #r35；Android 483 全绿 |
 | 2027-01-01 | a7ed3b6(E) | ext-v0.4.51 | release 53068280207 ✓ | zip 248560B 884ab442… digest 一致；雨见 0.4.50→0.4.51 16 文件 cmp 一致、runtime 0.4.51、备份 0.4.50；扩展 1212 项；设备基线变更：主密码未知→pm clear 建库(<主密码>)+导入 r56 备份 90 items（丢 r57-r59 12 条测试条目）；G 合并 mergeOk=true；0 FATAL |
