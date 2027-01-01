@@ -93,6 +93,49 @@ def parse_index(text):
     return rows
 
 
+def check_dual_tracks(text):
+    """覆盖记录里每一轮都必须同时有主线 A 和主线 B。
+
+    文案第零节 + 第五章 DoD 都写着「缺任一条本轮不算完成」，但之前没有任何机器校验，
+    实际第 78-87 轮里确实出现过只有 A 没有 B 的行。这里补上硬校验。
+    判定：该行「覆盖维度」列同时含 `A:` 与（`B:` 或 `类别`）。
+    例外：`用户反馈` 行（不是完整轮次，是夹在轮次之间的用户问题修复）不要求两条主线。
+    """
+    problems = []
+    m = re.search(r"## 覆盖记录[^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)
+    if not m:
+        return ["缺少 ## 覆盖记录，无法校验两条主线"]
+    for line in m.group(1).splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 4:
+            continue
+        if cells[0] in ("日期时间",) or set(cells[0]) <= set("-: "):
+            continue
+        rnd = cells[1]
+        # 表格规定 4 列（日期|轮次|覆盖维度|结果）。列数 >4 说明「覆盖维度」里写了裸 | 把单元格切开了，
+        # 这是结构错误，必须报出来（第 81 轮就出现过 5 列）。判 A/B 时把中间所有列拼回去看。
+        if len(cells) > 4:
+            problems.append("覆盖记录 %s 列数=%d（应为 4 列），「覆盖维度」里有未转义的 |：%s"
+                            % (rnd or "?", len(cells), " | ".join(cells[2:-1])[:60]))
+            dim = " ".join(cells[2:-1])
+        else:
+            dim = cells[2]
+        # 用户反馈行不是完整轮次；第 77 轮及更早是「两条主线」规则引入前的历史记录，都不追责
+        if "用户反馈" in rnd:
+            continue
+        old_round = re.match(r"第\s*(\d+)\s*轮", rnd or "")
+        if old_round and int(old_round.group(1)) <= 77:
+            continue
+        has_a = "A:" in dim
+        has_b = ("B:" in dim) or ("类别" in dim)
+        if not has_a or not has_b:
+            problems.append("覆盖记录 %s 缺主线（A=%s B=%s）：%s"
+                            % (rnd or "?", has_a, has_b, dim[:50]))
+    return problems
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -185,6 +228,9 @@ def main():
             problems.append("覆盖率速查与实际不符：写着 %s，实际 %s" % (stated, actual))
     else:
         warns.append("没有找到「覆盖率速查」行")
+
+    # 7.4 两条主线：每轮覆盖记录必须 A、B 都有（文案说「缺任一条本轮不算完成」，这里做硬校验）
+    problems.extend(check_dual_tracks(text))
 
     # 7.5 轮次记录：git 里每个 tag 都必须「有记录」——在主台账 OR 归档文件里（防止发了版却没记）
     m = re.search(r"## 轮次记录[^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)
