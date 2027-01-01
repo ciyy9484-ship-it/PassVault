@@ -182,6 +182,35 @@ internal fun VaultItem.sanitizeInPlace(): VaultItem {
     return this
 }
 
+/**
+ * 保存条目时的清洗（对齐扩展 vaultops.saveItemIntoVault / cleanFields，共享向量 interop/save-cases.json）：
+ * 在 sanitized() 基础上删除空串字段、丢弃空 key 自定义字段、清洗后空标题回退「未命名」。
+ * 导入/解码路径仍用 sanitized()（对齐扩展 normalizeVault，保留空串字段）。
+ */
+internal fun VaultItem.sanitizedForSave(): VaultItem {
+    val kept = entries.filter { JsText.trim(sanitizeXmlText(it.key)).isNotEmpty() }
+    val src = if (kept.size == entries.size) this else copy(entries = kept.toMutableList())
+    val base = src.sanitized()
+    val f = LinkedHashMap<String, String>(base.fields.size)
+    for ((k, v) in base.fields) if (v.isNotEmpty()) f[k] = v
+    val t = base.title.ifEmpty { "未命名" }
+    if (f.size == base.fields.size && t == base.title) return base
+    return base.copy(title = t, fields = f)
+}
+
+internal fun VaultItem.sanitizeForSaveInPlace(): VaultItem {
+    val clean = sanitizedForSave()
+    if (clean !== this) {
+        title = clean.title
+        tags = clean.tags
+        fields.clear()
+        fields.putAll(clean.fields)
+        entries.clear()
+        entries.addAll(clean.entries)
+    }
+    return this
+}
+
 /** 条目密码修改历史（存 fields["history"] JSON，随 KDBX PV_Data 同步）；只保留密码修改记录 */
 @Serializable
 data class HistoryEntry(

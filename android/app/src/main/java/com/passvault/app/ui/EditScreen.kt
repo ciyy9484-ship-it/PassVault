@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.passvault.app.App
 import com.passvault.app.Screen
 import com.passvault.app.data.FieldEntry
+import com.passvault.app.data.JsText
 import com.passvault.app.data.KdbxVault
 import com.passvault.app.data.TagOrder
 import com.passvault.app.data.VaultItem
@@ -184,16 +185,16 @@ fun EditScreen() {
     }
 
     fun save() {
-        if (title.isBlank()) {
+        if (JsText.isBlank(title)) {
             App.toast("请填写名称")
             return
         }
                 // 完全空白的字段行直接丢弃（和旧版一致），只填了一半的报错，避免悄悄丢数据
-        val filledEntries = entries.filterNot { it.key.isBlank() && it.value.isBlank() }
+        val filledEntries = entries.filterNot { JsText.isBlank(it.key) && JsText.isBlank(it.value) }
         val keys = mutableSetOf<String>()
         for (entry in filledEntries) {
             val error = when {
-                entry.key.isBlank() -> "请填写自定义字段名称"
+                JsText.isBlank(entry.key) -> "请填写自定义字段名称"
                 KdbxVault.isReservedField(entry.key) -> "「${entry.key}」是保留字段，请换个名称"
                 !keys.add(entry.key) -> "自定义字段「${entry.key}」重名，请修改"
                 else -> null

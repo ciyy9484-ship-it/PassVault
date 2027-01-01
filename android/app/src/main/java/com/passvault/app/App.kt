@@ -32,6 +32,7 @@ import com.passvault.app.data.Vault
 import com.passvault.app.data.VaultItem
 import com.passvault.app.data.UrlPolicy
 import com.passvault.app.data.VaultStore
+import com.passvault.app.data.sanitizeForSaveInPlace
 import com.passvault.app.data.sanitizeInPlace
 import com.passvault.app.data.WebDavClient
 import com.passvault.app.data.moveNote
@@ -656,8 +657,8 @@ object App {
         }
 
     private fun putItem(v: Vault, item: VaultItem, isNew: Boolean): Boolean {
-        // 写入前清洗 XML 1.0 非法控制字符：KDBX 落盘时会丢弃它们，内存须与磁盘一致
-        item.sanitizeInPlace()
+        // 保存前清洗（对齐扩展 saveItemIntoVault/cleanFields）：控制字符、空白 trim、空串字段删除、空 key 自定义字段丢弃
+        item.sanitizeForSaveInPlace()
         item.touch()
         if (isNew) {
             v.items.add(0, item)

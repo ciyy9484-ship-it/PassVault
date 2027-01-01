@@ -436,6 +436,21 @@ async function main() {
     assert(hit === sc.match, 'search 共享 ' + sc.name + ' => ' + hit);
   }
 
+  // 保存条目清洗（与 Android SaveCleanTest 同读共享向量 interop/save-cases.json）
+  const saveCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/save-cases.json', 'utf8'));
+  assert(Array.isArray(saveCases) && saveCases.length >= 12, 'save 共享向量条数：' + (saveCases && saveCases.length));
+  const normSave = (o) => JSON.stringify({
+    title: o.title,
+    tags: o.tags,
+    fields: Object.keys(o.fields || {}).sort().map((k) => [k, o.fields[k]]),
+    entries: (o.entries || []).map((e) => [e.key, e.value, !!e.secret]),
+  });
+  for (const sc of saveCases) {
+    const saved = vaultops.saveItemIntoVault({ items: [] }, sc.input, true).item;
+    const got = normSave(saved);
+    assert(got === normSave(sc.expect), 'save 共享 ' + sc.name + ' => ' + got);
+  }
+
   // item 级畸形类型规范化（与 Android InteropPvaultTest 同读共享向量 interop/pvault-item-cases.json）
   const itemCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/pvault-item-cases.json', 'utf8'));
   assert(Array.isArray(itemCases) && itemCases.length >= 25, '.pvault item 级共享向量条数：' + (itemCases && itemCases.length));

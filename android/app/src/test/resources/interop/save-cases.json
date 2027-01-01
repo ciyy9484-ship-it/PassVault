@@ -1,0 +1,107 @@
+[
+  {
+    "name": "基本 trim：title/plain 字段/非密自定义字段 trim，密码与密自定义字段保留空白",
+    "input": {
+      "type": "password",
+      "title": " 标题 ",
+      "tags": [" tag ", "a;b"],
+      "fields": { "username": "\nuser\n", "password": " pw ", "url": " https://a.b ", "notes": "\n行1\n行2\n", "totpSecret": " JBSW " },
+      "entries": [ { "key": " k1 ", "value": " v1 ", "secret": false }, { "key": "k2", "value": " v2 ", "secret": true } ]
+    },
+    "expect": {
+      "title": "标题",
+      "tags": ["tag", "a b"],
+      "fields": { "username": "user", "password": " pw ", "url": "https://a.b", "notes": "行1\n行2", "totpSecret": " JBSW " },
+      "entries": [ { "key": "k1", "value": "v1", "secret": false }, { "key": "k2", "value": " v2 ", "secret": true } ]
+    }
+  },
+  {
+    "name": "空串字段全部删除（对齐扩展 cleanFields）",
+    "input": {
+      "type": "password",
+      "title": "T",
+      "tags": [],
+      "fields": { "username": "", "password": "", "url": "", "notes": "", "content": "", "totpSecret": "", "custom": "" },
+      "entries": []
+    },
+    "expect": { "title": "T", "tags": [], "fields": {}, "entries": [] }
+  },
+  {
+    "name": "纯空白 plain 字段 trim 成空串后删除，非 plain 空白保留",
+    "input": {
+      "type": "password",
+      "title": "T",
+      "tags": [],
+      "fields": { "username": "  ", "url": "\u00A0", "notes": "\uFEFF", "content": "\u3000", "password": " ", "totpSecret": " " },
+      "entries": []
+    },
+    "expect": { "title": "T", "tags": [], "fields": { "password": " ", "totpSecret": " " }, "entries": [] }
+  },
+  {
+    "name": "BOM/NBSP/全角空格包裹 plain 字段按 JS trim 去掉",
+    "input": {
+      "type": "password",
+      "title": "T",
+      "tags": [],
+      "fields": { "username": "\uFEFFalice\u00A0", "url": " \u3000https://a.b\uFEFF " },
+      "entries": []
+    },
+    "expect": { "title": "T", "tags": [], "fields": { "username": "alice", "url": "https://a.b" }, "entries": [] }
+  },
+  {
+    "name": "空 key 自定义字段丢弃（空格/BOM 按 JS trim 判空）",
+    "input": {
+      "type": "password",
+      "title": "T",
+      "tags": [],
+      "fields": {},
+      "entries": [ { "key": "  ", "value": "x", "secret": false }, { "key": "\uFEFF", "value": "y", "secret": false }, { "key": "ok", "value": "z", "secret": false } ]
+    },
+    "expect": { "title": "T", "tags": [], "fields": {}, "entries": [ { "key": "ok", "value": "z", "secret": false } ] }
+  },
+  {
+    "name": "空 key 且空 value 自定义字段丢弃",
+    "input": { "type": "password", "title": "T", "tags": [], "fields": {}, "entries": [ { "key": "", "value": "", "secret": false } ] },
+    "expect": { "title": "T", "tags": [], "fields": {}, "entries": [] }
+  },
+  {
+    "name": "非密自定义字段 value 纯空白 trim 成空串但条目保留",
+    "input": { "type": "password", "title": "T", "tags": [], "fields": {}, "entries": [ { "key": "k3", "value": "  ", "secret": false } ] },
+    "expect": { "title": "T", "tags": [], "fields": {}, "entries": [ { "key": "k3", "value": "", "secret": false } ] }
+  },
+  {
+    "name": "密自定义字段 value 纯空白保留",
+    "input": { "type": "password", "title": "T", "tags": [], "fields": {}, "entries": [ { "key": "s", "value": "  ", "secret": true } ] },
+    "expect": { "title": "T", "tags": [], "fields": {}, "entries": [ { "key": "s", "value": "  ", "secret": true } ] }
+  },
+  {
+    "name": "title 仅 BOM 清洗后为空回退未命名",
+    "input": { "type": "password", "title": "\uFEFF", "tags": [], "fields": {}, "entries": [] },
+    "expect": { "title": "未命名", "tags": [], "fields": {}, "entries": [] }
+  },
+  {
+    "name": "title 仅 U+001C 清洗后为空回退未命名",
+    "input": { "type": "password", "title": "\u001C", "tags": [], "fields": {}, "entries": [] },
+    "expect": { "title": "未命名", "tags": [], "fields": {}, "entries": [] }
+  },
+  {
+    "name": "title 含 XML 非法控制字符去掉后 trim",
+    "input": { "type": "password", "title": " a\u0001b ", "tags": [], "fields": {}, "entries": [] },
+    "expect": { "title": "ab", "tags": [], "fields": {}, "entries": [] }
+  },
+  {
+    "name": "tags 空白过滤/分隔符换空格/去重",
+    "input": { "type": "password", "title": "T", "tags": [" tag ", " ", "\uFEFF", "a,b", "x", "x"], "fields": {}, "entries": [] },
+    "expect": { "title": "T", "tags": ["tag", "a b", "x"], "fields": {}, "entries": [] }
+  },
+  {
+    "name": "title 空串回退未命名",
+    "input": { "type": "password", "title": "", "tags": [], "fields": {}, "entries": [] },
+    "expect": { "title": "未命名", "tags": [], "fields": {}, "entries": [] }
+  },
+  {
+    "name": "title 仅空格回退未命名",
+    "input": { "type": "password", "title": "   ", "tags": [], "fields": {}, "entries": [] },
+    "expect": { "title": "未命名", "tags": [], "fields": {}, "entries": [] }
+  }
+]

@@ -1,3 +1,16 @@
+# PassVault v1.17.68
+
+保存条目字段清洗对齐扩展（第 63 轮，G/A）：Android 保存条目改用 `sanitizedForSave()`（删除空串字段、丢弃空 key 自定义字段、空标题回退「未命名」），编辑页标题/自定义字段校验改用 `JsText.isBlank`（JS trim 空白集），与扩展 `saveItemIntoVault`/`cleanFields`/popup 校验一致。
+
+## 修复
+
+- **保存条目清洗两端不一致（第 63 轮，G/A）**：Android `App.putItem` 用 `sanitizeInPlace()`（对齐导入 `normalizeVault`：保留空串字段、空 key 自定义字段回退「自定义字段」、清洗后空标题留空串），扩展保存走 `saveItemIntoVault`/`cleanFields`（删除空串字段、丢弃空 key 自定义字段、空标题回退「未命名」）→ 用户在 Android 清空用户名/密码保存后条目仍带空串字段（`fields["username"]=""`），扩展同操作删除该字段；空 key 自定义字段 Android 变「自定义字段」、扩展丢弃；标题仅 BOM 时 Android 编辑页放行（Kotlin `isBlank` 不把 BOM 当空白）保存出空标题、扩展提示「请填写标题」。修复：新增 `VaultItem.sanitizedForSave()`/`sanitizeForSaveInPlace()`（Models.kt，在 `sanitized()` 基础上删空串字段、丢空 key 自定义字段、空标题回退「未命名」），`App.putItem` 改调用；`EditScreen` 标题与自定义字段校验改用 `JsText.isBlank`（与扩展 popup `String(...).trim()` 同空白集）。
+
+## 测试
+
+- 新增共享向量 `android/app/src/test/resources/interop/save-cases.json` 14 条（基本 trim/空串字段删除/纯空白 plain 字段/BOM·NBSP·全角空格/BOM 与空格 key 自定义字段丢弃/非密空白 trim 成空串/密字段保留空白/BOM 与 U+001C-only 标题回退未命名/控制字符/tags 清洗，两端同读）：扩展 `vault-ops` +15（308 → 323，9 套件 1246 → 1261）；Android `SaveCleanTest` 读同一向量（486 → 487，0 失败 0 跳过）。
+- 反向验证：临时把 `sanitizedForSave()` 回退为 `sanitized()` → `SaveCleanTest` FAILED（AssertionError at SaveCleanTest.kt:55）；恢复后 487 全绿。
+
 # PassVault v1.17.67
 
 搜索关键词 trim/判空口径对齐扩展（第 62 轮，G/A）：Android 列表搜索、笔记搜索与自动填充选择器搜索改用 `JsText.trim`/`JsText.isBlank`（JS trim：BOM/NBSP 算空白，U+001C–1F 不算），与扩展 `listItems`/`matchQuery`/`runSearch` 的 `String(query||'').trim()` 一致。
