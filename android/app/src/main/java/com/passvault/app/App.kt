@@ -26,6 +26,7 @@ import com.passvault.app.data.LauncherIcons
 import com.passvault.app.data.NOTES_TYPES
 import com.passvault.app.data.NoteSort
 import com.passvault.app.data.Prefs
+import com.passvault.app.data.TagOrder
 import com.passvault.app.data.UnlockCooldown
 import com.passvault.app.data.AppLog
 import com.passvault.app.data.Vault
@@ -787,7 +788,7 @@ object App {
     /** 删除标签：所有条目（含笔记、回收站里的）上的这个标签一并去掉，并清掉自定义标签顺序里的记录 */
     fun removeTag(tag: String) {
         val v = vault ?: return
-        val name = tag.trim()
+        val name = TagOrder.normalizeTag(tag)
         if (name.isEmpty()) return
         var changed = 0
         var bwChanged = false

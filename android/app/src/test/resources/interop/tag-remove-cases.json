@@ -1,0 +1,171 @@
+[
+  {
+    "name": "常规标签",
+    "tag": "tag",
+    "tags": [
+      "tag",
+      "other"
+    ],
+    "expect": {
+      "clean": "tag",
+      "changed": 1,
+      "left": [
+        "other"
+      ]
+    }
+  },
+  {
+    "name": "空格包裹",
+    "tag": " tag ",
+    "tags": [
+      "tag",
+      "other"
+    ],
+    "expect": {
+      "clean": "tag",
+      "changed": 1,
+      "left": [
+        "other"
+      ]
+    }
+  },
+  {
+    "name": "BOM 包裹",
+    "tag": "﻿tag﻿",
+    "tags": [
+      "tag",
+      "other"
+    ],
+    "expect": {
+      "clean": "tag",
+      "changed": 1,
+      "left": [
+        "other"
+      ]
+    }
+  },
+  {
+    "name": "NBSP 前缀",
+    "tag": " tag",
+    "tags": [
+      "tag",
+      "other"
+    ],
+    "expect": {
+      "clean": "tag",
+      "changed": 1,
+      "left": [
+        "other"
+      ]
+    }
+  },
+  {
+    "name": "全角空格包裹",
+    "tag": "　tag　",
+    "tags": [
+      "tag",
+      "other"
+    ],
+    "expect": {
+      "clean": "tag",
+      "changed": 1,
+      "left": [
+        "other"
+      ]
+    }
+  },
+  {
+    "name": "U+001C 不是 JS 空白",
+    "tag": "\u001ctag",
+    "tags": [
+      "tag",
+      "other"
+    ],
+    "expect": {
+      "clean": "\u001ctag",
+      "changed": 0,
+      "left": [
+        "tag",
+        "other"
+      ]
+    }
+  },
+  {
+    "name": "BOM-only 不清洗",
+    "tag": "﻿",
+    "tags": [
+      "tag",
+      "other"
+    ],
+    "expect": {
+      "clean": "",
+      "changed": 0,
+      "left": [
+        "tag",
+        "other"
+      ]
+    }
+  },
+  {
+    "name": "纯空格不删",
+    "tag": "   ",
+    "tags": [
+      "tag",
+      "other"
+    ],
+    "expect": {
+      "clean": "",
+      "changed": 0,
+      "left": [
+        "tag",
+        "other"
+      ]
+    }
+  },
+  {
+    "name": "U+001C-only 保留为非空",
+    "tag": "\u001c",
+    "tags": [
+      "\u001c",
+      "tag"
+    ],
+    "expect": {
+      "clean": "\u001c",
+      "changed": 1,
+      "left": [
+        "tag"
+      ]
+    }
+  },
+  {
+    "name": "删另一个标签",
+    "tag": "other",
+    "tags": [
+      "tag",
+      "other"
+    ],
+    "expect": {
+      "clean": "other",
+      "changed": 1,
+      "left": [
+        "tag"
+      ]
+    }
+  },
+  {
+    "name": "不存在的标签",
+    "tag": "missing",
+    "tags": [
+      "tag",
+      "other"
+    ],
+    "expect": {
+      "clean": "missing",
+      "changed": 0,
+      "left": [
+        "tag",
+        "other"
+      ]
+    }
+  }
+]

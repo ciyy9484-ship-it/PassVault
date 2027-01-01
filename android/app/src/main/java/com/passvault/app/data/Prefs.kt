@@ -66,18 +66,19 @@ object Prefs {
     internal fun setPasswordSort(ctx: Context, sort: PasswordSort) =
         sp(ctx).edit().putString(K_PASSWORD_SORT, sort.name).apply()
 
+    internal fun cleanTagOrder(order: List<String>): List<String> =
+        order.map { JsText.trim(it) }.filter { !JsText.isBlank(it) }.distinct()
+
     /** 左侧标签栏的自定义顺序（标签名 JSON 数组）；没保存过或解析失败返回空 */
     fun tagOrder(ctx: Context): List<String> {
         val raw = sp(ctx).getString(K_TAG_ORDER, null) ?: return emptyList()
         return runCatching { Json.decodeFromString(ListSerializer(String.serializer()), raw) }
             .getOrDefault(emptyList())
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
+            .let { cleanTagOrder(it) }
     }
 
     fun setTagOrder(ctx: Context, order: List<String>) {
-        val clean = order.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val clean = cleanTagOrder(order)
         sp(ctx).edit().putString(K_TAG_ORDER, Json.encodeToString(ListSerializer(String.serializer()), clean)).apply()
     }
 
@@ -95,11 +96,19 @@ object Prefs {
 
     val CLIP_CLEAR_OPTIONS = listOf(15, 30, 45, 90)
 
+    internal data class DavFields(val url: String, val user: String, val dir: String)
+
+    internal fun davFields(url: String, user: String, dir: String): DavFields {
+        val cleanDir = JsText.trim(dir)
+        return DavFields(JsText.trim(url), JsText.trim(user), if (cleanDir.isEmpty()) "passvault" else cleanDir)
+    }
+
     fun setDav(ctx: Context, url: String, user: String, pass: String, dir: String) {
+        val f = davFields(url, user, dir)
         sp(ctx).edit()
-            .putString(K_DAV_URL, url.trim())
-            .putString(K_DAV_USER, user.trim())
-            .putString(K_DAV_DIR, dir.trim().ifBlank { "passvault" })
+            .putString(K_DAV_URL, f.url)
+            .putString(K_DAV_USER, f.user)
+            .putString(K_DAV_DIR, f.dir)
             .apply()
         setDavPass(ctx, pass)
     }

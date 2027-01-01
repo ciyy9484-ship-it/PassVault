@@ -1,0 +1,193 @@
+{
+  "domainFor": [
+    {
+      "name": "常规 URL",
+      "candidates": [
+        "https://www.Example.com/path"
+      ],
+      "expect": "example.com"
+    },
+    {
+      "name": "BOM 前缀 URL",
+      "candidates": [
+        "﻿https://www.example.com"
+      ],
+      "expect": "example.com"
+    },
+    {
+      "name": "NBSP 包裹纯域名",
+      "candidates": [
+        " example.com "
+      ],
+      "expect": "example.com"
+    },
+    {
+      "name": "全角空格前缀纯域名",
+      "candidates": [
+        "　example.com"
+      ],
+      "expect": "example.com"
+    },
+    {
+      "name": "BOM-only 返回 null",
+      "candidates": [
+        "﻿"
+      ],
+      "expect": null
+    },
+    {
+      "name": "U+001C 前缀纯域名不识别",
+      "candidates": [
+        "\u001cexample.com"
+      ],
+      "expect": null
+    },
+    {
+      "name": "尾点纯域名",
+      "candidates": [
+        "www.example.com."
+      ],
+      "expect": "example.com"
+    },
+    {
+      "name": "带认证与端口 URL",
+      "candidates": [
+        "http://user:pass@sub.example.com:8080/x"
+      ],
+      "expect": "sub.example.com"
+    },
+    {
+      "name": "IPv6 字面量排除",
+      "candidates": [
+        "https://[::1]/x"
+      ],
+      "expect": null
+    },
+    {
+      "name": "IDN 转 punycode",
+      "candidates": [
+        "https://例え.jp/x"
+      ],
+      "expect": "xn--r8jz45g.jp"
+    },
+    {
+      "name": "带路径纯域名",
+      "candidates": [
+        "example.com/login"
+      ],
+      "expect": "example.com"
+    },
+    {
+      "name": "localhost 纯名",
+      "candidates": [
+        "localhost"
+      ],
+      "expect": "localhost"
+    },
+    {
+      "name": "localhost URL",
+      "candidates": [
+        "https://localhost:8080/x"
+      ],
+      "expect": "localhost"
+    },
+    {
+      "name": "IPv4 字面量排除",
+      "candidates": [
+        "http://192.168.1.1/x"
+      ],
+      "expect": null
+    },
+    {
+      "name": "尾部 BOM 的 URL",
+      "candidates": [
+        "https://www.example.com.﻿"
+      ],
+      "expect": "example.com"
+    },
+    {
+      "name": "BOM 包裹纯域名",
+      "candidates": [
+        "﻿www.Example.COM.﻿"
+      ],
+      "expect": "example.com"
+    },
+    {
+      "name": "首候选无效取第二个",
+      "candidates": [
+        "",
+        "﻿example.org"
+      ],
+      "expect": "example.org"
+    },
+    {
+      "name": "NBSP 包裹 URL",
+      "candidates": [
+        " https://www.example.com "
+      ],
+      "expect": "example.com"
+    },
+    {
+      "name": "空候选全空",
+      "candidates": [
+        "",
+        "   "
+      ],
+      "expect": null
+    },
+    {
+      "name": "U+2028 包裹 URL",
+      "candidates": [
+        " https://www.example.com "
+      ],
+      "expect": "example.com"
+    }
+  ],
+  "normalizeDomain": [
+    {
+      "name": "大写与 www",
+      "input": "WWW.Example.COM",
+      "expect": "example.com"
+    },
+    {
+      "name": "空格包裹与尾点",
+      "input": " www.example.com. ",
+      "expect": "example.com"
+    },
+    {
+      "name": "BOM 包裹与尾点",
+      "input": "﻿www.example.com.﻿",
+      "expect": "example.com"
+    },
+    {
+      "name": "多个尾点",
+      "input": "example.com...",
+      "expect": "example.com"
+    },
+    {
+      "name": "NBSP 包裹",
+      "input": " Example.com ",
+      "expect": "example.com"
+    },
+    {
+      "name": "只去一层 www",
+      "input": "www.www.example.com",
+      "expect": "www.example.com"
+    },
+    {
+      "name": "全角空格包裹",
+      "input": "　Example.com　",
+      "expect": "example.com"
+    },
+    {
+      "name": "U+001C 前缀保留",
+      "input": "\u001cexample.com",
+      "expect": "\u001cexample.com"
+    },
+    {
+      "name": "空串",
+      "input": "",
+      "expect": ""
+    }
+  ]
+}

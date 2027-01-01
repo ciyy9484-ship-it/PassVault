@@ -1,0 +1,112 @@
+[
+  {
+    "name": "空白包裹三字段",
+    "url": " https://dav.example.com/ ",
+    "user": " alice ",
+    "dir": " passvault ",
+    "expect": {
+      "url": "https://dav.example.com",
+      "user": "alice",
+      "dir": "passvault"
+    }
+  },
+  {
+    "name": "BOM 包裹三字段",
+    "url": "﻿https://dav.example.com",
+    "user": "﻿alice﻿",
+    "dir": "﻿dav﻿",
+    "expect": {
+      "url": "https://dav.example.com",
+      "user": "alice",
+      "dir": "dav"
+    }
+  },
+  {
+    "name": "NBSP 包裹 user 与 NBSP-only dir",
+    "url": "https://dav.example.com",
+    "user": " alice ",
+    "dir": " ",
+    "expect": {
+      "url": "https://dav.example.com",
+      "user": "alice",
+      "dir": "passvault"
+    }
+  },
+  {
+    "name": "U+001C 不是 JS 空白",
+    "url": "https://dav.example.com",
+    "user": "\u001calice",
+    "dir": "\u001c",
+    "expect": {
+      "url": "https://dav.example.com",
+      "user": "\u001calice",
+      "dir": "\u001c"
+    }
+  },
+  {
+    "name": "dir 去首尾斜杠",
+    "url": "https://dav.example.com",
+    "user": "alice",
+    "dir": "/dav/sub/",
+    "expect": {
+      "url": "https://dav.example.com",
+      "user": "alice",
+      "dir": "dav/sub"
+    }
+  },
+  {
+    "name": "空白 dir 回退 passvault",
+    "url": "https://dav.example.com",
+    "user": "",
+    "dir": "   ",
+    "expect": {
+      "url": "https://dav.example.com",
+      "user": "",
+      "dir": "passvault"
+    }
+  },
+  {
+    "name": "斜杠夹空格 dir",
+    "url": "https://dav.example.com",
+    "user": "u",
+    "dir": "/ /",
+    "expect": {
+      "url": "https://dav.example.com",
+      "user": "u",
+      "dir": " "
+    }
+  },
+  {
+    "name": "纯斜杠 dir 回退",
+    "url": "https://dav.example.com///",
+    "user": "u",
+    "dir": "///",
+    "expect": {
+      "url": "https://dav.example.com",
+      "user": "u",
+      "dir": "passvault"
+    }
+  },
+  {
+    "name": "全角空格包裹",
+    "url": "　https://dav.example.com",
+    "user": "　alice　",
+    "dir": "　",
+    "expect": {
+      "url": "https://dav.example.com",
+      "user": "alice",
+      "dir": "passvault"
+    }
+  },
+  {
+    "name": "U+2028 包裹",
+    "url": "https://dav.example.com",
+    "user": " alice ",
+    "dir": " dav ",
+    "expect": {
+      "url": "https://dav.example.com",
+      "user": "alice",
+      "dir": "dav"
+    }
+  }
+]

@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.passvault.app.data.JsText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -73,8 +74,8 @@ object FaviconCache {
     }
 
     private fun domainFromUrl(rawIn: String): String? {
-        val raw = rawIn.trim()
-        if (raw.isBlank()) return null
+        val raw = JsText.trim(rawIn)
+        if (JsText.isBlank(raw)) return null
         // 已经是纯域名（如 example.com 或 www.example.com）
         // 只有“纯域名”才直接使用；example.com/login、host:port 交给 URI 解析
         if (raw.matches(Regex("^[A-Za-z0-9.-]+$")) && raw.contains(".") && !raw.startsWith(".")) {
@@ -82,8 +83,22 @@ object FaviconCache {
         }
         return try {
             val withScheme = if (raw.startsWith("http", ignoreCase = true)) raw else "https://$raw"
-            val host = java.net.URI(withScheme).host
-            host?.let(::normalizeDomain)?.takeIf { it.isNotBlank() && !isIpLiteral(it) }
+            val host = hostOf(java.net.URI(withScheme))
+            host?.let(::normalizeDomain)?.takeIf { !JsText.isBlank(it) && !isIpLiteral(it) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** URI.host 对非 ASCII 域名返回 null（扩展 new URL 会转 punycode）：回退取 authority 主机段并转 ASCII */
+    private fun hostOf(uri: java.net.URI): String? {
+        uri.host?.let { return it }
+        val authority = uri.rawAuthority ?: return null
+        val hostPort = authority.substringAfterLast('@')
+        val h = if (hostPort.startsWith("[")) hostPort.substringBefore(']') + "]" else hostPort.substringBefore(':')
+        if (h.isEmpty()) return null
+        return try {
+            java.net.IDN.toASCII(h)
         } catch (_: Exception) {
             null
         }
@@ -93,15 +108,15 @@ object FaviconCache {
     private fun isIpLiteral(host: String): Boolean =
         host.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")) || host.contains(':')
 
-    private fun normalizeDomain(domain: String): String =
-        domain.trim().trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
+    internal fun normalizeDomain(domain: String): String =
+        JsText.trim(domain).trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.")
 
     private fun cacheKey(domain: String): String =
         MessageDigest.getInstance("MD5").digest("$CACHE_VERSION:$domain".toByteArray())
             .joinToString("") { "%02x".format(it) }
 
     suspend fun getIcon(context: Context, domain: String): ImageBitmap? {
-        if (domain.isBlank()) return null
+        if (JsText.isBlank(domain)) return null
         val key = cacheKey(domain)
         memoryCache.get(key)?.let { return it }
         if (failedRecently(key)) return null

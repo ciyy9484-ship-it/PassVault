@@ -1,0 +1,164 @@
+[
+  {
+    "name": "常规 https",
+    "raw": "https://dav.example.com",
+    "error": null,
+    "normalize": "https://dav.example.com"
+  },
+  {
+    "name": "前后 ASCII 空格与尾斜杠",
+    "raw": " https://dav.example.com/ ",
+    "error": null,
+    "normalize": "https://dav.example.com"
+  },
+  {
+    "name": "BOM 前缀",
+    "raw": "﻿https://dav.example.com",
+    "error": null,
+    "normalize": "https://dav.example.com"
+  },
+  {
+    "name": "NBSP 包裹",
+    "raw": " https://dav.example.com ",
+    "error": null,
+    "normalize": "https://dav.example.com"
+  },
+  {
+    "name": "全角空格前缀",
+    "raw": "　https://dav.example.com",
+    "error": null,
+    "normalize": "https://dav.example.com"
+  },
+  {
+    "name": "U+2028 包裹",
+    "raw": " https://dav.example.com ",
+    "error": null,
+    "normalize": "https://dav.example.com"
+  },
+  {
+    "name": "U+2029 包裹",
+    "raw": " https://dav.example.com ",
+    "error": null,
+    "normalize": "https://dav.example.com"
+  },
+  {
+    "name": "U+2003 包裹",
+    "raw": " https://dav.example.com ",
+    "error": null,
+    "normalize": "https://dav.example.com"
+  },
+  {
+    "name": "BOM-only 视为空",
+    "raw": "﻿",
+    "error": "请填写服务器地址",
+    "normalize": null
+  },
+  {
+    "name": "NBSP-only 视为空",
+    "raw": " ",
+    "error": "请填写服务器地址",
+    "normalize": null
+  },
+  {
+    "name": "全角空格-only 视为空",
+    "raw": "　",
+    "error": "请填写服务器地址",
+    "normalize": null
+  },
+  {
+    "name": "空串",
+    "raw": "",
+    "error": "请填写服务器地址",
+    "normalize": null
+  },
+  {
+    "name": "纯空格",
+    "raw": "   ",
+    "error": "请填写服务器地址",
+    "normalize": null
+  },
+  {
+    "name": "U+001C-only 不是 JS 空白",
+    "raw": "\u001c",
+    "error": "地址格式不正确（需要完整 URL，例如 https://dav.example.com）",
+    "normalize": null
+  },
+  {
+    "name": "http 回环 IPv4",
+    "raw": "http://127.0.0.1:8080",
+    "error": null,
+    "normalize": "http://127.0.0.1:8080"
+  },
+  {
+    "name": "http 回环 localhost",
+    "raw": "http://localhost:8080",
+    "error": null,
+    "normalize": "http://localhost:8080"
+  },
+  {
+    "name": "http 回环 IPv6",
+    "raw": "http://[::1]:8080",
+    "error": null,
+    "normalize": "http://[::1]:8080"
+  },
+  {
+    "name": "公网 http 拒绝",
+    "raw": "http://dav.example.com",
+    "error": "只允许 https://（本机 localhost / 127.0.0.1 可用 http）",
+    "normalize": null
+  },
+  {
+    "name": "ftp 协议不支持",
+    "raw": "ftp://dav.example.com",
+    "error": "只支持 http(s) 地址",
+    "normalize": null
+  },
+  {
+    "name": "mailto 协议不支持",
+    "raw": "mailto:a@b.com",
+    "error": "只支持 http(s) 地址",
+    "normalize": null
+  },
+  {
+    "name": "非 URL 文本",
+    "raw": "not a url",
+    "error": "地址格式不正确（需要完整 URL，例如 https://dav.example.com）",
+    "normalize": null
+  },
+  {
+    "name": "尾斜杠后 BOM",
+    "raw": "https://dav.example.com/﻿",
+    "error": null,
+    "normalize": "https://dav.example.com"
+  },
+  {
+    "name": "多个尾斜杠",
+    "raw": "https://dav.example.com///",
+    "error": null,
+    "normalize": "https://dav.example.com"
+  },
+  {
+    "name": "尾斜杠夹 NBSP 保留",
+    "raw": "https://dav.example.com/ /",
+    "error": null,
+    "normalize": "https://dav.example.com/ "
+  },
+  {
+    "name": "大写 scheme 原样保留",
+    "raw": "HTTPS://DAV.EXAMPLE.COM",
+    "error": null,
+    "normalize": "HTTPS://DAV.EXAMPLE.COM"
+  },
+  {
+    "name": "IDN 域名",
+    "raw": "https://例子.测试",
+    "error": null,
+    "normalize": "https://例子.测试"
+  },
+  {
+    "name": "协议相对 URL 拒绝",
+    "raw": "//dav.example.com",
+    "error": "地址格式不正确（需要完整 URL，例如 https://dav.example.com）",
+    "normalize": null
+  }
+]

@@ -18,6 +18,9 @@ internal object TagOrder {
         return known + rest
     }
 
+    /** 删除标签时的名称清洗：等价扩展 removeTagInVault 的 String(tag || '').trim()（共享向量 interop/tag-remove-cases.json） */
+    fun normalizeTag(raw: String): String = JsText.trim(raw)
+
     /** 新标签输入清洗：按逗号/分号/冒号拆分（KDBX 标签分隔符），去控制字符、JS trim、去重（共享向量 interop/tag-cases.json） */
     fun parseInput(raw: String): List<String> {
         val sep = Regex("[,，;；:：]")

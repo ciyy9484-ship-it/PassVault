@@ -1,3 +1,16 @@
+# PassVault v1.17.71
+
+剩余 Kotlin trim 共享点对齐扩展（第 66 轮，G/A）：`UrlPolicy`（服务器地址校验/规范化）、`Prefs.setDav`/`tagOrder`、`App.removeTag`、`FaviconCache` 全部改走 `JsText`（JS trim 空白集）；WebDAV 非 http(s) 协议提示、IDN 域名转 punycode、DAV 认证头判空与扩展一致。
+
+## 修复
+
+- **剩余 Kotlin trim 共享点与扩展不一致（第 66 轮，G/A）**：① `UrlPolicy.error`/`normalize` 用 Kotlin `trim`/`isBlank`（BOM U+FEFF、NBSP U+00A0、全角空格不算空白；U+001C–1F 算空白），扩展 `webdav.validateServerUrl`/`WebDavClient` 用 JS `trim` → `"﻿https://dav.example.com"` 扩展接受、Android 报地址格式不正确；`""` 扩展报格式不正确、Android 报请填写服务器地址；`ftp://` 扩展提示「只支持 http(s) 地址」、Android okhttp 只认 http(s) 误报格式错误。② `Prefs.setDav`/`tagOrder`/`setTagOrder` 与 `App.removeTag` 用 Kotlin trim/isBlank → BOM/NBSP 包裹的 user/dir/标签保存或删除结果与扩展不同（扩展 `storeConfig`/`removeTagInVault` 用 JS trim）。③ `FaviconCache.domainFromUrl`/`normalizeDomain` 用 Kotlin trim/isBlank → `"﻿https://www.example.com"`、`" example.com "` 扩展能提取域名、Android 返回 null；IDN 域名 `https://例え.jp` 扩展转 punycode `xn--r8jz45g.jp`、Android `URI.host` 返回 null。④ `WebDavClient` 构造不做 url/user/dir 空白清洗与目录去斜杠回退，认证头用 Kotlin isBlank。修复：`UrlPolicy`、`Prefs`（新增 `davFields`/`cleanTagOrder`）、`TagOrder.normalizeTag`、`App.removeTag`、`FaviconCache`（新增 `hostOf` 回退取 authority + `IDN.toASCII`）、`WebDavClient`（新增 `normalizeDavConfig`）全部改走 `JsText`；`UrlPolicy.error` 先按 `java.net.URI` scheme 判非 http(s)；扩展 `WebDavClient`/`storeConfig` 对 `davUser` 做 JS `trim`（同轮 ext-v0.4.53）。
+
+## 测试
+
+- 新增共享向量（两端同读）：`interop/url-cases.json` 27 条、`interop/dav-cases.json` 10 条、`interop/favicon-cases.json` 29 条（20 domainFor + 9 normalizeDomain）、`interop/tag-remove-cases.json` 11 条。扩展 9 套件 1302 → 1401（vault-ops 376、favicon 66、webdav 111、service-worker 305）；Android 单测 489 → 496（UrlPolicyTest +1、FaviconTest 新增 2、DavConfigTest 新增 2、TagOrderTest +2），0 失败 0 跳过。
+- 反向验证：修前（旧 Kotlin trim 实现）`UrlPolicyTest`/`FaviconTest`/`DavConfigTest`/`TagOrderTest` 7 项 FAILED（android-before-red.log）；修后 18 项全绿（android-after-green.log）。扩展修前 `webdav` `dav 共享 空白包裹三字段` FAILED（user 为 `" alice "`）；修后 111 项全绿。
+
 # PassVault v0.4.53
 
 WebDAV 配置空白口径对齐 Android（第 66 轮，G/D）：`WebDavClient` 构造与 `storeConfig` 保存时对 `davUser` 做 JS `trim`（与 Android `Prefs.setDav` 一致）；新增共享向量 `url-cases.json` / `dav-cases.json` 两端同读，服务器地址校验/规范化与 DAV 配置清洗（BOM/NBSP/全角空格/U+001C）两端一致。

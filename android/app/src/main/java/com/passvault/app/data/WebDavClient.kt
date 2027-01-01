@@ -23,6 +23,16 @@ data class DavConfig(
     val dir: String,
 )
 
+/** 规范化 DAV 配置（对齐扩展 WebDavClient 构造：url 去首尾空白与尾斜杠、user 去首尾空白、dir 去首尾斜杠空则 passvault） */
+internal fun normalizeDavConfig(cfg: DavConfig): DavConfig {
+    val dir = JsText.trim(cfg.dir).trim('/')
+    return cfg.copy(
+        url = UrlPolicy.normalize(cfg.url),
+        user = JsText.trim(cfg.user),
+        dir = if (dir.isEmpty()) "passvault" else dir,
+    )
+}
+
 /** WebDAV 错误：带 HTTP 状态码和给用户看的中文说明 */
 class DavException(val code: Int, override val message: String) : Exception(message)
 
@@ -180,7 +190,9 @@ internal fun remoteMetaOf(resp: Response): RemoteMeta {
  * 上传策略：先 PUT 到临时文件，再 MOVE 覆盖正式文件（服务器不支持 MOVE 时回退为直接 PUT）。
  * 这样上传中断只会留下临时文件，不会把唯一的远端库截断。覆盖前尽力保留一份 .bak。
  */
-class WebDavClient(private val cfg: DavConfig) {
+class WebDavClient(rawCfg: DavConfig) {
+
+    private val cfg = normalizeDavConfig(rawCfg)
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -192,15 +204,15 @@ class WebDavClient(private val cfg: DavConfig) {
         .followSslRedirects(false)
         .build()
 
-    private fun base() = cfg.url.trimEnd('/')
-    private fun dirUrl() = base() + "/" + cfg.dir.trim('/')
+    private fun base() = cfg.url
+    private fun dirUrl() = base() + "/" + cfg.dir
     private fun kdbxUrl() = dirUrl() + "/passvault.kdbx"
     private fun legacyUrl() = dirUrl() + "/vault.bin"
     private fun tmpUrl() = dirUrl() + "/passvault.kdbx.upload-" + UUID.randomUUID().toString().take(8)
     private fun backupUrl() = dirUrl() + "/passvault.kdbx.bak"
 
     private fun auth(): String? {
-        if (cfg.user.isBlank() && cfg.pass.isBlank()) return null
+        if (cfg.user.isEmpty() && cfg.pass.isEmpty()) return null
         return okhttp3.Credentials.basic(cfg.user, cfg.pass, Charsets.UTF_8)
     }
 
@@ -584,7 +596,7 @@ class WebDavClient(private val cfg: DavConfig) {
 
     private fun ensureDir() {
         var acc = base()
-        for (segment in cfg.dir.trim('/').split('/').filter { it.isNotBlank() }) {
+        for (segment in cfg.dir.split('/').filter { it.isNotEmpty() }) {
             acc += "/" + segment
             try {
                 execute(req(acc, "MKCOL"), "创建目录", retry = false).use { resp ->
