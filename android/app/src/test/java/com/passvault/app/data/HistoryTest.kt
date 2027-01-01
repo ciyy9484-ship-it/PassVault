@@ -128,4 +128,21 @@ class HistoryTest {
         History.record(fields, "修改密码", "NewPw")
         assertEquals(1, History.parse(fields["history"]).size)
     }
+
+    @Test
+    fun `shared history vector matches extension parse and encode`() {
+        // 共享向量（扩展 vault-ops.mjs 同读）：解析过滤与序列化（old=null 省略）两端一致
+        val text = javaClass.classLoader!!.getResourceAsStream("interop/history-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) }
+            ?: error("missing resource interop/history-cases.json")
+        val cases = kotlinx.serialization.json.Json.parseToJsonElement(text) as kotlinx.serialization.json.JsonArray
+        assertTrue("cases=" + cases.size, cases.size >= 10)
+        for (c in cases) {
+            val o = c as kotlinx.serialization.json.JsonObject
+            val name = (o["name"] as kotlinx.serialization.json.JsonPrimitive).content
+            val raw = (o["raw"] as kotlinx.serialization.json.JsonPrimitive).content
+            val encoded = (o["encoded"] as kotlinx.serialization.json.JsonPrimitive).content
+            assertEquals(name, encoded, History.encode(History.parse(raw)))
+        }
+    }
 }

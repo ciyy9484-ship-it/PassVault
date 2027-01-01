@@ -1,3 +1,18 @@
+# PassVault v0.4.51
+
+密码修改历史两端对齐（对齐 Android）：旧密码为空的条目首次设置密码不再写「修改密码」历史；`old` 为 null 时序列化省略该键，与 Android `History.encode` 一致。
+
+## 修复
+
+- **旧密码为空的条目经浏览器保存条更新密码时扩展写入 `old:null` 历史（第 60 轮，G/A）**：扩展 `service-worker.js` `applyLogin` update 分支无条件 `recordPasswordHistory(item.fields, item.fields.password || '')`；Android `BrowserLogin.prepare` 走 `History.shouldRecordPasswordChange`（旧密码非空才记，`BrowserLoginHistoryTest` 已覆盖「首次设置密码不记 history」），扩展自身 `vaultops.saveItemIntoVault` 也要求 `oldPw` 非空。修复：`applyLogin` 仅在旧密码非空时记录，并委托 `vaultops.recordPasswordHistory`。
+- **history 序列化 `old:null` 两端不同（第 60 轮，G）**：Android `History.encode`（kotlinx `encodeDefaults=false`）省略 `old=null`，扩展 `vaultops.parseHistory`/`recordPasswordHistory` 写出 `"old":null`；同一份 history 在两端指纹不同（`itemFingerprint`），冲突副本 strip 后再次记录密码时两端 JSON 分叉。修复：`parseHistory`/`recordPasswordHistory` 在 `old == null` 时省略该键（`old=""` 保留）；`stripNonPasswordHistory` 委托 `vaultops.parseHistory`，SW 里删除第二份 `recordPasswordHistory` 实现。
+
+## 测试
+
+- 新增共享向量 `android/app/src/test/resources/interop/history-cases.json` 10 条（两端同读）：扩展 `vault-ops` +14（260 → 274）、`service-worker` +4（300 → 304，含 [3b] 旧密码为空不记 history）；Android `HistoryTest` 新增 `shared history vector matches extension parse and encode`（481 → 482）。
+- 反向验证：回退 `vaultops.js`/`service-worker.js` → `vault-ops` 5 条红、`service-worker` 2 条红（[3b] 与 [4c2] 冲突副本 history）；恢复后 274/304 全绿。
+- 扩展 9 套件 1194 → 1212 项全通过。
+
 # PassVault v1.17.65
 
 Android 列表摘要/预览/详情行与标题回退对齐扩展：判空统一走 JS `trim` 空白集（JsText），password/panel 摘要返回 trim 后的值，空白密码显示掩码行，标题仅空串回退「未命名」。

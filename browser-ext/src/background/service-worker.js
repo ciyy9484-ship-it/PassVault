@@ -554,20 +554,7 @@ function conflictTimeLabel(ms) {
 /** 对齐 Android 端 History.stripNonPassword：冲突副本只保留「修改密码」历史，去掉旧版遗留动作/未知字段，old 为空时省略 */
 function stripNonPasswordHistory(fields) {
   if (!fields || typeof fields !== 'object' || !Object.prototype.hasOwnProperty.call(fields, 'history')) return;
-  let list = [];
-  try {
-    const parsed = JSON.parse(fields.history || '[]');
-    if (Array.isArray(parsed)) list = parsed;
-  } catch (_) {
-    list = [];
-  }
-  const keep = [];
-  for (const h of list) {
-    if (!h || h.a !== '修改密码') continue;
-    const entry = { t: Number(h.t) || 0, a: '修改密码' };
-    if (h.old != null) entry.old = String(h.old);
-    keep.push(entry);
-  }
+  const keep = pv().vaultops.parseHistory(fields.history);
   if (keep.length) fields.history = JSON.stringify(keep);
   else delete fields.history;
 }
@@ -1092,19 +1079,6 @@ async function searchItems(query) {
   };
 }
 
-/** 记录密码修改历史（格式对齐 Android 端 History.record，仅保留「修改密码」） */
-function recordPasswordHistory(fields, oldPassword) {
-  let list = [];
-  try {
-    const parsed = JSON.parse(fields.history || '[]');
-    if (Array.isArray(parsed)) list = parsed.filter((h) => h && h.a === '修改密码');
-  } catch (_) {
-    list = [];
-  }
-  list.unshift({ t: Date.now(), a: '修改密码', old: oldPassword || null });
-  fields.history = JSON.stringify(list.slice(0, 20));
-}
-
 /**
  * 判断一次登录在保险库里的动作（对齐 Android 端 BrowserLogin.decide）：
  * - 只按精确 origin + 同账号匹配已有条目，不拿主域/子域猜更新对象
@@ -1153,7 +1127,9 @@ function applyLogin(vault, payload) {
   if (decision.action === 'update') {
     const item = vault.items.find((i) => i.id === decision.itemId);
     if (!item) return { changed: false, error: '条目不存在' };
-    recordPasswordHistory(item.fields, item.fields.password || '');
+    // 对齐 Android BrowserLogin.prepare / History.shouldRecordPasswordChange：旧密码为空（首次设置密码）不记历史
+    const oldPw = item.fields.password || '';
+    if (oldPw) pv().vaultops.recordPasswordHistory(item.fields, oldPw);
     item.fields.password = password;
     if (!item.fields.url) item.fields.url = origin;
     item.updatedAt = Math.max(now, (item.updatedAt || 0) + 1);

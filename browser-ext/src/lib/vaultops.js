@@ -117,12 +117,18 @@
     };
   }
 
+  // 密码修改历史：解析与序列化对齐 Android History.parse/encode（共享向量 interop/history-cases.json）
+  // 只保留「修改密码」，old 为 null 时省略该键（Android kotlinx encodeDefaults=false 省略默认值 null）
   function parseHistory(raw) {
     if (!raw) return [];
     try {
       const list = JSON.parse(raw);
       if (!Array.isArray(list)) return [];
-      return list.filter((h) => h && h.a === '修改密码').map((h) => ({ t: Number(h.t) || 0, a: '修改密码', old: h.old == null ? null : String(h.old) }));
+      return list.filter((h) => h && h.a === '修改密码').map((h) => {
+        const entry = { t: Number(h.t) || 0, a: '修改密码' };
+        if (h.old != null) entry.old = String(h.old);
+        return entry;
+      });
     } catch (_) {
       return [];
     }
@@ -130,7 +136,9 @@
 
   function recordPasswordHistory(fields, oldPassword) {
     const list = parseHistory(fields.history).slice(0, 19);
-    list.unshift({ t: Date.now(), a: '修改密码', old: oldPassword == null ? null : String(oldPassword) });
+    const entry = { t: Date.now(), a: '修改密码' };
+    if (oldPassword != null) entry.old = String(oldPassword);
+    list.unshift(entry);
     fields.history = JSON.stringify(list);
   }
 

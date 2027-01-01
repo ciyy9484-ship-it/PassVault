@@ -390,6 +390,24 @@ async function main() {
     assert(ok, '.pvault 顶层 ' + tc.name + ' => ' + JSON.stringify({ app: v.app, format: v.format, rev: v.rev, updatedAt: tc.updatedAt === 'now' ? 'now' : v.updatedAt }));
   }
 
+  // 密码修改历史解析/序列化（与 Android HistoryTest 同读共享向量 interop/history-cases.json）
+  const historyCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/history-cases.json', 'utf8'));
+  assert(Array.isArray(historyCases) && historyCases.length >= 10, 'history 共享向量条数：' + (historyCases && historyCases.length));
+  for (const tc of historyCases) {
+    const parsed = vaultops.parseHistory(tc.raw);
+    assert(JSON.stringify(parsed) === tc.encoded, 'history 共享 ' + tc.name + ' => ' + JSON.stringify(parsed));
+  }
+  {
+    const fields = { history: '[{"t":1,"a":"修改密码"}]' };
+    vaultops.recordPasswordHistory(fields, 'old-pw');
+    const list = JSON.parse(fields.history);
+    assert(list.length === 2 && list[0].a === '修改密码' && list[0].old === 'old-pw' && list[0].t > 0, 'recordPasswordHistory 新记录带旧密码');
+    assert(fields.history.includes('{"t":1,"a":"修改密码"}') && !fields.history.includes('"old":null'), 'recordPasswordHistory 旧记录 old 省略不写成 null：' + fields.history);
+    const fields2 = { history: '[{"t":1,"a":"修改密码","old":"x"}]' };
+    vaultops.recordPasswordHistory(fields2, null);
+    assert(!fields2.history.includes('"old":null'), 'recordPasswordHistory old=null 省略 old 键：' + fields2.history);
+  }
+
   // item 级畸形类型规范化（与 Android InteropPvaultTest 同读共享向量 interop/pvault-item-cases.json）
   const itemCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/pvault-item-cases.json', 'utf8'));
   assert(Array.isArray(itemCases) && itemCases.length >= 25, '.pvault item 级共享向量条数：' + (itemCases && itemCases.length));

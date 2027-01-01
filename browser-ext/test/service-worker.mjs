@@ -388,6 +388,38 @@ async function main() {
     });
     assert(checkOtherUser.action === 'create', '同站不同账号 → create（不覆盖他人密码）');
 
+    console.log('[3b] 旧密码为空的条目首次设置密码不记 history（对齐 Android BrowserLoginHistoryTest）');
+    {
+      const noPwId = '33333333-4444-4555-8666-777777777777';
+      const saveNoPw = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: {
+          id: noPwId,
+          type: 'password',
+          title: 'NoPwSite',
+          favorite: false,
+          tags: [],
+          fields: { username: 'nopw', url: 'https://nopw.example.com' },
+          entries: [],
+        },
+      });
+      assert(saveNoPw.ok && saveNoPw.created, '创建无密码条目');
+      const setFirstPw = await sendToSw({
+        type: 'pv:save-login',
+        payload: { origin: 'https://nopw.example.com', username: 'nopw', password: 'first-pass' },
+      });
+      assert(setFirstPw.ok && setFirstPw.changed && !setFirstPw.created, '无密码条目首次设置密码走 update');
+      const noPwDetail = await sendToSw({ type: 'pv:item-get', id: noPwId });
+      assert(noPwDetail.ok && noPwDetail.item.fields.password === 'first-pass', '首次设置密码已写入');
+      assert(
+        noPwDetail.ok && !noPwDetail.item.fields.history && noPwDetail.item.history.length === 0,
+        '旧密码为空不记 history：' + JSON.stringify(noPwDetail.item.fields.history),
+      );
+      await sendToSw({ type: 'pv:item-delete', id: noPwId });
+      await sendToSw({ type: 'pv:item-purge', id: noPwId });
+    }
+
     console.log('[4] 同步与远端校验');
     const sync = await sendToSw({ type: 'pv:sync' });
     assert(sync.ok === true, '同步成功');
