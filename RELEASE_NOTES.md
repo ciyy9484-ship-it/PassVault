@@ -1,3 +1,17 @@
+# PassVault v0.4.64
+
+第 94 轮：扩展网页自动填充阈值对齐 Android —— 同注册域子域唯一匹配（score 84）也自动填充。
+
+## 修复
+
+- **自动填充唯一匹配阈值两端不一致（第 94 轮，A 跨端对比 + 真实 Edge 扩展复现）**：Android `AutofillMatcher.shouldAutoFill` 唯一匹配 `score >= 80` 即自动回填（`AutofillLogicTest.autoFill_anyAppWithUniqueHighScoreMatch` 锁定），扩展 `match.js` 的 `shouldAutoFill` 也是 80 但 `content.js` 自动填充分支硬编码 `score >= 100`：条目 `http://pvtest.test` 在 `http://login.pvtest.test` 唯一匹配（score 84）时只弹候选面板不自动填。现 `content.js` 引入 `lib/match.js` 并改用 `PV.match.shouldAutoFill(state.matches)`（唯一匹配且 >=80），与 Android 同一口径。
+
+## 测试
+
+- 扩展 1817 → 1819 项 0 失败（`browser-e2e` 新增 [6c] 2 断言：Edge 加 `--host-resolver-rules=MAP * 127.0.0.1 --no-proxy-server`，子域唯一匹配自动填充 subuser/subpass）。
+- 反向验证：`content.js` 改回 `score >= 100` → `[6c]` 失败（等待超时：子域唯一匹配自动填充）；恢复后绿。
+- 真机（16384）v1.17.88（166）install -r 保留 79 项；类别 6 存储只读（chmod 555 files → 保存失败横幅 EACCES 不崩 → 755 恢复保存成功）；类别 8 导出 JSON 40162B 96 items 落 /sdcard/Download 权限 777；0 FATAL。
+
 # PassVault v1.17.88
 
 第 93 轮：WebDAV 同步错误处理对齐扩展 —— 5xx/网络异常自动重试 1 次、错误文案空格与临时文件动作口径统一，共享向量 `interop/dav-error-cases.json` 新增 12 条。

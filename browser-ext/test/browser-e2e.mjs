@@ -308,6 +308,8 @@ async function main() {
       '--user-data-dir=' + PROFILE,
       '--disable-extensions-except=' + EXT_DIST,
       '--load-extension=' + EXT_DIST,
+      '--host-resolver-rules=MAP * 127.0.0.1',
+      '--no-proxy-server',
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-gpu',
@@ -913,6 +915,39 @@ async function main() {
       await sleep(1200);
       const rootLh = await pierceDoc(page);
       assert(!findNode(rootLh, (n) => hasClass(n, 'pv-panel')), '只有无 TOTP 条目的站点聚焦 OTP 框不弹面板');
+    }
+
+    console.log('[6c] 同注册域子域唯一匹配（score 84）自动填充（对齐 Android shouldAutoFill >=80）');
+    {
+      const pop = await openTab('chrome-extension://' + extId + '/popup/popup.html');
+      await waitFor(async () => (await pop.eval(`document.getElementById('view-unlocked').hidden === false`)), 8000, 'popup 已解锁');
+      const saveSub = await pop.eval(`new Promise((resolve) => {
+        chrome.runtime.sendMessage({ type: 'pv:item-save', isNew: true, item: {
+          id: 'e2e00000-0000-4000-8000-0000000000b1',
+          type: 'password',
+          title: 'Sub Domain',
+          favorite: false,
+          tags: [],
+          fields: { username: 'subuser', password: 'subpass', url: 'http://pvtest.test:${SITE_PORT}' },
+          entries: [],
+        } }, resolve);
+      })`);
+      assert(!!(saveSub && saveSub.ok), '新建同注册域父域条目 Sub Domain：' + JSON.stringify(saveSub && saveSub.error));
+      pop.close();
+      const subPage = await openTab('http://login.pvtest.test:' + SITE_PORT + '/');
+      await waitFor(async () => (await subPage.eval('location.hostname')) === 'login.pvtest.test', 8000, '子域页面加载');
+      await sleep(700);
+      const subRect = JSON.parse(
+        await subPage.eval(
+          `(() => { const e = document.getElementById('password'); const r = e.getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`,
+        ),
+      );
+      await subPage.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: subRect.x, y: subRect.y, button: 'left', clickCount: 1 });
+      await subPage.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: subRect.x, y: subRect.y, button: 'left', clickCount: 1 });
+      await waitFor(async () => (await subPage.eval(`document.getElementById('username').value`)) === 'subuser', 8000, '子域唯一匹配自动填充');
+      const subVals = JSON.parse(await subPage.eval(`JSON.stringify({ u: document.getElementById('username').value, p: document.getElementById('password').value })`));
+      assert(subVals.u === 'subuser' && subVals.p === 'subpass', '同注册域子域唯一匹配（score 84）自动填充账号密码：' + JSON.stringify(subVals));
+      subPage.close();
     }
 
     console.log('[7] 三 tab 界面：密码 / 笔记 / 设置');

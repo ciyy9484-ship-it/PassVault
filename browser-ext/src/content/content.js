@@ -5,12 +5,13 @@
  * - 识别页面上的用户名 / 密码 / OTP 输入框（规则移植自 Android 端 AutofillParser.kt）
  * - 聚焦输入框时向 background 请求当前域名的匹配条目，显示浮层候选
  * - 点击候选填充账号密码；OTP 字段显示实时 TOTP 码并填充
- * - 唯一精确匹配且用户手势激活时自动填充（否则只显示浮层，点击候选才填充）
+ * - 唯一匹配（score>=80，同注册域）且用户手势激活时自动填充（否则只显示浮层，点击候选才填充）
  * - 提交登录表单后提示保存（跨页面跳转通过 background 暂存）
  *
  * 所有 UI 放在 closed shadow DOM 里，避免页面 CSS/脚本干扰。
  */
 import '../lib/fields.js';
+import '../lib/match.js';
 import '../lib/pwgen.js';
 
 (function () {
@@ -780,13 +781,12 @@ import '../lib/pwgen.js';
       return;
     }
     renderPanel();
-    // 唯一精确匹配 + 用户手势激活时才自动填充（每个字段只自动填一次）：
+    // 唯一匹配（score>=80，与 Android AutofillMatcher.shouldAutoFill 同一口径）+ 用户手势激活时才自动填充（每个字段只自动填一次）：
     // 页面脚本无手势 focus() 不会触发自动填充，避免恶意页面诱导读取密码
     const gestureActive = !!(navigator.userActivation && navigator.userActivation.isActive);
     const roleFillable = info.kind === 'password' && (info.role === 'password' || info.role === 'current');
     if (
-      state.matches.length === 1 &&
-      state.matches[0].score >= 100 &&
+      PV.match.shouldAutoFill(state.matches) &&
       gestureActive &&
       (info.kind === 'username' || roleFillable) &&
       !state.autoFilled.has(field)
