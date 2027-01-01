@@ -1,0 +1,95 @@
+[
+  {
+    "name": "timestamp-whole-second-and-millis",
+    "items": [
+      {
+        "id": "a",
+        "type": "password",
+        "title": "T",
+        "favorite": false,
+        "tags": [],
+        "deleted": false,
+        "createdAt": 1700000000000,
+        "updatedAt": 1700000000123,
+        "fields": {
+          "username": "u"
+        },
+        "entries": []
+      }
+    ],
+    "folders": [],
+    "expect": [
+      {
+        "id": "a",
+        "folderId": null,
+        "creationDate": "2023-11-14T22:13:20.000Z",
+        "revisionDate": "2023-11-14T22:13:20.123Z"
+      }
+    ]
+  },
+  {
+    "name": "empty-tag-ignored",
+    "items": [
+      {
+        "id": "b",
+        "type": "password",
+        "title": "E",
+        "favorite": false,
+        "tags": [
+          ""
+        ],
+        "deleted": false,
+        "createdAt": 1700000000000,
+        "updatedAt": 1700000000000,
+        "fields": {
+          "username": "u"
+        },
+        "entries": []
+      }
+    ],
+    "folders": [],
+    "expect": [
+      {
+        "id": "b",
+        "folderId": null,
+        "creationDate": "2023-11-14T22:13:20.000Z",
+        "revisionDate": "2023-11-14T22:13:20.000Z"
+      }
+    ]
+  },
+  {
+    "name": "normal-tag-folder-and-zero-created",
+    "items": [
+      {
+        "id": "c",
+        "type": "note",
+        "title": "N",
+        "favorite": true,
+        "tags": [
+          "工作"
+        ],
+        "deleted": false,
+        "createdAt": 0,
+        "updatedAt": 1700000000001,
+        "fields": {
+          "content": "x"
+        },
+        "entries": []
+      }
+    ],
+    "folders": [
+      {
+        "id": "工作",
+        "name": "工作"
+      }
+    ],
+    "expect": [
+      {
+        "id": "c",
+        "folderId": "工作",
+        "creationDate": null,
+        "revisionDate": "2023-11-14T22:13:20.001Z"
+      }
+    ]
+  }
+]

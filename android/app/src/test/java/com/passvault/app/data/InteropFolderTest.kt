@@ -84,8 +84,9 @@ class InteropFolderTest {
             fields = mutableMapOf("username" to "u", "password" to "p"),
         )
         val json = Interop.exportBitwardenJson(Vault(items = mutableListOf(item)))
-        assertTrue(json.contains("2024-01-01T00:00:00Z"))
-        assertTrue(json.contains("2024-01-02T00:00:00Z"))
+        // 整秒时间戳导出固定 3 位毫秒（对齐扩展 toISOString；原断言写死 Instant.toString 的省略格式）
+        assertTrue(json.contains("2024-01-01T00:00:00.000Z"))
+        assertTrue(json.contains("2024-01-02T00:00:00.000Z"))
         val back = Interop.importBitwardenJson(json).single()
         assertEquals(1704153600000L, back.updatedAt)
     }

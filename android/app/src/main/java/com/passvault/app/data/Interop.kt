@@ -91,12 +91,18 @@ object Interop {
 
     /** 导出 Bitwarden JSON（明文，encrypted=false 结构） */
     fun exportBitwardenJson(vault: Vault): String {
-        fun iso(ms: Long): String? = if (ms > 0) java.time.Instant.ofEpochMilli(ms).toString() else null
-        val folderNames = vault.items.mapNotNull { it.tags.firstOrNull() }.distinct()
+        // 对齐扩展 interop.js iso()：JS toISOString 固定 3 位毫秒（整秒也输出 .000Z），
+        // 而 Instant.toString() 整秒会省略小数部分（...20Z），两端导出字符串会不一致
+        fun iso(ms: Long): String? = if (ms > 0)
+            java.time.Instant.ofEpochMilli(ms).atOffset(java.time.ZoneOffset.UTC)
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.ROOT))
+        else null
+        // 对齐扩展 exportBitwardenJson：空串 tag 不算 folder（扩展 if (t && ...) 跳过、folderId || null）
+        val folderNames = vault.items.mapNotNull { it.tags.firstOrNull()?.takeIf { t -> t.isNotEmpty() } }.distinct()
         val folders = folderNames.map { BwFolder(it, it) }
         val items = vault.items.filter { !it.deleted }.map { item ->
             val f = item.fields
-            val folderId = item.tags.firstOrNull()
+            val folderId = item.tags.firstOrNull()?.takeIf { it.isNotEmpty() }
             val creation = iso(item.createdAt)
             val revision = iso(item.updatedAt)
             when (item.type) {

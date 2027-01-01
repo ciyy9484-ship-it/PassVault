@@ -1,3 +1,17 @@
+# PassVault v1.17.83
+
+第 79 轮：Bitwarden JSON 导出跨端对齐（整秒时间戳格式、空串 tag 不算 folder）。
+
+## 修复
+
+- **Bitwarden JSON 导出整秒时间戳两端不一致（第 79 轮，A 跨端对比）**：`exportBitwardenJson` 的 `creationDate`/`revisionDate`，扩展用 JS `toISOString()` 固定输出 3 位毫秒（`2023-11-14T22:13:20.000Z`），Android 用 `Instant.toString()` 整秒时省略小数（`2023-11-14T22:13:20Z`）。现 Android 改为固定 `yyyy-MM-dd'T'HH:mm:ss.SSS'Z'`（UTC），与扩展一致；共享向量 `interop/bw-export-cases.json`（3 条）两端同读。
+- **空串 tag 的 folders/folderId 两端不一致（第 79 轮，A 跨端对比）**：`tags` 首项为空串时 Android 导出 folders 含空名 folder、folderId 输出 `""`，扩展跳过空串（folders 不含、folderId 为 null）。现 Android 忽略空串 tag 对齐扩展。
+
+## 测试
+
+- Android 518 → 519 项 0 失败（BwExportTest 读共享向量 3 条）；扩展 1700 → 1707 项 0 失败（edge-cases 读同一份向量 +7）。
+- 反向验证：iso 回退 `Instant.toString()` → BwExportTest FAILED；空串 tag 回退 → BwExportTest FAILED；恢复后全绿。
+
 # PassVault v1.17.82
 
 第 78 轮：删除确认对话框被超长标题撑满修复（真机实测发现）+ 自定义字段校验共享向量（跨端对比）。

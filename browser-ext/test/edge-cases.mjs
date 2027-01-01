@@ -150,6 +150,33 @@ async function main() {
       }
     }
   }
+  // 共享跨端 Bitwarden JSON 导出向量（Android BwExportTest 读同一份）
+  {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const candidates = [
+      path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/bw-export-cases.json'),
+      path.resolve('android/app/src/test/resources/interop/bw-export-cases.json'),
+    ];
+    const samplePath = candidates.find((p) => fs.existsSync(p));
+    assert(!!samplePath, '找到共享 Bitwarden 导出向量 bw-export-cases.json');
+    if (samplePath) {
+      const raw = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+      for (const c of raw) {
+        const vault = { app: 'passvault', format: 1, rev: 1, updatedAt: 1, items: c.items.map((it) => Object.assign({ entries: [] }, it)) };
+        const out = JSON.parse(interop.exportBitwardenJson(vault));
+        assert(JSON.stringify(out.folders) === JSON.stringify(c.folders), '共享导出样本 ' + c.name + ' folders 一致');
+        const byId = new Map(out.items.map((it) => [it.id, it]));
+        for (const e of c.expect) {
+          const oi = byId.get(e.id);
+          assert(
+            !!oi && (oi.folderId ?? null) === (e.folderId ?? null) && (oi.creationDate ?? null) === (e.creationDate ?? null) && (oi.revisionDate ?? null) === (e.revisionDate ?? null),
+            '共享导出样本 ' + c.name + ' ' + e.id + ' folderId/时间戳一致',
+          );
+        }
+      }
+    }
+  }
   const all = pwgen.gen(32, { symbols: true });
   assert(
     /[A-Z]/.test(all) && /[a-z]/.test(all) && /[0-9]/.test(all) && [...all].some((c) => pwgen.SYMBOLS.includes(c)),
