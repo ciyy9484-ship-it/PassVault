@@ -300,8 +300,11 @@ internal object AutofillMatcher {
         val colon = hostPort.indexOf(':')
         if (colon >= 0) {
             val port = hostPort.substring(colon + 1)
-            // 与浏览器一致：端口必须是纯数字（空端口允许），非法端口整个 URL 视为无效
-            if (port.isNotEmpty() && !port.all { it in '0'..'9' }) return null
+            // 与浏览器一致：端口必须是纯数字（空端口允许）且在 0..65535，非法端口整个 URL 视为无效
+            if (port.isNotEmpty()) {
+                if (!port.all { it in '0'..'9' }) return null
+                if (port.toIntOrNull()?.let { it in 0..65535 } != true) return null
+            }
         }
         val host = percentDecodeHost(if (colon >= 0) hostPort.substring(0, colon) else hostPort) ?: return null
         if (host.isEmpty()) return null

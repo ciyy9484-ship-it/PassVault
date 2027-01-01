@@ -1,3 +1,50 @@
+# PassVault v1.17.87
+
+第 92 轮：自动填充域名归一化（normalizeDomain）端口上限校验对齐扩展 —— 共享向量新增 9 条端口边界样本。
+
+## 修复
+
+- **端口超出 0..65535 仍被当成合法域名（第 92 轮，A 跨端对比 + 共享向量复现）**：`AutofillMatcher.normalizeDomain` 只检查端口为纯数字、未检查范围：`https://example.com:99999/`、`https://example.com:65536/` 返回 `example.com`（扩展 `new URL()` 抛错返回 null，浏览器 WHATWG URL 口径同样视为无效 URL）。现增加 0..65535 范围检查（空端口允许，前导 0 如 `:080` 合法），超出范围返回 null。共享向量 `interop/match-cases.json` 新增 9 条端口边界样本两端同读。
+
+## 测试
+
+- Android 524 项 0 失败（`AutofillLogicTest > matchCases_sharedVectorsMatchExtension` 读共享向量 73+17 条）；扩展 1789 → 1798 项 0 失败（edge-cases 279 → 288，同轮扩展修复）。
+- 反向验证：回退 `AutofillMatcher.kt` → `AutofillLogicTest > matchCases_sharedVectorsMatchExtension FAILED`（`normalizeDomain("https://example.com:99999/") expected:<null> but was:<example.com>`）；恢复后全绿。
+- 真机（16384）：本轮设备在类别 5 断网测试（`svc data disable`）时模拟器 adb 失联，重启/重连多次仍 offline → 真机安装实测 blocked 顺延下轮补做（CI 产物 digest/签名已验证）。
+
+# PassVault v0.4.62
+
+第 92 轮重发（0.4.61 tag CI 失败后下一个 patch 版本）：内容与 0.4.61 相同（normalizeDomain 非法端口口径对齐 Android + 共享向量 +9），并包含同轮 Android 修复（AutofillMatcher.kt 端口范围检查），使 tag 树完整、CI 通过。
+
+## 说明
+
+- ext-v0.4.61 的 CI（run 53199268374）在 Android 单测 `AutofillLogicTest > matchCases_sharedVectorsMatchExtension` 失败：该 tag 的提交先加入了共享向量 `match-cases.json`（+9 条），而 Android `AutofillMatcher.kt` 的修复在后续提交里，tag 树上新向量跑旧代码失败。按规则不重打 0.4.61，改发 0.4.62。
+
+## 修复
+
+- **无 scheme 的非法端口被扩展当成域名（第 92 轮，A 跨端对比 + 共享向量复现）**：`normalizeDomain("example.com:abc")` / `"example.com:abc/path"` / `"192.168.1.1:abc"` / `"example.com:abc?x=1"` 在扩展走 `new URL()` 解析失败后的兜底 `split(':')[0]` 返回 `example.com`，Android 返回 null。现扩展解析失败直接返回 null（与 Android 及浏览器 WHATWG URL 口径一致）。
+- **Android 未校验端口上限（第 92 轮，A 跨端对比 + 共享向量复现）**：`https://example.com:99999/`、`https://example.com:65536/` 在 Android 返回 `example.com`，扩展返回 null。现 Android 增加 0..65535 范围检查（空端口允许，`:080` 合法）。
+- 共享向量 `interop/match-cases.json` 新增 9 条端口边界样本（非法端口 4 + 超范围 2 + 合法边界 3），两端同读。
+
+## 测试
+
+- 扩展 1789 → 1798 项 0 失败（edge-cases 279 → 288）；Android 524 项 0 失败。
+- 反向验证：回退 `match.js` → edge-cases 4 失败；回退 `AutofillMatcher.kt` → `AutofillLogicTest > matchCases_sharedVectorsMatchExtension FAILED`（`normalizeDomain("https://example.com:99999/") expected:<null> but was:<example.com>`）；恢复后全绿。
+
+# PassVault v1.17.87
+
+第 92 轮：自动填充域名归一化（normalizeDomain）端口上限校验对齐扩展 —— 共享向量新增 9 条端口边界样本。
+
+## 修复
+
+- **端口超出 0..65535 仍被当成合法域名（第 92 轮，A 跨端对比 + 共享向量复现）**：`AutofillMatcher.normalizeDomain` 只检查端口为纯数字、未检查范围：`https://example.com:99999/`、`https://example.com:65536/` 返回 `example.com`（扩展 `new URL()` 抛错返回 null，浏览器 WHATWG URL 口径同样视为无效 URL）。现增加 0..65535 范围检查（空端口允许，前导 0 如 `:080` 合法），超出范围返回 null。共享向量 `interop/match-cases.json` 新增 9 条端口边界样本两端同读。
+
+## 测试
+
+- Android 524 项 0 失败（`AutofillLogicTest > matchCases_sharedVectorsMatchExtension` 读共享向量 73+17 条）；扩展 1789 → 1798 项 0 失败（edge-cases 279 → 288，同轮扩展修复）。
+- 反向验证：回退 `AutofillMatcher.kt` → `AutofillLogicTest > matchCases_sharedVectorsMatchExtension FAILED`（`normalizeDomain("https://example.com:99999/") expected:<null> but was:<example.com>`）；恢复后全绿。
+- 真机（16384）：本轮设备在类别 5 断网测试（`svc data disable`）时模拟器 adb 失联，重启/重连多次仍 offline → 真机安装实测 blocked 顺延下轮补做（CI 产物 digest/签名已验证）。
+
 # PassVault v0.4.61
 
 第 92 轮：自动填充域名归一化（normalizeDomain）非法端口口径两端对齐 —— 共享向量新增 9 条端口边界样本。
