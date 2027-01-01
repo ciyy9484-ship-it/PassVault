@@ -73,13 +73,18 @@ object AppBindings {
         return s ?: pkg
     }
 
-    /** 绑定/保存时找可合并的已有条目：同绑定包名或同名（忽略大小写，JS trim），同类型、未删除、排除当前条目；按修改时间倒序 */
-    fun mergeCandidates(items: List<VaultItem>, currentId: String?, type: String, pkg: String, title: String): List<VaultItem> {
+    /**
+     * 绑定/保存时找可合并的重复候选：同名（忽略大小写，JS trim）且账号相同或一方为空——
+     * 同一应用的多个账号（标题或账号不同）不提示合并；排除当前条目、回收站、不同类型；按修改时间倒序。
+     */
+    fun mergeCandidates(items: List<VaultItem>, currentId: String?, type: String, title: String, username: String?): List<VaultItem> {
         val t = JsText.trim(title).lowercase()
-        if (pkg.isEmpty() && t.isEmpty()) return emptyList()
+        if (t.isEmpty()) return emptyList()
+        val u = JsText.trim(username.orEmpty())
         return items.filter { it ->
             it.id != currentId && !it.deleted && it.type == type &&
-                (packageOf(it) == pkg || (t.isNotEmpty() && JsText.trim(it.title).lowercase() == t))
+                JsText.trim(it.title).lowercase() == t &&
+                (u.isEmpty() || JsText.trim(it.fields["username"].orEmpty()).isEmpty() || JsText.trim(it.fields["username"].orEmpty()) == u)
         }.sortedByDescending { it.updatedAt }
     }
 

@@ -69,18 +69,25 @@ class AppBindingsTest {
     }
 
     @Test
-    fun `merge candidates match same package or same title ignoring case`() {
+    fun `merge candidates only match same title with same or blank account`() {
         val items = listOf(
             VaultItem(id = "old", type = "password", title = "Discord", updatedAt = 10, fields = mutableMapOf("url" to "https://discord.com")),
-            VaultItem(id = "bound", type = "password", title = "聊天", updatedAt = 20, fields = mutableMapOf("androidPackage" to "com.discord")),
-            VaultItem(id = "self", type = "password", title = "discord", updatedAt = 30, fields = mutableMapOf("androidPackage" to "com.discord")),
-            VaultItem(id = "trash", type = "password", title = "Discord", updatedAt = 40, deleted = true),
-            VaultItem(id = "note", type = "note", title = "Discord", updatedAt = 50),
-            VaultItem(id = "other", type = "password", title = "其他", updatedAt = 60),
+            VaultItem(id = "same", type = "password", title = "discord", updatedAt = 20, fields = mutableMapOf("username" to "kimicalyx@gmail.com")),
+            VaultItem(id = "other-acct", type = "password", title = "Discord", updatedAt = 30, fields = mutableMapOf("username" to "other@example.com")),
+            VaultItem(id = "discord-main", type = "password", title = "Discord 主号", updatedAt = 40, fields = mutableMapOf("username" to "a@x.com", "androidPackage" to "com.discord")),
+            VaultItem(id = "self", type = "password", title = "discord", updatedAt = 50, fields = mutableMapOf("username" to "kimicalyx@gmail.com", "androidPackage" to "com.discord")),
+            VaultItem(id = "trash", type = "password", title = "Discord", updatedAt = 60, deleted = true),
+            VaultItem(id = "note", type = "note", title = "Discord", updatedAt = 70),
         )
-        val cands = AppBindings.mergeCandidates(items, "self", "password", "com.discord", "  discord ")
-        assertEquals(listOf("bound", "old"), cands.map { it.id })
-        assertEquals(listOf("old"), AppBindings.mergeCandidates(items, "self", "password", "", "DISCORD").map { it.id })
+        // 同名 + 账号相同或一方为空才提示合并；同应用不同账号/不同标题（多账号）不提示
+        val cands = AppBindings.mergeCandidates(items, "self", "password", "  discord ", "kimicalyx@gmail.com")
+        assertEquals(listOf("same", "old"), cands.map { it.id })
+        // 同一应用（已绑定 com.discord）的另一个账号：标题不同、账号不同 → 不是合并候选
+        assertTrue(AppBindings.mergeCandidates(items, "self", "password", "Discord 小号", "b@x.com").isEmpty())
+        // 同名但账号不同：只有未填账号的旧条目仍是候选（弹窗会显示账号让用户判断）
+        assertEquals(listOf("old"), AppBindings.mergeCandidates(items, "self", "password", "Discord", "someone@example.com").map { it.id })
+        // 当前账号为空：同名条目都作为候选
+        assertEquals(listOf("other-acct", "same", "old"), AppBindings.mergeCandidates(items, "self", "password", "Discord", "").map { it.id })
     }
 
     @Test

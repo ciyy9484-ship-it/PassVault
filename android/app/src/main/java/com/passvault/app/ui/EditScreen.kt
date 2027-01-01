@@ -767,9 +767,9 @@ fun EditScreen() {
                 } else {
                     fields[AppBindings.FIELD_PACKAGE] = pkg
                     if (label != null) fields[AppBindings.FIELD_LABEL] = label else fields.remove(AppBindings.FIELD_LABEL)
-                    // 已有同名（忽略大小写）或绑定同一应用的条目：提示合并，避免列表出现两条重复条目
+                    // 已有同名且账号相同/为空的条目才提示合并（同一应用的多个账号不合并）
                     val cands = AppBindings.mergeCandidates(
-                        App.vault?.items.orEmpty(), if (isNew) null else item.id, type, pkg, title,
+                        App.vault?.items.orEmpty(), if (isNew) null else item.id, type, title, fields["username"],
                     )
                     if (cands.isNotEmpty()) mergeTarget = cands.first()
                 }
@@ -780,13 +780,13 @@ fun EditScreen() {
     }
     mergeTarget?.let { target ->
         VaultDialog(show = true, title = "合并到已有条目？", onDismissRequest = { mergeTarget = null }) {
-            val samePkg = AppBindings.packageOf(target) != null &&
-                AppBindings.packageOf(target) == AppBindings.normalize(fields[AppBindings.FIELD_PACKAGE])
+            val acct = target.fields["username"]?.takeIf { !JsText.isBlank(it) }
             val url = target.fields["url"]?.takeIf { !JsText.isBlank(it) }
             Text(
-                "已存在" + (if (samePkg) "绑定同一应用" else "同名") + "条目「" + target.title.ifEmpty { "未命名" } + "」" +
-                    (url?.let { "（" + it + "）" } ?: "") +
-                    "。合并后保留它的网址、备注与 Bitwarden 关联，把当前填写的账号、密码等写入，并删除当前重复条目。",
+                "已存在同名条目「" + target.title.ifEmpty { "未命名" } + "」" +
+                    (acct?.let { "（账号 " + it + "）" } ?: "（未填账号）") +
+                    (url?.let { "，网址 " + it } ?: "") +
+                    "。仅当是同一账号的重复条目才合并：合并后保留它的网址、备注与 Bitwarden 关联，把当前填写的非空字段写入并删除当前条目；同一应用的多个账号请点「不合并」。",
                 fontSize = 14.sp,
                 color = vaultPalette().text,
                 modifier = Modifier.padding(top = 8.dp),
