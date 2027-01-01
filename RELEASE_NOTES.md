@@ -1,3 +1,16 @@
+# PassVault v1.17.75
+
+浏览器登录 origin 归一化空白口径对齐扩展（第 75 轮，G/A）：`loginOrigin` 改 `JsText.trim` + JS 控制字符集，修复 BOM/U+001C 前后缀的 URL 两端结果不同（扩展剥 BOM、拒绝 U+001C；Android 相反）。
+
+## 修复
+
+- **登录 origin 空白口径两端不一致（第 75 轮，G/A 对齐）**：`BrowserLogin.kt` 的 `loginOrigin` 用 Kotlin `trim()`（不剥 BOM、却把 U+001C–U+001F 当空白）与 `isISOControl()`（额外拒绝 U+0080–U+009F），扩展 `fields.js` 用 JS `trim()` 与 `c < 0x20 || c === 0x7f`。例：`\uFEFFgithub.com` 扩展得 `https://github.com`、Android 得 null；`\u001cgithub.com` 扩展拒绝 null、Android 得 `https://github.com`；`https://github.com/\u0085x`（stored）扩展得 origin、Android 拒绝。修复：改走 `JsText.trim` + `it.code < 0x20 || it.code == 0x7f`；新增共享向量 `interop/login-origin-cases.json`（28 条，含 BOM/NBSP/U+001C/C1/制表符/换行边界）两端同读。
+
+## 测试
+
+- Android 506 → 507 项 0 失败（BrowserLoginTest 新增 origin_sharedVectorsMatchExtension 读共享向量 28 条）；扩展 1614 → 1643（fields 109 → 138：共享向量 28 条 + 存在断言）。
+- 修前红：`BrowserLoginTest.origin_sharedVectorsMatchExtension` 失败 `loginOrigin(u001c-prefix) expected:<null> but was:<https://github.com>`；反向验证回退修复后再红；修后绿。
+
 # PassVault v1.17.74
 
 自动填充字段分类空白口径对齐扩展（第 74 轮，G/A）：网页表单字段识别 `classifyField` 改用 `JsText` 的 JS 空白集（NBSP/BOM/U+001C 等）与 JS 正则空白集，修复同一表单扩展识别为密码/用户名/验证码、Android 识别为 null（或相反）的两端不一致。

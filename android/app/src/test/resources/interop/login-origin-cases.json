@@ -1,0 +1,33 @@
+{
+  "note": "登录 origin 归一化 loginOrigin 共享向量：扩展 test/fields.mjs 与 Android BrowserLoginTest 同读；expected 以扩展 fields.js（JS 空白语义）为准",
+  "cases": [
+    { "name": "plain", "raw": "github.com", "scheme": null, "stored": false, "expected": "https://github.com" },
+    { "name": "upper", "raw": "GitHub.COM", "scheme": null, "stored": false, "expected": "https://github.com" },
+    { "name": "stored-path", "raw": "https://github.com/login", "scheme": null, "stored": true, "expected": "https://github.com" },
+    { "name": "www", "raw": "www.github.com", "scheme": null, "stored": false, "expected": "https://www.github.com" },
+    { "name": "port", "raw": "github.com:8443", "scheme": null, "stored": false, "expected": "https://github.com:8443" },
+    { "name": "loopback-http", "raw": "127.0.0.1", "scheme": "http", "stored": false, "expected": "http://127.0.0.1" },
+    { "name": "localhost-http", "raw": "localhost", "scheme": "http", "stored": false, "expected": "http://localhost" },
+    { "name": "path-reject", "raw": "github.com/login", "scheme": null, "stored": false, "expected": null },
+    { "name": "creds", "raw": "user:pass@github.com", "scheme": null, "stored": false, "expected": null },
+    { "name": "scheme-mismatch", "raw": "https://github.com", "scheme": "http", "stored": false, "expected": null },
+    { "name": "http-public", "raw": "example.com", "scheme": "http", "stored": false, "expected": null },
+    { "name": "null", "raw": null, "scheme": null, "stored": false, "expected": null },
+    { "name": "empty", "raw": "", "scheme": null, "stored": false, "expected": null },
+    { "name": "spaces", "raw": "   ", "scheme": null, "stored": false, "expected": null },
+    { "name": "bom-prefix", "raw": "\ufeffgithub.com", "scheme": null, "stored": false, "expected": "https://github.com" },
+    { "name": "bom-suffix", "raw": "github.com\ufeff", "scheme": null, "stored": false, "expected": "https://github.com" },
+    { "name": "u001c-prefix", "raw": "\u001cgithub.com", "scheme": null, "stored": false, "expected": null },
+    { "name": "u001c-suffix", "raw": "github.com\u001c", "scheme": null, "stored": false, "expected": null },
+    { "name": "nbsp-prefix", "raw": "\u00a0github.com", "scheme": null, "stored": false, "expected": "https://github.com" },
+    { "name": "stored-bom", "raw": "https://github.com/login\ufeff", "scheme": null, "stored": true, "expected": "https://github.com" },
+    { "name": "c1-path", "raw": "https://github.com/\u0085x", "scheme": null, "stored": true, "expected": "https://github.com" },
+    { "name": "u001c-url", "raw": "\u001cgithub.com", "scheme": null, "stored": true, "expected": null },
+    { "name": "bom-middle", "raw": "git\ufeffhub.com", "scheme": null, "stored": false, "expected": "https://github.com" },
+    { "name": "tab-prefix", "raw": "\tgithub.com", "scheme": null, "stored": false, "expected": "https://github.com" },
+    { "name": "nul-prefix", "raw": "\u0000github.com", "scheme": null, "stored": false, "expected": null },
+    { "name": "stored-bom-url", "raw": "\ufeffhttps://github.com/login", "scheme": null, "stored": true, "expected": "https://github.com" },
+    { "name": "trail-newline", "raw": "github.com\n", "scheme": null, "stored": false, "expected": "https://github.com" },
+    { "name": "stored-u001c-path", "raw": "https://github.com/login\u001c", "scheme": null, "stored": true, "expected": null }
+  ]
+}

@@ -2,6 +2,12 @@ package com.passvault.app.autofill
 
 import com.passvault.app.data.History
 import com.passvault.app.data.VaultItem
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -380,5 +386,25 @@ class BrowserLoginTest {
         // 普通登录密码不受影响
         assertEquals(AutofillFieldKind.PASSWORD, AutofillParser.classifyField(emptyList(), isPasswordInputType = true, signals = listOf("登录密码")))
         assertEquals(PasswordRole.CONFIRM, AutofillParser.passwordRole(listOf("id", "password_confirm")))
+    }
+
+    @Test
+    fun origin_sharedVectorsMatchExtension() {
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/login-origin-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/login-origin-cases.json")
+        val root = Json.parseToJsonElement(raw).jsonObject
+        fun text(el: JsonElement?): String? =
+            if (el == null || el is JsonNull) null else el.jsonPrimitive.content
+        for (entry in root.getValue("cases").jsonArray) {
+            val obj = entry.jsonObject
+            val name = obj.getValue("name").jsonPrimitive.content
+            val expected = text(obj["expected"])
+            val actual = loginOrigin(
+                text(obj["raw"]),
+                scheme = text(obj["scheme"]),
+                stored = obj["stored"]?.jsonPrimitive?.content == "true",
+            )
+            assertEquals("loginOrigin($name)", expected, actual)
+        }
     }
 }

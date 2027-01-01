@@ -1,6 +1,7 @@
 package com.passvault.app.autofill
 
 import com.passvault.app.data.History
+import com.passvault.app.data.JsText
 import com.passvault.app.data.UrlPolicy
 import com.passvault.app.data.VaultItem
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -8,8 +9,9 @@ import java.nio.CharBuffer
 
 /** 保存比推荐填充更严格：保留 www、子域及显式端口，不拿主域、标题或浏览器包名猜更新对象。 */
 internal fun loginOrigin(raw: String?, scheme: String? = null, stored: Boolean = false): String? {
-    val text = raw?.trim()?.takeIf { it.isNotEmpty() && it.length <= 4096 } ?: return null
-    if (text.any { it.isISOControl() || it == '\\' }) return null
+    // 与扩展 fields.js loginOrigin 同口径：JS trim 空白集（JsText，剥 BOM 不剥 U+001C–1F）+ 只拒绝 <0x20 / 0x7F 控制字符与反斜杠
+    val text = raw?.let { JsText.trim(it) }?.takeIf { it.isNotEmpty() && it.length <= 4096 } ?: return null
+    if (text.any { it.code < 0x20 || it.code == 0x7f || it == '\\' }) return null
     val protocol = scheme?.lowercase()?.takeIf { it.isNotEmpty() }
     val url = (if ("://" in text) text else "${protocol ?: "https"}://$text").toHttpUrlOrNull() ?: return null
     if (protocol != null && protocol != url.scheme) return null

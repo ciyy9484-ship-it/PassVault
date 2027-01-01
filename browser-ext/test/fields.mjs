@@ -138,5 +138,19 @@ eq(fields.loginOrigin('https://github.com/login?next=%2F#top', null, true), 'htt
 eq(fields.loginOrigin('https://github.com/', null, true), 'https://github.com', 'origin 已存带斜杠');
 eq(fields.loginOrigin('https://user@github.com', null, true), null, 'origin 已存带用户名拒绝');
 
+// ---------- 共享向量：loginOrigin 空白口径（Android BrowserLoginTest 同读 interop/login-origin-cases.json） ----------
+
+const originVec = [
+  path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/login-origin-cases.json'),
+  path.resolve('android/app/src/test/resources/interop/login-origin-cases.json'),
+].find((p) => fs.existsSync(p));
+ok(!!originVec, '共享向量 login-origin-cases.json 存在');
+if (originVec) {
+  const vec = JSON.parse(fs.readFileSync(originVec, 'utf8'));
+  for (const c of vec.cases) {
+    eq(fields.loginOrigin(c.raw, c.scheme, c.stored), c.expected, `共享向量 origin ${c.name}`);
+  }
+}
+
 console.log(`\n${failed === 0 ? '✓' : '❌'} fields: ${passed} 通过, ${failed} 失败`);
 process.exit(failed === 0 ? 0 : 1);
