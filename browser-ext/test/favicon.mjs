@@ -3,6 +3,7 @@
  * 用法: node test/favicon.mjs
  */
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
 const favicon = require('../src/lib/favicon.js');
@@ -77,6 +78,15 @@ eq(
   'WebP 头',
 );
 eq(favicon.mimeOfBytes(new Uint8Array([1, 2, 3])), '', '未知字节');
+
+// ---------- 共享向量（Android FaviconTest 同读） ----------
+{
+  const v = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/favicon-cases.json', 'utf8'));
+  ok(v.domainFor.length >= 20, 'favicon domainFor 共享向量条数：' + v.domainFor.length);
+  for (const c of v.domainFor) eq(favicon.domainFor(...c.candidates), c.expect, 'favicon 共享 ' + c.name);
+  ok(v.normalizeDomain.length >= 9, 'favicon normalizeDomain 共享向量条数：' + v.normalizeDomain.length);
+  for (const c of v.normalizeDomain) eq(favicon.normalizeDomain(c.input), c.expect, 'favicon 共享 ' + c.name);
+}
 
 console.log(`\n${failed === 0 ? '✓' : '❌'} favicon: ${passed} 通过, ${failed} 失败`);
 process.exit(failed === 0 ? 0 : 1);

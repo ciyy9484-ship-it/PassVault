@@ -6,7 +6,7 @@
 import { spawn } from 'node:child_process';
 import http from 'node:http';
 import { createRequire } from 'node:module';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
@@ -347,6 +347,27 @@ async function main() {
     }
     const d = new WebDavClient({ url: 'http://127.0.0.1:1', dir: 'passvault' });
     assert(d.timeoutMs === 60000, '默认单请求超时 60 秒（对齐 Android readTimeout）');
+  }
+
+  // 共享向量（Android UrlPolicyTest / DavConfigTest 同读）：服务器地址与 DAV 配置空白口径两端一致
+  {
+    const urlCases = JSON.parse(readFileSync(path.join(REPO, 'android/app/src/test/resources/interop/url-cases.json'), 'utf8'));
+    assert(Array.isArray(urlCases) && urlCases.length >= 27, 'url-cases 共享向量条数：' + urlCases.length);
+    for (const c of urlCases) {
+      const err = validateServerUrl(c.raw);
+      assert(err === c.error, 'url 共享 ' + c.name + ' error => ' + JSON.stringify(err));
+      if (c.error === null) {
+        const got = new WebDavClient({ url: c.raw, dir: 'passvault' }).base();
+        assert(got === c.normalize, 'url 共享 ' + c.name + ' normalize => ' + JSON.stringify(got));
+      }
+    }
+    const davCases = JSON.parse(readFileSync(path.join(REPO, 'android/app/src/test/resources/interop/dav-cases.json'), 'utf8'));
+    assert(Array.isArray(davCases) && davCases.length >= 10, 'dav-cases 共享向量条数：' + davCases.length);
+    for (const c of davCases) {
+      const cl = new WebDavClient({ url: c.url, user: c.user, pass: 'p', dir: c.dir });
+      const got = { url: cl.cfg.url, user: cl.cfg.user, dir: cl.cfg.dir };
+      assert(JSON.stringify(got) === JSON.stringify(c.expect), 'dav 共享 ' + c.name + ' => ' + JSON.stringify(got));
+    }
   }
 
   console.log('\n全部 WebDAV 测试通过 ✅');

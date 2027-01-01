@@ -1,3 +1,16 @@
+# PassVault v0.4.53
+
+WebDAV 配置空白口径对齐 Android（第 66 轮，G/D）：`WebDavClient` 构造与 `storeConfig` 保存时对 `davUser` 做 JS `trim`（与 Android `Prefs.setDav` 一致）；新增共享向量 `url-cases.json` / `dav-cases.json` 两端同读，服务器地址校验/规范化与 DAV 配置清洗（BOM/NBSP/全角空格/U+001C）两端一致。
+
+## 修复
+
+- **DAV 用户名保存未 trim（第 66 轮，G）**：Android `Prefs.setDav` 对 url/user/dir 做 trim，扩展 `storeConfig` 保存 `davUser` 原样、`WebDavClient` 构造也不 trim → `" alice "` Android 存 `alice`、扩展存 ` alice `（`"﻿alice﻿"` 扩展还保留 BOM，Basic 认证用户名带 BOM）。修复：`service-worker.js` `storeConfig` 与 `webdav.js` `WebDavClient` 构造对 `davUser` 做 JS `trim()`，与 Android 对齐。
+
+## 测试
+
+- 新增共享向量 `android/app/src/test/resources/interop/url-cases.json` 27 条、`dav-cases.json` 10 条（BOM/NBSP/全角空格/U+2028/U+2029/U+2003/U+001C/非 http(s) 协议/IDN/尾斜杠等，期望由扩展实现生成、两端同读）：扩展 `webdav` +55（56 → 111）、`service-worker` +1（304 → 305），9 套件 1302 → 1401 全通过。
+- 反向验证：修前 `webdav` 共享向量 `dav 共享 空白包裹三字段` FAILED（user 为 `" alice "`）；修后 111 项全绿。
+
 # PassVault v1.17.70
 
 密码修改历史解析改为逐条宽容，对齐扩展 `parseHistory`（第 65 轮，G/B）：`History.parse` 不再用 kotlinx 严格整段解码，改为逐条解析（坏元素跳过或按 JS `Number`/`String` 规则转换），一条畸形记录不再让整段历史被丢弃/清空。

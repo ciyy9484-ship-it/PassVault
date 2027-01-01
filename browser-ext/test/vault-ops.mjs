@@ -469,6 +469,17 @@ async function main() {
     assert(ok, '.pvault item ' + tc.name + ' => ' + JSON.stringify({ favorite: it.favorite, deleted: it.deleted, createdAt: it.createdAt, updatedAt: it.updatedAt, noteOrder: it.noteOrder }));
   }
 
+  // 删除标签空白清洗（与 Android TagOrderTest 同读共享向量 interop/tag-remove-cases.json）
+  const tagRemoveCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/tag-remove-cases.json', 'utf8'));
+  assert(Array.isArray(tagRemoveCases) && tagRemoveCases.length >= 11, 'tag-remove 共享向量条数：' + (tagRemoveCases && tagRemoveCases.length));
+  for (const tc of tagRemoveCases) {
+    const v = { items: [{ id: '1', tags: tc.tags.slice(), updatedAt: 1 }] };
+    const changed = vaultops.removeTagInVault(v, tc.tag);
+    const got = { changed, left: v.items[0].tags };
+    assert(got.changed === tc.expect.changed && JSON.stringify(got.left) === JSON.stringify(tc.expect.left),
+      'tag-remove 共享 ' + tc.name + ' => ' + JSON.stringify(got));
+  }
+
   console.log(`\n${failed === 0 ? '✓' : '❌'} vault-ops: ${passed} 通过, ${failed} 失败`);
   process.exit(failed === 0 ? 0 : 1);
 }

@@ -150,7 +150,7 @@
       if (err) throw new Error(err);
       this.cfg = {
         url: String(config.url).trim().replace(/\/+$/, ''),
-        user: config.user || '',
+        user: String(config.user || '').trim(),
         pass: config.pass || '',
         dir: normalizeDir(config.dir),
       };

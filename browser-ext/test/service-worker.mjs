@@ -1290,6 +1290,16 @@ async function main() {
       assert(!rawCfg.davPass, 'pvConfig 不存明文 WebDAV 密码');
       assert(typeof rawCfg.davPassEnc === 'string' && rawCfg.davPassEnc.length > 20, 'pvConfig 存了加密后的 davPassEnc');
       assert(rawCfg.davUser === 'u@example.com' && String(rawCfg.davUrl).includes('127.0.0.1'), '其余配置字段照常保存');
+      await sendToSw({
+        type: 'pv:config-save',
+        config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '\uFEFF alice \u00A0', davPass: '', davDir: 'passvault' },
+      });
+      const trimmedCfg = store.local.get('pvConfig') || {};
+      assert(trimmedCfg.davUser === 'alice', 'config-save 按 JS trim 清洗 davUser：' + JSON.stringify(trimmedCfg.davUser));
+      await sendToSw({
+        type: 'pv:config-save',
+        config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: 'u@example.com', davPass: '', davDir: 'passvault' },
+      });
       const gotCfg = await sendToSw({ type: 'pv:config-get' });
       assert(gotCfg.ok && gotCfg.config.davPass === 'dav-secret-pass-1', '已解锁时 config-get 返回解密后的密码（供表单回填）');
       assert(gotCfg.config.hasDavPass === true, 'config-get 标记 hasDavPass');

@@ -96,7 +96,7 @@ async function decryptDavPass(mainPassword, enc) {
 async function storeConfig(cfg, davPassEnc, legacyDavPass) {
   const clean = {
     davUrl: String(cfg.davUrl || '').trim(),
-    davUser: String(cfg.davUser || ''),
+    davUser: String(cfg.davUser || '').trim(),
     davDir: String(cfg.davDir || 'passvault').trim() || 'passvault',
   };
   if (davPassEnc) clean.davPassEnc = davPassEnc;
