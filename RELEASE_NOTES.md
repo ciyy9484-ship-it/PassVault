@@ -1,3 +1,16 @@
+# PassVault v0.4.57
+
+第 82 轮：详情页超长文本显示截断（防 1MB 备注卡死/内存暴涨，两端对齐）。
+
+## 修复
+
+- **详情页渲染超长字段/笔记正文卡死（第 82 轮，B 类别3 真机暴力发现）**：16384 导入 1MB 备注条目后点进详情，Android Compose 对 1MB 字符串做文本布局 → native 内存从 10MB 暴涨到 546MB、主线程卡死触发 ANR（Input dispatching timed out，22:39:02）。现两端详情页显示文本统一截断：超过 2000 个 Unicode 码点只显示前 2000 个 + `…`（`types.detailDisplay` / `DetailScreen.detailDisplay`），复制/复制全文仍用完整原值；共享向量 `interop/detail-display-cases.json`（8 条）扩展 edge-cases 与 Android DetailDisplayTest 同读。
+
+## 测试
+
+- 扩展 1717 → 1728 项 0 失败（edge-cases 266 → 277）；Android 520 → 522 项 0 失败（DetailDisplayTest 读共享向量 8 条 + 代理对用例）。
+- 反向验证：回退 detailDisplay 截断 → 扩展 edge-cases 3 失败（274/3）；Android DetailDisplayTest 2 失败；恢复后全绿。
+
 # PassVault v0.4.56
 
 第 81 轮：KDBX 往返保留 `isMarkdown` 字段（扩展 encode 对齐 Android）。

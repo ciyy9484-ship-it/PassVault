@@ -209,6 +209,18 @@
     }
   }
 
+  /**
+   * 详情页显示文本上限（Unicode 码点，对齐 Android DetailScreen.detailDisplay，共享向量 interop/detail-display-cases.json）：
+   * 超长字段/笔记正文只显示前 DETAIL_MAX_CHARS 个字符 + …，避免把 1MB 文本直接塞进 DOM / Markdown 渲染卡死页面；
+   * 复制仍使用完整原值。
+   */
+  const DETAIL_MAX_CHARS = 2000;
+  function detailDisplay(value) {
+    const s = String(value == null ? '' : value);
+    const cps = Array.from(s);
+    return cps.length > DETAIL_MAX_CHARS ? cps.slice(0, DETAIL_MAX_CHARS).join('') + '…' : s;
+  }
+
   // ---------- 排序（对齐 Android NoteSort / PasswordSort） ----------
 
   const collator = typeof Intl !== 'undefined' && Intl.Collator ? new Intl.Collator('zh-CN') : null;
@@ -373,6 +385,8 @@
     maskedLastFour,
     itemSummary,
     previewLines,
+    DETAIL_MAX_CHARS,
+    detailDisplay,
     passwordSortComparator,
     noteSortComparator,
     moveNote,

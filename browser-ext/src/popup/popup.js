@@ -745,7 +745,7 @@ import '../lib/vaultops.js';
           const rowEl = el('div', 'field-row');
           rowEl.appendChild(el('div', 'field-label', row.label));
           let shown = row.kind !== 'SECRET';
-          const valueEl = el('div', 'field-value' + (row.kind === 'SECRET' || row.kind === 'URL' ? ' mono' : ''), shown ? row.value : '••••••');
+          const valueEl = el('div', 'field-value' + (row.kind === 'SECRET' || row.kind === 'URL' ? ' mono' : ''), shown ? T.detailDisplay(row.value) : '••••••');
           rowEl.appendChild(valueEl);
           const acts = el('div', 'field-actions');
           if (row.kind === 'SECRET') {
@@ -754,7 +754,7 @@ import '../lib/vaultops.js';
             let hideTimer = null;
             const applyShown = (next) => {
               shown = next;
-              valueEl.textContent = shown ? row.value : '••••••';
+              valueEl.textContent = shown ? T.detailDisplay(row.value) : '••••••';
               toggle.textContent = shown ? '隐藏' : '显示';
               if (hideTimer) clearTimeout(hideTimer);
               hideTimer = null;
@@ -871,7 +871,7 @@ import '../lib/vaultops.js';
     const wrap = el('div', 'detail-card');
     const content = (item.fields || {}).content || '';
     const md = el('div', 'md-body');
-    md.innerHTML = PV.md.render(content);
+    md.innerHTML = PV.md.render(T.detailDisplay(content));
     const bins = state.binaries[item.id] || {};
     for (const img of md.querySelectorAll('img.md-img')) {
       const imgId = img.getAttribute('data-img-id');

@@ -150,6 +150,26 @@ async function main() {
       }
     }
   }
+  // 共享跨端详情显示截断向量（Android DetailDisplayTest 读同一份）
+  {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const candidates = [
+      path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/detail-display-cases.json'),
+      path.resolve('android/app/src/test/resources/interop/detail-display-cases.json'),
+    ];
+    const samplePath = candidates.find((p) => fs.existsSync(p));
+    assert(!!samplePath, '找到共享详情显示截断向量 detail-display-cases.json');
+    if (samplePath) {
+      const raw = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+      for (const c of raw) {
+        const got = types.detailDisplay(c.value);
+        assert(got === c.expect, '共享样本 detailDisplay ' + c.name + ' 一致（长度 ' + Array.from(got).length + '）');
+      }
+      assert(types.DETAIL_MAX_CHARS === 2000, 'DETAIL_MAX_CHARS === 2000');
+      assert(types.detailDisplay(null) === '' && types.detailDisplay(undefined) === '', 'detailDisplay null/undefined → 空串');
+    }
+  }
   // 共享跨端 Bitwarden JSON 导出向量（Android BwExportTest 读同一份）
   {
     const fs = require('node:fs');
