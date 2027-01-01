@@ -79,6 +79,8 @@ class InteropPvaultTest {
         assertEquals("10", sixth.fields["0"])
         assertEquals("x", sixth.fields["1"])
         assertFalse(sixth.fields.containsKey("2"))
+        // 向量 items 末尾还含数组元素 [1,2] 与 []：数组不是条目对象，丢弃（与扩展 normalizeVault filter 同口径，不产生空标题条目）
+        assertTrue(v.items.none { it.title.isEmpty() })
         // id 全部非空且互不相同
         val ids = v.items.map { it.id }
         assertTrue(ids.all { it.isNotEmpty() })

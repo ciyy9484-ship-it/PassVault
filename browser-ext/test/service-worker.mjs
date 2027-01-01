@@ -1517,7 +1517,7 @@ async function main() {
         data: Buffer.from(weirdBytes).toString('base64'),
         password: PASSWORD,
       });
-      assert(impWeird.ok === true && impWeird.count === 6, '畸形 .pvault 导入成功（丢弃 null，保留 6 条有效条目）：' + JSON.stringify(impWeird));
+      assert(impWeird.ok === true && impWeird.count === 6, '畸形 .pvault 导入成功（丢弃 null/数组元素，保留 6 条有效条目）：' + JSON.stringify(impWeird));
       const listWeirdPw = await sendToSw({ type: 'pv:list', tab: 'password', category: 'all', query: '', sort: 'title' });
       const listWeirdNote = await sendToSw({ type: 'pv:list', tab: 'note', category: 'all', query: '', sort: 'title' });
       assert(listWeirdPw.ok === true && listWeirdNote.ok === true, '导入畸形条目后列表不崩溃');

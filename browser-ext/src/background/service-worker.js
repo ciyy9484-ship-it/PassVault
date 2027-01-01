@@ -446,7 +446,8 @@ function normalizeVault(vault) {
   const v = vault && typeof vault === 'object' ? vault : {};
   // 顶层 app/format/rev/updatedAt 类型规范化（对齐 Android Interop.parsePvaultJson，共享向量 interop/pvault-top-cases.json）
   pv().vaultops.normalizeVaultTop(v);
-  v.items = (Array.isArray(v.items) ? v.items : []).filter((it) => it && typeof it === 'object');
+  // typeof 数组也是 'object'：数组元素不是条目对象，与 Android parsePvaultJson（as? JsonObject 否则丢弃）同口径
+  v.items = (Array.isArray(v.items) ? v.items : []).filter((it) => it && typeof it === 'object' && !Array.isArray(it));
   const seenIds = new Set();
   for (const item of v.items) {
     let id = item.id == null ? '' : String(item.id);
