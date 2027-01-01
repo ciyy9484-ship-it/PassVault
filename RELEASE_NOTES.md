@@ -1,3 +1,17 @@
+# PassVault v0.4.54
+
+浏览器扩展笔记图片显示修复（第 71/72 轮，用户反馈）：笔记图片 id 含点号等字符时不再被过滤，data-img-id 原样保留（与 KDBX 二进制名 `img-<id>` 对应），修复扩展里笔记图片显示「未找到二进制」；`.pvault` 导入 items 数组元素丢弃对齐 Android。
+
+## 修复
+
+- **笔记图片显示「未找到二进制」（第 72 轮，用户反馈）**：`markdown.js` 渲染 `![](monica-image://<id>)` 时用 `replace(/[^A-Za-z0-9_-]/g, '')` 过滤 id，含点号的 id（如 Android 端 `img.1`，二进制名 `img-img.1`）被改成 `img1`，popup 按 `img-<data-img-id>` 找不到 KDBX 二进制 → 显示「（图片 xxx 未找到二进制）」。修复：id 原样保留（`inline()` 输入已整体 HTML 转义，放进属性值安全），data-img-id 与二进制名一一对应；edge-cases 断言改为「id 保留 + HTML 转义」并新增点号 id 断言，browser-e2e 图片笔记用例加带点号图片 id `dot.img2` 端到端加载 KDBX 二进制。
+- **`.pvault` 导入 items 数组元素两端不一致（第 71 轮，G）**：扩展 `normalizeVault` filter 用 `typeof it === 'object'` 判断条目，数组元素 `[1,2]`/`[]` 被当成条目保留（多 2 条空标题条目），Android `parsePvaultJson` 丢弃。修复：filter 加 `!Array.isArray(it)`；共享向量 `interop/pvault-weird.json` items 追加 `[1,2]`、`[]`（两端仍 6 条）；Android `InteropPvaultTest` 加断言。
+
+## 测试
+
+- 扩展 9 套件 1583 → 1585（service-worker 305、edge-cases 238→239、browser-e2e 79→80）；Android 505 项 0 失败（InteropPvaultTest 加数组元素断言，仍 505）。
+- 修前红：`service-worker.mjs` 304 通过 1 失败（count=8）；`edge-cases.mjs` 237 通过 2 失败（图片 id 过滤）；`browser-e2e.mjs` 笔记详情 `miss:true` + 两张图片等待超时。修后绿：305 / 239 / 80 全通过。
+
 # PassVault v1.17.73
 
 复制密码后 CJ 输入法等立即显示剪贴板内容 + 条目可绑定应用并显示应用图标（第 70 轮用户需求）；合并第 68/69 轮 KDBX 跨端语义对齐修复（类型判定 / 图片 id / 顶层数字 / PV_Data 非字符串 / 旧版 _pvEntries）。

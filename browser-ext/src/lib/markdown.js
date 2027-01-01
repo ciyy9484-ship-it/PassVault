@@ -56,7 +56,9 @@
     if (s.includes('](')) {
       // 图片引用（转义后仍是 ![...](monica-image://id)）
       s = s.replace(IMAGE_RE, (_, alt, id) => {
-        const safeId = escapeHtml(String(id).replace(/[^A-Za-z0-9_-]/g, ''));
+        // id 原样保留：inline() 的输入已整体 HTML 转义（" < > & 已变实体），直接放进属性值即安全；
+        // 不再删字符——data-img-id 要与 KDBX 二进制名 img-<id> 对应，删点号等会让图片显示「未找到二进制」
+        const safeId = String(id);
         return '<img class="md-img" data-img-id="' + safeId + '" alt="' + alt + '">';
       });
       // 链接：仅 http/https

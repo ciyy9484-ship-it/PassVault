@@ -64,7 +64,8 @@ async function main() {
   const q = md.render('[x](https://example.com/" onmouseover="alert(1))');
   assert(!q.includes('onmouseover="alert'), '链接 URL 里的引号被转义');
   const img = md.render('![](monica-image://abc"><svg>)');
-  assert(!img.includes('<svg') && /data-img-id="[A-Za-z0-9_-]*"/.test(img), '图片 id 非法字符被过滤');
+  assert(!img.includes('<svg') && img.includes('data-img-id="abc&quot;&gt;&lt;svg&gt;"'), '图片 id 保留原值并 HTML 转义（不注入标签）');
+  assert(md.render('![](monica-image://img.1)').includes('data-img-id="img.1"'), '图片 id 含点号保留（与 KDBX 二进制 img-img.1 匹配）');
   const img2 = md.render('![](monica-image://abc"><svg onload=alert(1)>)');
   assert(!img2.includes('<svg') && img2.includes('&lt;svg'), '带空格的畸形图片引用被整体转义');
   assert(md.render('![](monica-image://ok_1-A)').includes('data-img-id="ok_1-A"'), '合法图片 id 正常渲染');

@@ -1057,10 +1057,10 @@ async function main() {
             title: 'E2E 图片笔记',
             favorite: false,
             tags: [],
-            fields: { content: '# 图片\\n\\n![](monica-image://e2eimg1)' },
+            fields: { content: '# 图片\\n\\n![](monica-image://e2eimg1)\\n\\n![](monica-image://dot.img2)' },
             entries: []
           },
-          binaries: { add: [{ name: 'img-e2eimg1', data: ${JSON.stringify(pngB64)} }] }
+          binaries: { add: [{ name: 'img-e2eimg1', data: ${JSON.stringify(pngB64)} }, { name: 'img-dot.img2', data: ${JSON.stringify(pngB64)} }] }
         }, resolve);
       })`);
       assert(!!(saveImgRes && saveImgRes.ok), '新建带图片的笔记成功：' + JSON.stringify(saveImgRes && saveImgRes.error));
@@ -1076,6 +1076,13 @@ async function main() {
       );
       const imgInfo = await p.eval(`(() => { const img = document.querySelector('#subpage .md-body img.md-img'); return { src: img ? img.src.slice(0, 30) : '', w: img ? img.naturalWidth : 0, miss: document.querySelector('#subpage').textContent.includes('未找到二进制') }; })()`);
       assert(imgInfo.src.startsWith('data:image/png') && imgInfo.w > 0 && !imgInfo.miss, '笔记详情显示 KDBX 里的图片：' + JSON.stringify(imgInfo));
+      await waitFor(
+        async () => (await p.eval(`(() => { const imgs = [...document.querySelectorAll('#subpage .md-body img.md-img')]; return imgs.length === 2 && imgs.every((i) => i.src.startsWith('data:image/png') && i.complete && i.naturalWidth > 0); })()`)),
+        8000,
+        '笔记两张图片加载（含点号 id dot.img2）',
+      );
+      const imgInfo2 = await p.eval(`(() => { const imgs = [...document.querySelectorAll('#subpage .md-body img.md-img')]; return { n: imgs.length, allLoaded: imgs.length === 2 && imgs.every((i) => i.src.startsWith('data:image/png') && i.complete && i.naturalWidth > 0), miss: document.querySelector('#subpage').textContent.includes('未找到二进制') }; })()`);
+      assert(imgInfo2.n === 2 && imgInfo2.allLoaded && !imgInfo2.miss, '带点号图片 id（dot.img2）也加载 KDBX 二进制：' + JSON.stringify(imgInfo2));
       // 锁定再解锁：清理内存里的笔记二进制缓存后重新打开带图笔记，图片仍从 KDBX 正常加载
       await p.eval(`document.getElementById('btn-lock').click()`);
       await waitFor(async () => (await p.eval(`document.getElementById('view-locked').hidden === false`)), 8000, '锁定后回到解锁视图');
