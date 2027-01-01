@@ -1,3 +1,17 @@
+# PassVault v0.4.58
+
+第 87 轮：KDBX 解码外部修改/回收站时间戳对齐 Android（扩展）。
+
+## 修复
+
+- **KDBX 解码 `updatedAt` 外部时间推断缺失（第 87 轮，A 跨端对比发现）**：外部 KeePass 客户端修改条目（`lastModTime` 变新）或把条目移入回收站（`locationChanged` 变新、无 `PV_Deleted`）后，Android `KdbxVault` 取较大的 KDBX 时间并用同秒外部变化 +1 区分编辑与删除先后（`recycledAt` / `kdbxUpdatedAt` / `externalTrashMove` / `externalOtpChange`），扩展 `kdbx.js` 只用 `PV_UpdatedAt` → 同一 KDBX 两端解码 `updatedAt` 不同（2000000/3000000 vs 1000000），合并时胜负判断不一致。现扩展 `kdbx.js` 的 `walk`/`entryToItem` 镜像 Android 逻辑（回收站组/子组 `locationChanged`、`PV_*` 时间按 `toLongOrNull` 严格十进制解析）；共享向量 `interop/kdbx-decode-meta-cases.kdbx` + `kdbx-decode-meta-expected.json`（6 条）扩展 `kdbx-roundtrip` step20 读取。
+- 已知限制（记台账未修候选）：Android 端 kotpass 0.13.0 解析 KDBX XML 时对字段值做 Kotlin `trim()`（前后空白/纯空白被裁剪），扩展 kdbxweb 保留原样；kotpass 最新版仍为 0.13.0，需上游修复或更换解析器，本轮未改。
+
+## 测试
+
+- 扩展 1728 → 1759 项 0 失败（kdbx-roundtrip 272 → 303，step20 读共享向量 6 条）；Android 522 项 0 失败（无改动）。
+- 反向验证：禁用 `kdbxUpdatedAt > passVaultUpdatedAt` 分支 → kdbx-roundtrip step20 失败 `decode meta updatedAt meta-ext-edit => 1000000`（期望 2000000）；恢复后全绿。
+
 # PassVault v1.17.84
 
 第 82 轮：详情页超长文本显示截断（防 1MB 备注卡死/内存暴涨，两端对齐）。

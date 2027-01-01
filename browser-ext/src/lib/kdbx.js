@@ -528,16 +528,22 @@
 
     function walk(group, inTrash, parentTrashAt) {
       const groupIsTrash = inTrash || (trashUuid && String(group.uuid) === trashUuid);
+      // 对齐 Android KdbxVault.walk：进入回收站后，子组的 locationChanged 可代表整组删除时间
+      let trashMovedAt = null;
+      if (inTrash) {
+        const gLoc = group.times && group.times.locationChanged ? group.times.locationChanged.getTime() : null;
+        trashMovedAt = maxOrNull([parentTrashAt, gLoc]);
+      }
       for (const entry of group.entries || []) {
         try {
-          const item = entryToItem(entry, groupIsTrash);
+          const item = entryToItem(entry, groupIsTrash, trashMovedAt);
           item.id = uniqueId(item.id, usedIds);
           items.push(item);
         } catch (_) {
           // 单条损坏不阻塞整体
         }
       }
-      for (const child of group.groups || []) walk(child, groupIsTrash, null);
+      for (const child of group.groups || []) walk(child, groupIsTrash, trashMovedAt);
     }
 
     return { app: 'passvault', format: 1, rev: 1, updatedAt: Date.now(), items };
@@ -550,13 +556,28 @@
     return text(entry.fields.get(key));
   }
 
-  // PV_* 时间戳严格解析：存在且为有限数字（含 "0"）就用它，缺失/空/非数字才回退 KDBX times
-  function tsOr(raw, time) {
-    if (raw !== undefined && raw !== null && raw !== '' && Number.isFinite(Number(raw))) return Number(raw);
-    return time ? time.getTime() : Date.now();
+  // 对齐 Android String.toLongOrNull：仅十进制整数（可带 +/-），空/非整数/越界返回 null
+  function toLongOrNull(raw) {
+    if (raw == null) return null;
+    const s = String(raw);
+    if (!/^[+-]?\d+$/.test(s)) return null;
+    const n = Number(s);
+    if (!Number.isFinite(n) || n > 9223372036854775807 || n < -9223372036854775808) return null;
+    return n;
   }
 
-  function entryToItem(entry, inTrash) {
+  // 对齐 Kotlin String.isBlank()（Char.isWhitespace || Char.isSpaceChar）：Zs/Zl/Zp + \t\n\v\f\r + U+001C-1F（不含 BOM）
+  function kotlinBlank(s) {
+    return /^[\t\n\u000B\f\r\u001C-\u001F\u0020\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*$/.test(String(s == null ? '' : s));
+  }
+
+  function maxOrNull(list) {
+    let m = null;
+    for (const v of list) if (v != null && (m == null || v > m)) m = v;
+    return m;
+  }
+
+  function entryToItem(entry, inTrash, trashMovedAt) {
     const title = text(entry.fields.get('Title'));
     const notes = text(entry.fields.get('Notes'));
     const password = text(entry.fields.get('Password'));
@@ -623,15 +644,42 @@
       if (e.key.trim() && !customKeys.has(e.key)) entries.push(e);
     }
 
+    // 对齐 Android KdbxVault.entryToItem：外部 KeePass 修改（lastModTime）或移入回收站（locationChanged）
+    // 时取较大的 KDBX 时间，避免合并时外部修改输给旧的 PV_UpdatedAt；同秒外部变化 +1 区分编辑与删除的先后
+    const markedDeleted = customData(entry, FIELD_DELETED) === '1';
+    const passVaultUpdatedAt = toLongOrNull(customData(entry, FIELD_UPDATED_AT));
+    const recycledAt = inTrash
+      ? maxOrNull([entry.times && entry.times.locationChanged ? entry.times.locationChanged.getTime() : null, trashMovedAt])
+      : null;
+    const kdbxUpdatedAt = maxOrNull([entry.times && entry.times.lastModTime ? entry.times.lastModTime.getTime() : null, recycledAt]);
+    const externalOtpChange = hasPairedOtp && (kotlinBlank(otp) || (!kotlinBlank(legacyOtp) && otp !== legacyOtp));
+    const externalTrashMove = inTrash && !markedDeleted && recycledAt != null;
+    let updatedAt;
+    if (passVaultUpdatedAt == null) {
+      updatedAt = kdbxUpdatedAt != null ? kdbxUpdatedAt : Date.now();
+    } else if (kdbxUpdatedAt != null && kdbxUpdatedAt > passVaultUpdatedAt) {
+      updatedAt = kdbxUpdatedAt;
+    } else if ((externalOtpChange || externalTrashMove) && kdbxUpdatedAt != null &&
+      Math.floor(kdbxUpdatedAt / 1000) === Math.floor(passVaultUpdatedAt / 1000) &&
+      passVaultUpdatedAt < 9223372036854775807) {
+      updatedAt = passVaultUpdatedAt + 1;
+    } else {
+      updatedAt = passVaultUpdatedAt;
+    }
+    const createdAtRaw = toLongOrNull(customData(entry, FIELD_CREATED_AT));
+    const createdAt = createdAtRaw != null
+      ? createdAtRaw
+      : (entry.times && entry.times.creationTime ? entry.times.creationTime.getTime() : Date.now());
+
     const item = {
       id: customData(entry, FIELD_ID) || entryUuidHex(entry),
       type,
       title: title || '未命名',
       favorite: customData(entry, FIELD_FAVORITE) === '1',
       tags: Array.isArray(entry.tags) ? entry.tags.slice() : [],
-      deleted: customData(entry, FIELD_DELETED) === '1' || !!inTrash,
-      createdAt: tsOr(customData(entry, FIELD_CREATED_AT), entry.times && entry.times.creationTime),
-      updatedAt: tsOr(customData(entry, FIELD_UPDATED_AT), entry.times && entry.times.lastModTime),
+      deleted: markedDeleted || !!inTrash,
+      createdAt,
+      updatedAt,
       fields,
       entries,
     };

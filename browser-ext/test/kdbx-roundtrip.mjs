@@ -793,7 +793,25 @@ async function main() {
   await step17_shared_type_vector();
   await step18_shared_pvdata_vector();
   await step19_shared_ismarkdown_vector();
+  await step20_shared_decode_meta_vector();
   console.log('\n全部交叉验证通过 ✅');
+}
+
+async function step20_shared_decode_meta_vector() {
+  console.log('[20] 共享向量：KDBX 解码元数据（外部修改时间/回收站时间/PV 时间解析；interop/kdbx-decode-meta-cases.kdbx）');
+  const fs = await import('node:fs');
+  const kb = fs.readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/kdbx-decode-meta-cases.kdbx');
+  const exp = JSON.parse(fs.readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/kdbx-decode-meta-expected.json', 'utf8'));
+  assert(Array.isArray(exp) && exp.length >= 6, 'kdbx decode meta 共享向量条数：' + exp.length);
+  const vault = await kdbx.decode(kb.buffer.slice(kb.byteOffset, kb.byteOffset + kb.byteLength), 'interop-pw');
+  for (const e of exp) {
+    const it = vault.items.find((i) => i.id === e.id);
+    assert(!!it, '找到条目 ' + e.id);
+    assert(it.title === e.title, 'decode meta title ' + e.id + ' => ' + JSON.stringify(it.title));
+    assert(it.deleted === e.deleted, 'decode meta deleted ' + e.id + ' => ' + it.deleted);
+    assert(it.createdAt === e.createdAt, 'decode meta createdAt ' + e.id + ' => ' + it.createdAt);
+    assert(it.updatedAt === e.updatedAt, 'decode meta updatedAt ' + e.id + ' => ' + it.updatedAt);
+  }
 }
 
 async function step19_shared_ismarkdown_vector() {
