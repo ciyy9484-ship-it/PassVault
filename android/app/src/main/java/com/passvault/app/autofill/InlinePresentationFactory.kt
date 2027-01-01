@@ -8,7 +8,6 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.autofill.Dataset
 import android.service.autofill.Field
-import android.service.autofill.FillResponse
 import android.service.autofill.InlinePresentation
 import android.service.autofill.Presentations
 import android.view.View
@@ -310,49 +309,6 @@ internal object InlinePresentationFactory {
         }
         builder.setAuthentication(authSender)
         return builder.build()
-    }
-
-    /** 为锁定状态构建 FillResponse 级认证入口 */
-    fun setResponseAuth(
-        responseBuilder: FillResponse.Builder,
-        context: Context,
-        parsed: ParsedForm,
-        title: String,
-        subtitle: String?,
-        authSender: android.content.IntentSender,
-        inlinePresentation: InlinePresentation?,
-    ) {
-        val menuRv = createMenuRemoteViews(context, title, subtitle)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val presentations = Presentations.Builder()
-                .setMenuPresentation(menuRv)
-                .apply {
-                    if (inlinePresentation != null) setInlinePresentation(inlinePresentation)
-                }
-                .build()
-            responseBuilder.setAuthentication(parsed.allFieldIds, authSender, presentations)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            setResponseAuthLegacy(responseBuilder, parsed, authSender, menuRv, inlinePresentation)
-        } else {
-            @Suppress("DEPRECATION")
-            responseBuilder.setAuthentication(parsed.allFieldIds, authSender, menuRv)
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    @RequiresApi(Build.VERSION_CODES.R)
-    private fun setResponseAuthLegacy(
-        responseBuilder: FillResponse.Builder,
-        parsed: ParsedForm,
-        authSender: android.content.IntentSender,
-        menuRv: RemoteViews,
-        inlinePresentation: InlinePresentation?,
-    ) {
-        if (inlinePresentation != null) {
-            responseBuilder.setAuthentication(parsed.allFieldIds, authSender, menuRv, inlinePresentation)
-        } else {
-            responseBuilder.setAuthentication(parsed.allFieldIds, authSender, menuRv)
-        }
     }
 
     private fun safeTotpCode(secret: String): String? =

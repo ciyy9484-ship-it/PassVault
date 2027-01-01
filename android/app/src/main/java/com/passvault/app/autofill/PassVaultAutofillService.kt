@@ -114,8 +114,10 @@ class PassVaultAutofillService : AutofillService() {
                 } else {
                     null
                 }
-                InlinePresentationFactory.setResponseAuth(
-                    responseBuilder = responseBuilder,
+                // 必须用 dataset 级认证：response 级认证（FillResponse.setAuthentication）下
+                // 认证 Activity 返回 Dataset 会被系统按「invalid index (65535)」丢弃，解锁后
+                // 点账号密码不回填；dataset 级认证返回 Dataset 才会走 autoFill。
+                val unlockDataset = InlinePresentationFactory.buildAuthActionDataset(
                     context = this,
                     parsed = parsed,
                     title = title,
@@ -123,6 +125,7 @@ class PassVaultAutofillService : AutofillService() {
                     authSender = authSender,
                     inlinePresentation = inlinePresentation,
                 )
+                responseBuilder.addDataset(unlockDataset)
                 AppLog.log(
                     "autofill",
                     "locked fill pkg=${parsed.packageName} domain=${parsed.webDomain} " +

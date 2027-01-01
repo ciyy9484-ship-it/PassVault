@@ -1,3 +1,15 @@
+# PassVault v1.17.81
+
+修复：保险库锁定时从键盘候选栏点「解锁 PassVault」，解锁后选择账号/密码不回填到应用（用户反馈）。
+
+## 修复
+
+- **锁定态自动填充改用 dataset 级认证（用户反馈）**：锁定态响应此前用 FillResponse 级认证（setAuthentication），认证 Activity 返回的 Dataset 会被系统按 invalid index (65535) for authentication id 丢弃，解锁后点账号/密码不上屏。现改为与「选择 PassVault 密码」相同的 dataset 级认证（buildAuthActionDataset + addDataset），解锁后返回的 Dataset 走 autoFill 正常回填；删除不再使用的 response 级认证构建代码。
+
+## 测试
+
+- Android 516 项 0 失败；16384 v1.17.81 实测：force-stop 锁定 → Chromium 登录页点密码框 → CJIME 候选栏「解锁 PassVault」→ 解锁 → 选择条目 → 用户名/密码回填成功，logcat 无 invalid index；扩展 1680 项 0 失败（未改扩展源码）。
+
 # PassVault v1.17.80
 
 绑定应用合并提示收窄为「同名且账号相同/一方为空」（用户反馈修正 v1.17.79）：同一应用的多个账号（标题或账号不同）不再提示合并。
