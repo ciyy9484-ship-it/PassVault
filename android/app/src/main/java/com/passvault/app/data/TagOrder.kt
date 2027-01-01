@@ -11,18 +11,18 @@ internal object TagOrder {
      * 新出现的标签按中文排序排在后面。
      */
     fun ordered(present: List<String>, saved: List<String>): List<String> {
-        val all = present.map { it.trim() }.filter { it.isNotBlank() }.distinct()
-        val known = saved.map { it.trim() }.filter { it in all }.distinct()
+        val all = present.map { JsText.trim(it) }.filter { !JsText.isBlank(it) }.distinct()
+        val known = saved.map { JsText.trim(it) }.filter { it in all }.distinct()
         val collator = Collator.getInstance(Locale.CHINA)
         val rest = all.filter { it !in known }.sortedWith(Comparator { a, b -> collator.compare(a, b) })
         return known + rest
     }
 
-    /** 新标签输入清洗：按逗号/分号/冒号拆分（KDBX 标签分隔符），去控制字符、trim、去重 */
+    /** 新标签输入清洗：按逗号/分号/冒号拆分（KDBX 标签分隔符），去控制字符、JS trim、去重（共享向量 interop/tag-cases.json） */
     fun parseInput(raw: String): List<String> {
         val sep = Regex("[,，;；:：]")
         return sanitizeXmlText(raw).split(sep)
-            .map { it.trim() }
+            .map { JsText.trim(it) }
             .filter { it.isNotEmpty() }
             .distinct()
     }

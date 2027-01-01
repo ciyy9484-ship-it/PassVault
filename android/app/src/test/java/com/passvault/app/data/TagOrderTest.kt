@@ -1,6 +1,7 @@
 package com.passvault.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TagOrderTest {
@@ -33,5 +34,24 @@ class TagOrderTest {
         assertEquals(emptyList<String>(), TagOrder.parseInput("   "))
         assertEquals(listOf("ab"), TagOrder.parseInput("a\u0000b"))
         assertEquals(listOf("标签"), TagOrder.parseInput("标签:标签"))
+    }
+
+    @Test
+    fun `shared tag vector matches extension parseTagInput`() {
+        // 共享向量（扩展 vault-ops.mjs 同读）：标签输入清洗（拆分/JS trim/去控制字符/去重）两端一致
+        val text = javaClass.classLoader!!.getResourceAsStream("interop/tag-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) }
+            ?: error("missing resource interop/tag-cases.json")
+        val cases = kotlinx.serialization.json.Json.parseToJsonElement(text) as kotlinx.serialization.json.JsonArray
+        assertTrue("cases=" + cases.size, cases.size >= 12)
+        for (c in cases) {
+            val o = c as kotlinx.serialization.json.JsonObject
+            val name = (o["name"] as kotlinx.serialization.json.JsonPrimitive).content
+            val raw = (o["raw"] as kotlinx.serialization.json.JsonPrimitive).content
+            val expected = (o["tags"] as kotlinx.serialization.json.JsonArray).map {
+                (it as kotlinx.serialization.json.JsonPrimitive).content
+            }
+            assertEquals(name, expected, TagOrder.parseInput(raw))
+        }
     }
 }

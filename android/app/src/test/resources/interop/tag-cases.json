@@ -1,0 +1,15 @@
+[
+  { "name": "基本拆分与 trim", "raw": " 工作 , 游戏 ", "tags": ["工作", "游戏"] },
+  { "name": "全角分隔符", "raw": "a，b；c：d", "tags": ["a", "b", "c", "d"] },
+  { "name": "半角分号冒号", "raw": "a;b:c", "tags": ["a", "b", "c"] },
+  { "name": "BOM 包裹按 JS trim 去掉", "raw": "\uFEFFtag\uFEFF", "tags": ["tag"] },
+  { "name": "BOM-only 视为空白过滤", "raw": "\uFEFF", "tags": [] },
+  { "name": "NBSP 包裹按空白去掉", "raw": "\u00A0tag\u00A0", "tags": ["tag"] },
+  { "name": "全角空格包裹去掉", "raw": "\u3000tag\u3000", "tags": ["tag"] },
+  { "name": "控制字符删除", "raw": "a\u0000b", "tags": ["ab"] },
+  { "name": "U+001C 控制字符删除", "raw": "a\u001Cb", "tags": ["ab"] },
+  { "name": "重复去重", "raw": "x,, ,x", "tags": ["x"] },
+  { "name": "空白输入归空", "raw": "   ", "tags": [] },
+  { "name": "多标签含 BOM 混排", "raw": "a,\uFEFFb\uFEFF,c", "tags": ["a", "b", "c"] },
+  { "name": "空串输入归空", "raw": "", "tags": [] }
+]

@@ -48,6 +48,7 @@ import com.passvault.app.App
 import com.passvault.app.Screen
 import com.passvault.app.data.FieldEntry
 import com.passvault.app.data.KdbxVault
+import com.passvault.app.data.TagOrder
 import com.passvault.app.data.VaultItem
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Button
@@ -216,7 +217,7 @@ fun EditScreen() {
         item.fields["history"]?.let { fields["history"] = it } ?: fields.remove("history")
         item.entries.clear()
         item.entries.addAll(filledEntries)
-        item.tags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
+        item.tags = TagOrder.parseInput(tags)
         item.favorite = fav
         if (!isNew && com.passvault.app.data.History.shouldRecordPasswordChange(type, oldPassword, fields["password"])) {
             com.passvault.app.data.History.record(item.fields, com.passvault.app.data.History.PASSWORD_ACTION, oldPassword)
@@ -559,7 +560,7 @@ fun EditScreen() {
                                                 item.type = type
                                                 item.title = title
                                                 item.favorite = fav
-                                                item.tags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
+                                                item.tags = TagOrder.parseInput(tags)
                                                 item.fields.clear()
                                                 item.fields.putAll(fields)
                                                 if (type == "note") item.fields["content"] = content.text
@@ -630,7 +631,7 @@ fun EditScreen() {
                 modifier = Modifier.padding(vertical = 4.dp),
             )
 
-            val currentTags = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            val currentTags = TagOrder.parseInput(tags)
             Text("标签", fontSize = 13.sp, color = vaultPalette().muted, modifier = Modifier.padding(top = 12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp),
@@ -689,7 +690,7 @@ fun EditScreen() {
     )
     if (showTagSheet) {
         TagPickerSheet(
-            initial = tags.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+            initial = TagOrder.parseInput(tags),
             onDismiss = { showTagSheet = false },
             onSave = { picked ->
                 tags = picked.joinToString(", ")
