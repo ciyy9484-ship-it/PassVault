@@ -414,7 +414,7 @@ private fun SheetContent(
             ) {
                 BoundAppIcon(pkg, size = 26.dp)
                 Text(
-                    AppBindings.labelOf(appCtx, pkg),
+                    AppBindings.labelOf(appCtx, pkg, item.fields[AppBindings.FIELD_LABEL]),
                     fontSize = 14.sp,
                     color = vaultPalette().accent,
                     maxLines = 1,

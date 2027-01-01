@@ -16,6 +16,9 @@ import java.util.Locale
 object AppBindings {
     const val FIELD_PACKAGE = "androidPackage"
 
+    /** 绑定时保存的应用名（系统应用名）：同步到没装该应用的设备也能显示「绑定 Discord」而不是只回退包名 */
+    const val FIELD_LABEL = "androidAppName"
+
     // 合法 Android 包名：至少两段，每段字母开头（段内可含数字/下划线），与 PackageManager 的命名规则一致
     private val PACKAGE_RE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
 
@@ -52,12 +55,63 @@ object AppBindings {
         return out
     }
 
-    /** 应用名（卸载/不可见回退包名） */
-    fun labelOf(ctx: Context, pkg: String): String = runCatching {
-        val pm = ctx.packageManager
-        val ai = pm.getApplicationInfo(pkg, 0)
-        pm.getApplicationLabel(ai).toString().ifBlank { pkg }
-    }.getOrNull()?.takeIf { it.isNotBlank() } ?: pkg
+    /** 应用名：已安装取系统应用名；未安装（同步到另一台手机）回退绑定时保存的应用名，再回退包名 */
+    fun labelOf(ctx: Context, pkg: String, saved: String? = null): String {
+        val installed = runCatching {
+            val pm = ctx.packageManager
+            val ai = pm.getApplicationInfo(pkg, 0)
+            pm.getApplicationLabel(ai).toString()
+        }.getOrNull()
+        return displayLabel(installed, saved, pkg)
+    }
+
+    /** 纯函数便于单测：installed 非空优先 → saved 非空 → 包名 */
+    fun displayLabel(installed: String?, saved: String?, pkg: String): String {
+        val inst = installed?.let { JsText.trim(it) }?.takeIf { it.isNotEmpty() }
+        if (inst != null) return inst
+        val s = saved?.let { JsText.trim(it) }?.takeIf { it.isNotEmpty() }
+        return s ?: pkg
+    }
+
+    /** 绑定/保存时找可合并的已有条目：同绑定包名或同名（忽略大小写，JS trim），同类型、未删除、排除当前条目；按修改时间倒序 */
+    fun mergeCandidates(items: List<VaultItem>, currentId: String?, type: String, pkg: String, title: String): List<VaultItem> {
+        val t = JsText.trim(title).lowercase()
+        if (pkg.isEmpty() && t.isEmpty()) return emptyList()
+        return items.filter { it ->
+            it.id != currentId && !it.deleted && it.type == type &&
+                (packageOf(it) == pkg || (t.isNotEmpty() && JsText.trim(it.title).lowercase() == t))
+        }.sortedByDescending { it.updatedAt }
+    }
+
+    /**
+     * 把当前编辑条目（src）合并进已有条目（dst）：同名字段 src 非空覆盖（账号/密码以刚填写的为准），src 空保留 dst（网址/备注不丢）；
+     * notes 两边都非空且不同时拼接；entries/tags 去重合并；绑定字段以 src 为准；dst 无 bwId 时继承 src 的。
+     */
+    fun mergeInto(dst: VaultItem, src: VaultItem): VaultItem {
+        val out = dst.copy(fields = LinkedHashMap(dst.fields), entries = dst.entries.toMutableList(), tags = dst.tags.toList())
+        val internal = setOf("bwId", "history", "bwDirty", FIELD_PACKAGE, FIELD_LABEL)
+        for ((k, v) in src.fields) {
+            if (k in internal || JsText.isBlank(v)) continue
+            if (k == "notes") {
+                val old = out.fields["notes"]
+                out.fields[k] = if (old != null && !JsText.isBlank(old) && JsText.trim(old) != JsText.trim(v)) JsText.trimEnd(old) + "\n\n" + v else v
+            } else {
+                out.fields[k] = v
+            }
+        }
+        if (JsText.isBlank(out.fields["bwId"])) src.fields["bwId"]?.takeIf { !JsText.isBlank(it) }?.let { out.fields["bwId"] = it }
+        src.fields[FIELD_PACKAGE]?.let { out.fields[FIELD_PACKAGE] = it }
+        src.fields[FIELD_LABEL]?.let { out.fields[FIELD_LABEL] = it }
+        val seen = out.entries.map { Triple(it.key, it.value, it.secret) }.toMutableSet()
+        for (e in src.entries) if (seen.add(Triple(e.key, e.value, e.secret))) out.entries.add(e)
+        val tags = out.tags.toMutableList()
+        for (t in src.tags) if (t.isNotEmpty() && t !in tags) tags.add(t)
+        out.tags = tags
+        out.favorite = out.favorite || src.favorite
+        out.deleted = false
+        out.touch()
+        return out
+    }
 
     // lazy：JVM 单测只调 normalize/packageOf，不触发 android.util.LruCache（android.jar stub 构造会抛异常）
     private val iconCache: LruCache<String, ImageBitmap> by lazy { LruCache(64) }

@@ -57,4 +57,68 @@ class AppBindingsTest {
         // 包名大小写敏感、不 trim（与 AutofillMatcher 口径一致）
         assertTrue(AutofillMatcher.boundToPackage(listOf(item), " com.tencent.mm ").isEmpty())
     }
+
+    @Test
+    fun `display label prefers installed name then saved name then package`() {
+        assertEquals("Discord", AppBindings.displayLabel("Discord", "旧名", "com.discord"))
+        assertEquals("Discord", AppBindings.displayLabel(null, "Discord", "com.discord"))
+        assertEquals("Discord", AppBindings.displayLabel("  ", " Discord ", "com.discord"))
+        assertEquals("com.discord", AppBindings.displayLabel(null, null, "com.discord"))
+        // 保存名是 BOM-only 时按 JS trim 视作空，回退包名（同步到未安装设备不显示空白绑定名）
+        assertEquals("com.discord", AppBindings.displayLabel(null, "\uFEFF", "com.discord"))
+    }
+
+    @Test
+    fun `merge candidates match same package or same title ignoring case`() {
+        val items = listOf(
+            VaultItem(id = "old", type = "password", title = "Discord", updatedAt = 10, fields = mutableMapOf("url" to "https://discord.com")),
+            VaultItem(id = "bound", type = "password", title = "聊天", updatedAt = 20, fields = mutableMapOf("androidPackage" to "com.discord")),
+            VaultItem(id = "self", type = "password", title = "discord", updatedAt = 30, fields = mutableMapOf("androidPackage" to "com.discord")),
+            VaultItem(id = "trash", type = "password", title = "Discord", updatedAt = 40, deleted = true),
+            VaultItem(id = "note", type = "note", title = "Discord", updatedAt = 50),
+            VaultItem(id = "other", type = "password", title = "其他", updatedAt = 60),
+        )
+        val cands = AppBindings.mergeCandidates(items, "self", "password", "com.discord", "  discord ")
+        assertEquals(listOf("bound", "old"), cands.map { it.id })
+        assertEquals(listOf("old"), AppBindings.mergeCandidates(items, "self", "password", "", "DISCORD").map { it.id })
+    }
+
+    @Test
+    fun `merge keeps existing url and bitwarden link while writing current account and password`() {
+        val dst = VaultItem(
+            id = "old", type = "password", title = "Discord", updatedAt = 10,
+            fields = mutableMapOf("url" to "https://discord.com", "bwId" to "bw-1", "password" to "oldpw", "notes" to "旧备注"),
+            tags = listOf("Chrome"),
+            entries = mutableListOf(FieldEntry("k", "v", false)),
+        )
+        val src = VaultItem(
+            id = "new", type = "password", title = "discord",
+            fields = mutableMapOf("username" to "kimicalyx@gmail.com", "password" to "newpw", "androidPackage" to "com.discord", "androidAppName" to "Discord"),
+            tags = listOf("Chrome", "游戏"),
+            entries = mutableListOf(FieldEntry("k", "v", false), FieldEntry("k2", "v2", true)),
+            favorite = true,
+        )
+        val m = AppBindings.mergeInto(dst, src)
+        assertEquals("old", m.id)
+        assertEquals("Discord", m.title)
+        assertEquals("https://discord.com", m.fields["url"])
+        assertEquals("bw-1", m.fields["bwId"])
+        assertEquals("kimicalyx@gmail.com", m.fields["username"])
+        assertEquals("newpw", m.fields["password"])
+        assertEquals("旧备注", m.fields["notes"])
+        assertEquals("com.discord", m.fields["androidPackage"])
+        assertEquals("Discord", m.fields["androidAppName"])
+        assertEquals(listOf("Chrome", "游戏"), m.tags)
+        assertEquals(listOf("k" to "v", "k2" to "v2"), m.entries.map { it.key to it.value })
+        assertTrue(m.favorite)
+    }
+
+    @Test
+    fun `merge appends differing notes and inherits bitwarden id when target has none`() {
+        val dst = VaultItem(id = "old", type = "password", title = "Discord", fields = mutableMapOf("notes" to "旧备注"))
+        val src = VaultItem(id = "new", type = "password", title = "discord", fields = mutableMapOf("notes" to "新备注", "bwId" to "bw-2"))
+        val m = AppBindings.mergeInto(dst, src)
+        assertEquals("旧备注\n\n新备注", m.fields["notes"])
+        assertEquals("bw-2", m.fields["bwId"])
+    }
 }

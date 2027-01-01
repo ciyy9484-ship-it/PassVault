@@ -169,6 +169,7 @@ fun EditScreen() {
     var typePickerExpanded by remember { mutableStateOf(false) }
     var showTagSheet by remember { mutableStateOf(false) }
     var showAppPicker by remember { mutableStateOf(false) }
+    var mergeTarget by remember { mutableStateOf<VaultItem?>(null) }
 
     // 扫码返回：并入草稿，用户点保存才写入条目
     LaunchedEffect(Unit) {
@@ -186,12 +187,13 @@ fun EditScreen() {
         App.screen = Screen.HOME
     }
 
-    fun save() {
+    /** 把表单构建成条目（校验失败返回 null 并 toast）；保存与合并共用 */
+    fun buildItem(): VaultItem? {
         if (JsText.isBlank(title)) {
             App.toast("请填写名称")
-            return
+            return null
         }
-                // 完全空白的字段行直接丢弃（和旧版一致），只填了一半的报错，避免悄悄丢数据
+        // 完全空白的字段行直接丢弃（和旧版一致），只填了一半的报错，避免悄悄丢数据
         val filledEntries = entries.filterNot { JsText.isBlank(it.key) && JsText.isBlank(it.value) }
         val keys = mutableSetOf<String>()
         for (entry in filledEntries) {
@@ -203,7 +205,7 @@ fun EditScreen() {
             }
             if (error != null) {
                 App.toast(error)
-                return
+                return null
             }
         }
         // 改动历史只记录密码修改（附旧值）
@@ -225,10 +227,26 @@ fun EditScreen() {
         if (!isNew && com.passvault.app.data.History.shouldRecordPasswordChange(type, oldPassword, fields["password"])) {
             com.passvault.app.data.History.record(item.fields, com.passvault.app.data.History.PASSWORD_ACTION, oldPassword)
         }
-        App.saveItem(item, isNew)
+        return item
+    }
+
+    fun save() {
+        val edited = buildItem() ?: return
+        App.saveItem(edited, isNew)
         App.editDraft = null
         App.screen = Screen.HOME
         App.toast(if (isNew) "已添加" else "已保存")
+    }
+
+    /** 合并到已有同名/同应用条目：保留它的网址/备注/Bitwarden 关联，当前填写的非空字段写入，当前重复条目删除 */
+    fun mergeInto(target: VaultItem) {
+        val src = buildItem() ?: return
+        val merged = AppBindings.mergeInto(target, src)
+        App.saveItem(merged, isNew = false)
+        if (!isNew) App.deleteItem(item.id)
+        App.editDraft = null
+        App.screen = Screen.HOME
+        App.toast("已合并到「" + target.title.ifEmpty { "未命名" } + "」")
     }
 
     /** 在光标处插入 Markdown 片段（有选区时包裹选区） */
@@ -455,7 +473,7 @@ fun EditScreen() {
                         BoundAppIcon(boundPkg, size = 34.dp)
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(
-                                AppBindings.labelOf(androidx.compose.ui.platform.LocalContext.current, boundPkg),
+                                AppBindings.labelOf(androidx.compose.ui.platform.LocalContext.current, boundPkg, fields[AppBindings.FIELD_LABEL]),
                                 fontSize = 14.sp,
                                 color = vaultPalette().text,
                                 maxLines = 1,
@@ -471,6 +489,7 @@ fun EditScreen() {
                         }
                         VaultAction(VaultIcon.Clear, "清除绑定") {
                             fields.remove(AppBindings.FIELD_PACKAGE)
+                            fields.remove(AppBindings.FIELD_LABEL)
                             App.markActivity()
                         }
                     } else {
@@ -741,12 +760,42 @@ fun EditScreen() {
         AppPickerDialog(
             current = AppBindings.normalize(fields[AppBindings.FIELD_PACKAGE]),
             onDismiss = { showAppPicker = false },
-            onPick = { pkg ->
-                if (pkg == null) fields.remove(AppBindings.FIELD_PACKAGE) else fields[AppBindings.FIELD_PACKAGE] = pkg
+            onPick = { pkg, label ->
+                if (pkg == null) {
+                    fields.remove(AppBindings.FIELD_PACKAGE)
+                    fields.remove(AppBindings.FIELD_LABEL)
+                } else {
+                    fields[AppBindings.FIELD_PACKAGE] = pkg
+                    if (label != null) fields[AppBindings.FIELD_LABEL] = label else fields.remove(AppBindings.FIELD_LABEL)
+                    // 已有同名（忽略大小写）或绑定同一应用的条目：提示合并，避免列表出现两条重复条目
+                    val cands = AppBindings.mergeCandidates(
+                        App.vault?.items.orEmpty(), if (isNew) null else item.id, type, pkg, title,
+                    )
+                    if (cands.isNotEmpty()) mergeTarget = cands.first()
+                }
                 App.markActivity()
                 showAppPicker = false
             },
         )
+    }
+    mergeTarget?.let { target ->
+        VaultDialog(show = true, title = "合并到已有条目？", onDismissRequest = { mergeTarget = null }) {
+            val samePkg = AppBindings.packageOf(target) != null &&
+                AppBindings.packageOf(target) == AppBindings.normalize(fields[AppBindings.FIELD_PACKAGE])
+            val url = target.fields["url"]?.takeIf { !JsText.isBlank(it) }
+            Text(
+                "已存在" + (if (samePkg) "绑定同一应用" else "同名") + "条目「" + target.title.ifEmpty { "未命名" } + "」" +
+                    (url?.let { "（" + it + "）" } ?: "") +
+                    "。合并后保留它的网址、备注与 Bitwarden 关联，把当前填写的账号、密码等写入，并删除当前重复条目。",
+                fontSize = 14.sp,
+                color = vaultPalette().text,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                VaultButton(text = "不合并", onClick = { mergeTarget = null })
+                VaultButton(text = "合并", onClick = { val t = target; mergeTarget = null; mergeInto(t) })
+            }
+        }
     }
     }
 }

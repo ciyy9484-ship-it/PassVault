@@ -66,7 +66,7 @@ fun BoundAppIcon(pkg: String, size: Dp, modifier: Modifier = Modifier) {
 
 /** 绑定应用选择器：列出可启动应用（图标 + 名称 + 包名），搜索过滤，点击即绑定；可取消绑定 */
 @Composable
-fun AppPickerDialog(current: String?, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
+fun AppPickerDialog(current: String?, onDismiss: () -> Unit, onPick: (String?, String?) -> Unit) {
     val ctx = LocalContext.current
     var apps by remember { mutableStateOf<List<AppBindings.InstalledApp>?>(null) }
     var query by remember { mutableStateOf("") }
@@ -87,7 +87,7 @@ fun AppPickerDialog(current: String?, onDismiss: () -> Unit, onPick: (String?) -
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Button) { onPick(null) }
+                    .clickable(role = Role.Button) { onPick(null, null) }
                     .padding(vertical = 10.dp, horizontal = 4.dp),
             ) {
                 VaultGlyph(VaultIcon.Clear, c.muted, Modifier.size(16.dp))
@@ -110,7 +110,7 @@ fun AppPickerDialog(current: String?, onDismiss: () -> Unit, onPick: (String?) -
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .clickable(role = Role.Button) { onPick(app.packageName) }
+                                .clickable(role = Role.Button) { onPick(app.packageName, app.label) }
                                 .padding(vertical = 6.dp, horizontal = 4.dp),
                         ) {
                             BoundAppIcon(app.packageName, size = 34.dp)
