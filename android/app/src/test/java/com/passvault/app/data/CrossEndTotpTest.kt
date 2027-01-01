@@ -92,4 +92,30 @@ class CrossEndTotpTest {
         val csv = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,0,login,r58csv,,,0,,u,p,JBSW Y3DP EHPK 3PXP\n"
         assertEquals("JBSW Y3DP EHPK 3PXP", Interop.importCsv(csv).first().fields["totpSecret"])
     }
+
+    @Test
+    fun `hasTotp uses js trim whitespace like extension vaultops hasTotp`() {
+        // 共享向量（扩展 edge-cases.mjs 同读）：BOM/NBSP/Zs 算空白（无 TOTP），U+001C–1F 不算空白（有 TOTP）
+        val cases = json.parseToJsonElement(
+            javaClass.classLoader!!.getResourceAsStream("interop/totp-blank-cases.json")!!.use { it.readBytes().decodeToString() },
+        ).jsonObject["cases"]!!.jsonArray
+        assertEquals(14, cases.size)
+        var diffs = 0
+        val detail = StringBuilder()
+        for (el in cases) {
+            val o = el.jsonObject
+            val name = o["name"]!!.jsonPrimitive.content
+            val secret = o["secret"]!!.jsonPrimitive.content
+            val expected = o["hasTotp"]!!.jsonPrimitive.content.toBoolean()
+            val item = VaultItem(id = name, fields = linkedMapOf("totpSecret" to secret))
+            if (item.hasTotp() != expected) {
+                diffs++
+                detail.append("\n  ").append(name).append(": expected=").append(expected).append(" android=").append(item.hasTotp())
+            }
+        }
+        assertEquals("TOTP 空白口径两端不一致（共 $diffs 条）:$detail", 0, diffs)
+        // 无字段 / 空字段也视为没有
+        assertEquals(false, VaultItem(id = "none").hasTotp())
+        assertEquals(false, VaultItem(id = "empty", fields = linkedMapOf("totpSecret" to "")).hasTotp())
+    }
 }

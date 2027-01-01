@@ -100,6 +100,7 @@ import com.passvault.app.data.Prefs
 import com.passvault.app.data.SecurityAudit
 import com.passvault.app.data.TagOrder
 import com.passvault.app.data.VaultItem
+import com.passvault.app.data.hasTotp
 import com.passvault.app.data.passwordSortComparator
 import kotlin.math.ceil
 import kotlinx.coroutines.Job
@@ -412,7 +413,7 @@ private fun PasswordsTab(
         }
     }
     val twoFactorItems = remember(vaultRef, dataVersion) {
-        vaultRef?.items.orEmpty().filter { !it.deleted && !it.fields["totpSecret"].isNullOrBlank() }
+        vaultRef?.items.orEmpty().filter { !it.deleted && it.hasTotp() }
     }
     // 标签顺序：自定义顺序优先，新标签按中文排在后面；拖动排序后 tagOrderRev++ 触发重算。
     // 必须带上 dataVersion：条目 tags 是原地改的，同一批 VaultItem 引用互相 equals，

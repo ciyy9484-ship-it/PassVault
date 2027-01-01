@@ -1,3 +1,17 @@
+# PassVault v1.17.86
+
+第 90 轮：动态码分类空白 TOTP 密钥口径对齐扩展（Android）。
+
+## 修复
+
+- **空白 TOTP 密钥条目出现在「动态码」分类但无动态码（第 90 轮，A 跨端对比发现，16384 真机复现）**：`HomeScreen` 的动态码分类过滤用 Kotlin `isNullOrBlank()`（BOM U+FEFF 不算空白、NBSP 算空白），与扩展 `vaultops.hasTotp`（JS `trim`）以及本应用 `DetailScreen` / `SecurityAudit` / `AutofillMatcher`（`JsText.isBlank`）口径不一致 → 导入含 `totpSecret = U+FEFF` 的条目后，动态码分类会列出该条目（无动态码可显示），而详情页不显示动态密码行、安全体检也按「未开启两步验证」统计。现新增 `VaultItem.hasTotp()`（`!JsText.isBlank(fields["totpSecret"])`，JS trim 空白集）供动态码分类使用，与扩展同一口径；共享向量 `interop/totp-blank-cases.json`（14 条）两端同读。
+
+## 测试
+
+- Android 523 → 524 项 0 失败（`CrossEndTotpTest.hasTotp uses js trim whitespace like extension vaultops hasTotp`）；扩展 1759 → 1778 项 0 失败（同轮扩展修复）。
+- 反向验证：把 `hasTotp()` 临时回退为 `!fields["totpSecret"].isNullOrBlank()` → `CrossEndTotpTest > hasTotp uses js trim whitespace... FAILED`；恢复后全绿。
+- 真机（16384）：导入含 `r90-nbsp`（NBSP）、`r90-bom`（BOM）、`r90-ok`（正常）的 `.pvault` → 修前动态码分类搜 r90 命中 2 项（r90-bom、r90-ok，r90-bom 无码）、r90-bom 详情无动态密码行；修后（v1.17.86）动态码分类搜 r90 仅 r90-ok 1 项。
+
 # PassVault v0.4.59
 
 第 90 轮：OTP 聚焦只列带 TOTP 的条目 + 空白 TOTP 密钥口径对齐 Android（扩展）。

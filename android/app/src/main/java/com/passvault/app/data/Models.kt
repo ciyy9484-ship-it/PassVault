@@ -218,6 +218,12 @@ internal fun VaultItem.sanitizeForSaveInPlace(): VaultItem {
 }
 
 /**
+ * 是否有可用的 TOTP 密钥：与扩展 vaultops.hasTotp 同一 JS trim 判空口径（BOM/NBSP/Zs 算空白、U+001C–1F 不算），
+ * 共享向量 interop/totp-blank-cases.json；不要用 Kotlin isNullOrBlank（它把 NBSP 当空白、把 BOM 当非空）。
+ */
+internal fun VaultItem.hasTotp(): Boolean = !JsText.isBlank(fields["totpSecret"])
+
+/**
  * 自定义字段保存前校验（对齐扩展 types.validateEntries，共享向量 interop/entries-validate-cases.json）：
  * 完全空白行忽略；空白 key 报错；保留字段名报错；重名报错；通过返回 null。
  */
