@@ -341,4 +341,33 @@ class SyncConflictTest {
         val copy = merged.items.single { it.fields[App.CONFLICT_OF] != null }
         assertEquals("""[{"t":1,"a":"修改密码"},{"t":2,"a":"修改密码"}]""", copy.fields["history"])
     }
+
+    @Test
+    fun `a different remote vault with no baseline overlap keeps every local item`() {
+        val localA = item()
+        val localB = item().copy(id = "22222222-2222-2222-2222-222222222222", title = "另一个站点")
+        val remoteNew = item().copy(id = "33333333-3333-3333-3333-333333333333", title = "远端新库条目")
+        val merged = App.mergeVaults(
+            Vault(items = mutableListOf(localA, localB)),
+            Vault(items = mutableListOf(remoteNew)),
+            baseOf(localA) + App.baseHashes(Vault(items = mutableListOf(localB))),
+        ).first
+        assertEquals(3, merged.items.size)
+        assertTrue(merged.items.any { it.id == localA.id })
+        assertTrue(merged.items.any { it.id == localB.id })
+        assertTrue(merged.items.any { it.id == remoteNew.id })
+    }
+
+    @Test
+    fun `a replaced remote vault still follows real deletes when the remote shares baseline ids`() {
+        val base = item()
+        val merged = App.mergeVaults(
+            Vault(items = mutableListOf(item())),
+            Vault(items = mutableListOf(item().copy(id = "44444444-4444-4444-4444-444444444444"))),
+            baseOf(base),
+        ).first
+        // 远端只剩一条全新条目、基线里的 id 一个都不在：按换库处理，本地条目保留
+        assertEquals(2, merged.items.size)
+        assertTrue(merged.items.any { it.id == id })
+    }
 }

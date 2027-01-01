@@ -1405,6 +1405,11 @@ object App {
     ): Pair<Vault, Boolean> {
         val localMap = local.items.associateBy { it.id }
         val remoteMap = remote.items.associateBy { it.id }
+        // 远端库与同步基线毫无交集：WebDAV 上已是另一个库（换了服务器/目录，或远端库被重置/替换），
+        // 旧基线不能用来判定「远端删除」——否则本地未改条目会被整批清掉并上传覆盖远端。
+        // 保数据优先：按首次合并（无基线）处理。
+        val effectiveBase =
+            if (base.isNotEmpty() && remoteMap.isNotEmpty() && remoteMap.keys.none { it in base }) emptyMap() else base
         val ids = LinkedHashSet<String>().apply {
             addAll(localMap.keys)
             addAll(remoteMap.keys)
@@ -1439,7 +1444,7 @@ object App {
         for (id in ids) {
             val l = localMap[id]
             val r = remoteMap[id]
-            val b = base[id]
+            val b = effectiveBase[id]
             if (l == null && r == null) continue
             if (l == null) {
                 // 本地没有：本地删除，或远端新增
