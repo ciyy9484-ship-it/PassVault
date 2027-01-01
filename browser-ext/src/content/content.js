@@ -255,8 +255,8 @@ import '../lib/pwgen.js';
     * { box-sizing: border-box; }
     .pv-panel {
       position: fixed;
-      width: ${PANEL_WIDTH}px;
-      max-height: 380px;
+      width: min(${PANEL_WIDTH}px, calc(100vw - 16px));
+      max-height: min(380px, calc(100vh - 16px));
       display: flex;
       flex-direction: column;
       background: #ffffff;
@@ -480,13 +480,14 @@ import '../lib/pwgen.js';
     const rect = anchor.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const width = PANEL_WIDTH;
+    const width = Math.min(PANEL_WIDTH, Math.max(0, vw - 16));
     let left = rect.left;
     if (left + width > vw - 8) left = Math.max(8, vw - width - 8);
     if (left < 8) left = 8;
-    const panelHeight = Math.min(360, panel.scrollHeight || 200);
+    const panelHeight = Math.min(panel.offsetHeight || panel.scrollHeight || 200, vh - 16);
     let top = rect.bottom + 6;
     if (top + panelHeight > vh - 8 && rect.top - panelHeight - 6 > 8) top = rect.top - panelHeight - 6;
+    if (top + panelHeight > vh - 8) top = Math.max(8, vh - panelHeight - 8);
     if (top < 8) top = 8;
     panel.style.left = left + 'px';
     panel.style.top = top + 'px';

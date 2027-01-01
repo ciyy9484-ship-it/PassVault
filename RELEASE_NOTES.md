@@ -1,3 +1,17 @@
+# PassVault v0.4.65
+
+第 95 轮：扩展浮层窄视口自适应 —— 小窗 / 大缩放（视口 < 336px）时浮层不再溢出右边界。
+
+## 修复
+
+- **浮层在窄视口溢出视口（第 95 轮，A 跨端对比 + Edge 真实扩展复现）**：`.pv-panel` 固定 `width: 320px`、`max-height: 380px`，`positionPanel` 只把 `left` clamp 到 >= 8px 且按 320px 计算：视口 320x600 时面板 `left=8 right=328 > 320`（右侧被裁剪）；对比 Android `DetailScreen widthIn(max=640.dp).fillMaxWidth()` / 底部弹窗 `screenHeightDp * 0.82` 自适应。现 CSS 改 `width: min(320px, calc(100vw - 16px))`、`max-height: min(380px, calc(100vh - 16px))`；`positionPanel` 用同一宽度计算并 clamp `top` 使面板整体留在视口内。
+
+## 测试
+
+- 扩展 1819 → 1821 项 0 失败（`browser-e2e` 新增 [4b] 2 断言：CDP 视口 320x600，真实点击密码框后浮层 rect 完全在视口内）。
+- 反向验证：回退 `content.js` 宽度/高度自适应 → `[4b]` 失败（`right:328 > 320`）；恢复后绿。
+- 复现脚本：`r95-narrow-panel.mjs` 320x600 修前 overflowRight=true、修后 false；280x240 修后无溢出。
+
 # PassVault v0.4.64
 
 第 94 轮：扩展网页自动填充阈值对齐 Android —— 同注册域子域唯一匹配（score 84）也自动填充。

@@ -538,6 +538,45 @@ async function main() {
     const rootNoPanel2 = await pierceDoc(page);
     assert(!findNode(rootNoPanel2, (n) => hasClass(n, 'pv-panel')), '已自动填充的密码框聚焦不再弹面板');
 
+    console.log('[4b] 窄视口浮层不溢出视口（对齐 Android 宽度自适应 widthIn+fillMaxWidth）');
+    {
+      const narrow = await openTab('http://127.0.0.1:' + SITE_PORT + '/');
+      await narrow.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 600, deviceScaleFactor: 1, mobile: false });
+      await sleep(600);
+      const nr = JSON.parse(
+        await narrow.eval(
+          `(() => { const e = document.getElementById('password'); const r = e.getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2, w: window.innerWidth, h: window.innerHeight }); })()`,
+        ),
+      );
+      await narrow.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: nr.x, y: nr.y, button: 'left', clickCount: 1 });
+      await narrow.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: nr.x, y: nr.y, button: 'left', clickCount: 1 });
+      await sleep(1200);
+      const nroot = await pierceDoc(narrow);
+      const npanel = findNode(nroot, (n) => hasClass(n, 'pv-panel'));
+      assert(!!npanel, '窄视口 320x600 下浮层出现');
+      let nrect = null;
+      if (npanel) {
+        const resolved = await narrow.send('DOM.resolveNode', { nodeId: npanel.nodeId });
+        const rr = await narrow.send('Runtime.callFunctionOn', {
+          objectId: resolved.object.objectId,
+          functionDeclaration:
+            'function() { const r = this.getBoundingClientRect(); return JSON.stringify({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width }); }',
+          returnByValue: true,
+        });
+        nrect = JSON.parse(rr.result.value);
+      }
+      assert(
+        !!nrect && nrect.left >= 0 && nrect.right <= nr.w && nrect.top >= 0 && nrect.bottom <= nr.h,
+        '窄视口 320x600 浮层完全在视口内：' + JSON.stringify(nrect) + ' vp=' + nr.w + 'x' + nr.h,
+      );
+      try {
+        await narrow.send('Page.close');
+      } catch (_) {}
+      narrow.close();
+      await page.send('Page.bringToFront');
+      await sleep(400);
+    }
+
     console.log('[5] OTP 字段显示 TOTP');
     await page.eval(`document.getElementById('otp').focus()`);
     await sleep(1200);
