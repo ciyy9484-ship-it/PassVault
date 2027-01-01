@@ -1,5 +1,6 @@
 package com.passvault.app.autofill
 
+import com.passvault.app.data.JsText
 import com.passvault.app.data.VaultItem
 import java.util.Locale
 
@@ -108,7 +109,7 @@ internal object AutofillPickerModel {
         matched: List<MatchedCredential>,
     ): PickerView {
         val domain = AutofillMatcher.normalizeDomain(webDomain)
-        val q = query.trim()
+        val q = JsText.trim(query)
 
         if (domain != null) {
             // ① 有域名：匹配分组 + 其他密码（保持原行为）

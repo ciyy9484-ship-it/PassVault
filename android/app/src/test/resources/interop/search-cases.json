@@ -1,0 +1,21 @@
+[
+  { "name": "普通关键词命中标题", "tab": "password", "query": "r35", "title": "r35 site", "username": "u", "url": "https://x", "tags": [], "content": "", "match": true },
+  { "name": "普通关键词未命中", "tab": "password", "query": "zzz", "title": "r35 site", "username": "u", "url": "https://x", "tags": [], "content": "", "match": false },
+  { "name": "空查询返回全部", "tab": "password", "query": "", "title": "r35 site", "username": "u", "url": "", "tags": [], "content": "", "match": true },
+  { "name": "BOM-only 查询按 JS trim 归空返回全部", "tab": "password", "query": "\uFEFF", "title": "r35 site", "username": "u", "url": "", "tags": [], "content": "", "match": true },
+  { "name": "BOM 前缀被 JS trim 去掉后命中", "tab": "password", "query": "\uFEFFr35", "title": "r35 site", "username": "u", "url": "", "tags": [], "content": "", "match": true },
+  { "name": "BOM 后缀被 JS trim 去掉后命中", "tab": "password", "query": "r35\uFEFF", "title": "r35 site", "username": "u", "url": "", "tags": [], "content": "", "match": true },
+  { "name": "NBSP 前缀被 JS trim 去掉后命中", "tab": "password", "query": "\u00A0r35", "title": "r35 site", "username": "u", "url": "", "tags": [], "content": "", "match": true },
+  { "name": "全角空格前缀被 JS trim 去掉后命中", "tab": "password", "query": "\u3000r35", "title": "r35 site", "username": "u", "url": "", "tags": [], "content": "", "match": true },
+  { "name": "U+001C 前缀不被 JS trim 去掉不命中", "tab": "password", "query": "\u001Cr35", "title": "r35 site", "username": "u", "url": "", "tags": [], "content": "", "match": false },
+  { "name": "U+001C-only 查询非空不命中", "tab": "password", "query": "\u001C", "title": "r35 site", "username": "u", "url": "", "tags": [], "content": "", "match": false },
+  { "name": "关键词中间 BOM 保留不命中", "tab": "password", "query": "r35\uFEFFsite", "title": "r35 site", "username": "u", "url": "", "tags": [], "content": "", "match": false },
+  { "name": "标签命中", "tab": "password", "query": "work", "title": "t", "username": "", "url": "", "tags": ["work"], "content": "", "match": true },
+  { "name": "用户名命中", "tab": "password", "query": "alice", "title": "t", "username": "alice", "url": "", "tags": [], "content": "", "match": true },
+  { "name": "网址命中", "tab": "password", "query": "example", "title": "t", "username": "", "url": "https://example.com", "tags": [], "content": "", "match": true },
+  { "name": "笔记正文 BOM 前缀命中", "tab": "note", "query": "\uFEFFsecretbody", "title": "n", "username": "", "url": "", "tags": [], "content": "secretbody", "match": true },
+  { "name": "笔记正文 U+001C 前缀不命中", "tab": "note", "query": "\u001Csecretbody", "title": "n", "username": "", "url": "", "tags": [], "content": "secretbody", "match": false },
+  { "name": "笔记标题 NBSP 前缀命中", "tab": "note", "query": "\u00A0note", "title": "note", "username": "", "url": "", "tags": [], "content": "", "match": true },
+  { "name": "笔记 BOM-only 查询返回全部", "tab": "note", "query": "\uFEFF", "title": "n", "username": "", "url": "", "tags": [], "content": "x", "match": true },
+  { "name": "笔记 U+001C-only 查询不命中", "tab": "note", "query": "\u001C", "title": "n", "username": "", "url": "", "tags": [], "content": "x", "match": false }
+]

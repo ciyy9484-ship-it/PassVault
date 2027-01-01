@@ -1,3 +1,16 @@
+# PassVault v1.17.67
+
+搜索关键词 trim/判空口径对齐扩展（第 62 轮，G/A）：Android 列表搜索、笔记搜索与自动填充选择器搜索改用 `JsText.trim`/`JsText.isBlank`（JS trim：BOM/NBSP 算空白，U+001C–1F 不算），与扩展 `listItems`/`matchQuery`/`runSearch` 的 `String(query||'').trim()` 一致。
+
+## 修复
+
+- **搜索关键词空白集两端不一致（第 62 轮，G/A）**：Android `HomeScreen` 密码/笔记列表与 `AutofillPickerModel` 用 Kotlin `trim`/`isBlank`（BOM 不算空白、U+001C–1F 算空白），扩展 `vaultops.listItems`/`matchQuery`、`content.js` `runSearch` 用 JS `trim`（BOM/NBSP 算空白）→ 搜 `"﻿"`（BOM-only）扩展当空查询返回全部、Android 当非空搜索无结果；搜 `"﻿r35"` 扩展命中 r35、Android 无结果；搜 `"r35"` 相反（Android 命中、扩展不命中）。修复：新增 `searchQuery(raw) = JsText.trim(raw).lowercase()` 与 `passwordMatchesQuery(item, q)`（HomeScreen.kt，与 `noteMatchesQuery` 同口径），密码/笔记搜索入口与 `AutofillPickerModel.buildView` 的 `query.trim()` 改走 `JsText`。
+
+## 测试
+
+- 新增共享向量 `android/app/src/test/resources/interop/search-cases.json` 19 条（BOM-only/BOM 前后缀/NBSP/全角空格/U+001C 前后缀/标签/用户名/网址/笔记正文，两端同读）：扩展 `vault-ops` +20（288 → 308，9 套件 1226 → 1246）；Android `SearchQueryTest` 读同一向量（+1）与 `AutofillPickerModelTest` 新增 2 项（486，0 失败 0 跳过）。
+- 反向验证：回退 `JsText` 改动 → 3 项 FAILED（`BOM-only 查询按 JS trim 归空返回全部 expected:<true> but was:<false>` 等）；恢复后 486 全绿。
+
 # PassVault v1.17.66
 
 标签输入/标签排序空白口径对齐扩展（第 61 轮，G/A）：`TagOrder.parseInput`/`ordered` 改用 `JsText.trim`/`JsText.isBlank`（BOM U+FEFF 按 JS 语义算空白），编辑页 4 处标签文本解析改用 `TagOrder.parseInput`，与扩展 `vaultops.parseTagInput` 同分隔符/同 trim/同去重。

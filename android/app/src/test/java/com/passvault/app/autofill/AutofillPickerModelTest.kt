@@ -171,4 +171,43 @@ class AutofillPickerModelTest {
         assertEquals(PickerSectionKind.OTHERS, view.sections[1].kind)
         assertEquals("其他密码", view.sections[1].title)
     }
+
+    @Test
+    fun queryBomOnly_treatedAsEmpty_byJsTrim() {
+        // 扩展 runSearch：`const q = (query || '').trim(); if (!q)` 按 JS trim，BOM-only 视为空 → 显示已绑定分组
+        val edge = "com.microsoft.emmx"
+        val bound = item("bound", "语雀", url = "androidapp://$edge")
+        val other = item("other", "支付宝", username = "alipay@example.com")
+        val view = AutofillPickerModel.buildView(
+            items = listOf(bound, other),
+            packageName = edge,
+            webDomain = null,
+            isBrowser = true,
+            appLabel = "Edge",
+            query = "\uFEFF",
+            matched = emptyList(),
+        )
+        assertEquals(listOf("bound"), view.sections.flatMap { it.credentials }.map { it.item.id })
+        assertEquals(PickerSectionKind.BOUND, view.sections.single().kind)
+        assertEquals(PickerEmptyKind.NONE, view.emptyKind)
+    }
+
+    @Test
+    fun queryU001COnly_keptNonEmpty_byJsTrim_filtersOut() {
+        // JS trim 不删 U+001C：query 非空 → 搜索无命中（emptyKind SEARCH），不能当空查询显示全部
+        val edge = "com.microsoft.emmx"
+        val bound = item("bound", "语雀", url = "androidapp://$edge")
+        val other = item("other", "支付宝", username = "alipay@example.com")
+        val view = AutofillPickerModel.buildView(
+            items = listOf(bound, other),
+            packageName = edge,
+            webDomain = null,
+            isBrowser = true,
+            appLabel = "Edge",
+            query = "\u001C",
+            matched = emptyList(),
+        )
+        assertTrue(view.sections.isEmpty())
+        assertEquals(PickerEmptyKind.SEARCH, view.emptyKind)
+    }
 }

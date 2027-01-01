@@ -416,6 +416,26 @@ async function main() {
     assert(JSON.stringify(got) === JSON.stringify(tc.tags), 'tag 共享 ' + tc.name + ' => ' + JSON.stringify(got));
   }
 
+  // 搜索关键词 JS trim 口径（与 Android SearchQueryTest 同读共享向量 interop/search-cases.json）
+  const searchCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/search-cases.json', 'utf8'));
+  assert(Array.isArray(searchCases) && searchCases.length >= 18, 'search 共享向量条数：' + (searchCases && searchCases.length));
+  for (const sc of searchCases) {
+    const it = {
+      id: 'c',
+      type: sc.tab === 'note' ? 'note' : 'password',
+      title: sc.title || '',
+      favorite: false,
+      tags: sc.tags || [],
+      deleted: false,
+      createdAt: 1,
+      updatedAt: 2,
+      fields: { username: sc.username || '', url: sc.url || '', content: sc.content || '' },
+    };
+    const res = vaultops.listItems({ items: [it] }, { tab: sc.tab, query: sc.query });
+    const hit = res.items.length === 1;
+    assert(hit === sc.match, 'search 共享 ' + sc.name + ' => ' + hit);
+  }
+
   // item 级畸形类型规范化（与 Android InteropPvaultTest 同读共享向量 interop/pvault-item-cases.json）
   const itemCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/pvault-item-cases.json', 'utf8'));
   assert(Array.isArray(itemCases) && itemCases.length >= 25, '.pvault item 级共享向量条数：' + (itemCases && itemCases.length));

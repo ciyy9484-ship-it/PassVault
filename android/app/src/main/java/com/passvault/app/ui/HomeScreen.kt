@@ -473,10 +473,8 @@ private fun PasswordsTab(
             CAT_FAV -> allItems.filter { it.favorite }
             else -> if (category.startsWith("tag:")) allItems.filter { category.removePrefix("tag:") in it.tags } else allItems
         }
-        val q = search.trim().lowercase()
-        (if (q.isBlank()) base else base.filter {
-            listOf(it.title, itemSummary(it), it.tags.joinToString(" ")).joinToString(" ").lowercase().contains(q)
-        }).sortedWith(passwordSortComparator(sort))
+        val q = searchQuery(search)
+        base.filter { passwordMatchesQuery(it, q) }.sortedWith(passwordSortComparator(sort))
     }
     // A-Z 索引：首字母 → 列表下标
     val indexMap = remember(filtered, dataVersion) {
@@ -1148,7 +1146,7 @@ private fun NoteGrid(
     val vault = App.vault
     val dataVersion = App.dataVersion
     val list = remember(vault, dataVersion, filter, search, onlyFav, sort) {
-        val q = search.trim().lowercase()
+        val q = searchQuery(search)
         val notes = vault?.items.orEmpty().filter { !it.deleted && it.type in NOTES_TYPES }
         notes.filter { filter == "all" || it.type == filter }
             .filter { !onlyFav || it.favorite }
@@ -1308,9 +1306,19 @@ private fun NoteCard(item: VaultItem, modifier: Modifier) {
 }
 
 /** 笔记搜索：标题 + 摘要（正文前 60 字原文）+ 标签 + 正文纯文本，与扩展 matchQuery 一致；不搜 isMarkdown/atts 等内部字段 */
+/** 搜索关键词归一化：与扩展 listItems `String(o.query || '').trim().toLowerCase()` 同口径（JS trim） */
+internal fun searchQuery(raw: String): String = JsText.trim(raw).lowercase()
+
+/** 密码 tab 列表搜索：标题 + 摘要 + 标签，与扩展 matchQuery（非 note）一致 */
+internal fun passwordMatchesQuery(item: VaultItem, q: String): Boolean {
+    if (JsText.isBlank(q)) return true
+    val hay = listOf(item.title, itemSummary(item), item.tags.joinToString(" ")).joinToString(" ").lowercase()
+    return hay.contains(q)
+}
+
 internal fun noteMatchesQuery(item: VaultItem, q: String): Boolean {
-    val query = q.trim().lowercase()
-    if (query.isBlank()) return true
+    val query = searchQuery(q)
+    if (JsText.isBlank(query)) return true
     val hay = listOf(
         item.title,
         itemSummary(item),
