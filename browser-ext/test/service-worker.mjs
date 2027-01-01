@@ -1736,6 +1736,40 @@ async function main() {
       );
     }
 
+    console.log('[16b] 换库同步：远端换成与基线无交集的新库 → 本地条目全部保留（不当作远端删除）');
+    {
+      const cfg16 = await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' } });
+      assert(cfg16.ok && cfg16.configured === true, '配置 WebDAV 供换库同步使用');
+      const before = store.session.get('pvSession').vault.items.length;
+      const cur = await dav.getKdbx();
+      const fresh = {
+        rev: 1,
+        updatedAt: Date.now(),
+        items: [
+          {
+            id: '99999999-aaaa-4bbb-8ccc-dddddddddddd',
+            type: 'password',
+            title: '远端新库条目',
+            favorite: false,
+            deleted: false,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            tags: [],
+            fields: { username: 'new', password: 'newpw' },
+            entries: [],
+          },
+        ],
+      };
+      await dav.putKdbx(new Uint8Array(await kdbx.encode(fresh, PASSWORD)), { ifMatch: cur.etag });
+      const s = await sendToSw({ type: 'pv:sync' });
+      assert(s.ok && s.action === 'synced', '换库同步成功并上传合并结果：' + JSON.stringify(s));
+      const after = await dav.getKdbx();
+      const decoded = await kdbx.decode(toArrayBuffer(after.bytes), PASSWORD);
+      assert(decoded.items.length === before + 1, `本地 ${before} 条全部保留 + 远端新库条目（合并后 ${decoded.items.length} 条）`);
+      assert(decoded.items.some((i) => i.id === '99999999-aaaa-4bbb-8ccc-dddddddddddd'), '远端新库条目并入');
+      assert(decoded.items.some((i) => i.id === '11111111-2222-4333-8444-555555555555'), '本地旧条目未被当作远端删除');
+    }
+
     console.log('[17] 锁定/清空本机数据清除 offscreen 缓存（主密码与附件二进制不残留）');
     {
       const cfg = await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' } });

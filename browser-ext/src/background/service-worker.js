@@ -581,6 +581,11 @@ async function mergeVaults(localVault, remoteVault, base) {
     }
   }
   const out = [];
+  // 远端库与同步基线毫无交集：WebDAV 上已是另一个库（换了服务器/目录，或远端库被重置/替换），
+  // 旧基线不能用来判定「远端删除」——否则本地未改条目会被整批清掉并上传覆盖远端。
+  // 保数据优先：按首次合并（无基线）处理。
+  const effectiveBase =
+    base && Object.keys(base).length && remoteMap.size && ![...remoteMap.keys()].some((id) => id in base) ? {} : base || {};
 
   const isConflictCopyOf = (item, winnerId, loser) =>
     item.id !== winnerId &&
@@ -611,7 +616,7 @@ async function mergeVaults(localVault, remoteVault, base) {
   for (const id of ids) {
     const l = localMap.get(id);
     const r = remoteMap.get(id);
-    const b = base[id] || null;
+    const b = effectiveBase[id] || null;
     if (!l && !r) continue;
     if (!l) {
       // 本地没有：本地删除，或远端新增
