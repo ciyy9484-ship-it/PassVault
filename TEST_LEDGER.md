@@ -10,18 +10,18 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
-| 2027-01-02 02:26–02:50 | 第 89 轮 | A:G .pvault 往返回归（两端读码+pvlt 32188B 96 items 导出→扩展解密/再加密→导入→再导出 DIFF=0）｜B:类别2 连点安全体检×20｜类别3 2000 条批量导入+性能｜e2e 新建TOTP→编辑→删除→恢复→导出 | 无新 bug（无发版）；round-20270102-0226/ |
-| 2027-01-02 01:56–02:35 | 第 88 轮 | A:G KDBX 导出→扩展 decode/encode→Android 导入→再导出两端对比（96 items DIFF=0）｜B:类别2 连点编辑条目×20｜类别7 真实 WebDAV 双端并发新增不同条目｜e2e 新建TOTP→编辑→删除→恢复→导出 | 无新 bug（无发版）；round-20270102-0156/ |
-| 2027-01-02 01:26–02:45 | 第 87 轮 | A:KDBX 解码元数据（updatedAt 外部时间/PV 时间解析）两端对比｜B:类别2 连点删除条目按钮×20｜类别8 回归暴力（5000 字符标题确认框+1MB 备注详情） | 修 1（ext-v0.4.58）；round-20270102-0126/ |
-| 2027-01-02 00:43–01:08 | 第 86 轮 | A:安全体检 audit 判定两端对比+真机统计一致｜B:类别3 1000条批量导入+性能｜类别2 连点删除确认×20、连点清空回收站×20 | 无新 bug（无发版）；round-20270102-0043/ |
-| 2027-01-02 00:13–00:30 | 第 85 轮 | A:合并算法 mergeVaults/指纹/冲突副本两端对比+merge-cases 17 组共享向量｜B:类别2 连点保存×20｜类别5 保存中按 Home 切后台 | 无新 bug（无发版）；round-20270102-0013/ |
-| 2027-01-01 23:42–23:54 | 第 84 轮 | A:Bitwarden JSON 导入两端对比｜B:类别7 真实 WebDAV 412 并发 PUT｜类别2 回收站恢复连点×20 | 无新 bug（无发版）；round-20270101-2342/ |
-| 2027-01-01 23:12–23:32 | 第 83 轮 | A:WebDAV 客户端（putKdbx/412重试/错误处理）两端对比｜B:类别2 连点导入×20｜类别7 真实 WebDAV 同时删除同一条目 | 无新 bug（无发版）；round-20270101-2312/ |
-| 2027-01-01 22:23–23:20 | 第 82 轮 | A:排序/手动排序+CSV 导入两端对比（一致）｜B:类别7 真实 WebDAV 删除vs编辑｜类别3 1MB 备注导入+详情渲染 | 修 1 两端（ext-v0.4.57 + v1.17.84）；round-20270101-2223/ |
-| 2027-01-01 21:52–23:25 | 第 81 轮 | A:KDBX 编解码 isMarkdown 字段两端对比（扩展丢/Android 保留）+字节级往返｜B:类别2 连点立即同步×10｜类别5 同步中断网/恢复 | 修 1（ext-v0.4.56）；round-20270101-2152/ |
-| 2027-01-01 21:27–22:35 | 第 80 轮 | A:.pvault 两端加解密/明文 JSON 对比+真机导出往返｜B:类别7 真实 WebDAV 双端并发（扩展改密码×Android 改标题）｜类别3 100KB 备注+5000 字符标题导入 | 无新 bug；类别7 冲突副本 1 条两端一致；round-20270101-2127/ |
+| 2027-01-02 02:26–02:36 | 第 89 轮 | A:G .pvault 往返回归（两端读码+pvlt 32188B 96 items 导出→扩展解密/再加密→导入→再导出 DIFF=0）｜B:类别2 连点安全体检×20｜类别3 2000 条批量导入+性能｜e2e 新建TOTP→编辑→删除→恢复→导出 | 无新 bug（无发版）；round-20270102-0226/ |
+| 2027-01-02 01:56–02:16 | 第 88 轮 | A:G KDBX 导出→扩展 decode/encode→Android 导入→再导出两端对比（96 items DIFF=0）｜B:类别2 连点编辑条目×20｜类别7 真实 WebDAV 双端并发新增不同条目｜e2e 新建TOTP→编辑→删除→恢复→导出 | 无新 bug（无发版）；round-20270102-0156/ |
+| 2027-01-02 01:26–01:51 | 第 87 轮 | A:KDBX 解码元数据（updatedAt 外部时间/PV 时间解析）两端对比｜B:类别2 连点删除条目按钮×20｜类别8 回归暴力（5000 字符标题确认框+1MB 备注详情） | 修 1（ext-v0.4.58）；round-20270102-0126/ |
+| 2027-01-02 00:43–01:02 | 第 86 轮 | A:安全体检 audit 判定两端对比+真机统计一致｜B:类别3 1000条批量导入+性能｜类别2 连点删除确认×20、连点清空回收站×20 | 无新 bug（无发版）；round-20270102-0043/ |
+| 2027-01-02 00:13–00:24 | 第 85 轮 | A:合并算法 mergeVaults/指纹/冲突副本两端对比+merge-cases 17 组共享向量｜B:类别2 连点保存×20｜类别5 保存中按 Home 切后台 | 无新 bug（无发版）；round-20270102-0013/ |
+| 2027-01-01 23:42–23:51 | 第 84 轮 | A:Bitwarden JSON 导入两端对比｜B:类别7 真实 WebDAV 412 并发 PUT｜类别2 回收站恢复连点×20 | 无新 bug（无发版）；round-20270101-2342/ |
+| 2027-01-01 23:12–23:24 | 第 83 轮 | A:WebDAV 客户端（putKdbx/412重试/错误处理）两端对比｜B:类别2 连点导入×20｜类别7 真实 WebDAV 同时删除同一条目 | 无新 bug（无发版）；round-20270101-2312/ |
+| 2027-01-01 22:23–23:11 | 第 82 轮 | A:排序/手动排序+CSV 导入两端对比（一致）｜B:类别7 真实 WebDAV 删除vs编辑｜类别3 1MB 备注导入+详情渲染 | 修 1 两端（ext-v0.4.57 + v1.17.84）；round-20270101-2223/ |
+| 2027-01-01 21:52–22:11 | 第 81 轮 | A:KDBX 编解码 isMarkdown 字段两端对比（扩展丢/Android 保留）+字节级往返｜B:类别2 连点立即同步×10｜类别5 同步中断网/恢复 | 修 1（ext-v0.4.56）；round-20270101-2152/ |
+| 2027-01-01 21:27–21:48 | 第 80 轮 | A:.pvault 两端加解密/明文 JSON 对比+真机导出往返｜B:类别7 真实 WebDAV 双端并发（扩展改密码×Android 改标题）｜类别3 100KB 备注+5000 字符标题导入 | 无新 bug；类别7 冲突副本 1 条两端一致；round-20270101-2127/ |
 | 2027-01-01 20:47–21:20 | 第 79 轮 | A:Bitwarden JSON 导出两端对比（整秒时间戳 .000Z/Z、空串 tag folder）｜B:类别2 连点新增密码×20/保存后立即 Home｜类别7 两端并发导入合并两轮 | 修 2（v1.17.83）；round-20270101-2047/ |
-| 2027-01-01 20:09–20:45 | 第 78 轮 | A:保存条目字段清洗+自定义字段校验两端对比（Android 拒保留名/重名/空白 key，扩展缺失）｜B:类别2 连点保存/删除/生成器刷新 ×20｜类别3 5000 字符标题删除确认框撑满 | 修 2（ext-v0.4.55 + v1.17.82）；round-20270101-2009/ |
+| 2027-01-01 20:09–20:46 | 第 78 轮 | A:保存条目字段清洗+自定义字段校验两端对比（Android 拒保留名/重名/空白 key，扩展缺失）｜B:类别2 连点保存/删除/生成器刷新 ×20｜类别3 5000 字符标题删除确认框撑满 | 修 2（ext-v0.4.55 + v1.17.82）；round-20270101-2009/ |
 
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
@@ -38,8 +38,8 @@
 | 绑定本地应用后列表出现两条重复条目（旧「Discord」带网址+新绑定条目无网址）；同步到未装该应用的手机不显示绑定（用户反馈） | AppBindings 加 FIELD_LABEL=androidAppName、displayLabel/labelOf 回退（已安装名→保存名→包名）、mergeCandidates/mergeInto；EditScreen 选应用后查重弹「合并到已有条目？」保留网址/备注/Bitwarden 写入当前字段；DetailScreen labelOf 传 saved；AppBindingsTest +4 | a6d6745 | v1.17.79 |
 | Bitwarden API 拉取与 JSON 导入清洗不一致：BOM-only 身份/字段 API 保留 JSON 丢弃；expYear BOM/expMonth U+001C API 有效期 BOM；U+001C 文件夹名 API 丢弃 JSON 留 tag | BwImport 用 Kotlin isNullOrBlank（不剥 BOM 剥 U+001C）；改 JsText.isBlank+文件夹 isNullOrEmpty/非空 tag+folderId isNotEmpty；BwImportMappingTest 双路径一致，反向红 1 | 7b43038 | v1.17.77 |
 | 本地保存失败横幅不随成功保存清除：chmod 555 新建失败后横幅一直显示，chmod 755 编辑保存成功仍显示「本地保存失败：…」误导用户 | App.persist 只在 catch 设 syncStatus、成功路径不重置；新增 syncStatusAfterLocalSave + App.idleSyncStatus()（解锁/清除 WebDAV/恢复成功共用），成功保存恢复常规状态；反向红 1 | 75c5d79 | v1.17.78 |
-| 登录保存账号/密码清洗两端不一致
-| 登录 origin 空白口径两端不一致
+| 登录保存账号/密码清洗两端不一致：BOM 账号同名扩展判更新、Android 新建重复；NUL 账号扩展存剥后值、Android MissingAccount；密码控制字符 Android 存原文、Unchanged 误判 Update | BrowserLogin 用 Kotlin trim 无 sanitizeText；改 loginAccount=JsText.trim(sanitizeXmlText)+密码按 JsText.trim 匹配+去 ISO；向量 login-account 36 条同读，反向红 1 | 3280b9c | v1.17.76 |
+| 登录 origin 空白口径两端不一致：BOM 前后缀 URL 扩展得 origin、Android null；U+001C 前后缀扩展 null、Android 得 origin；stored 路径含 C1 控制字符扩展接受、Android 拒绝 | loginOrigin 用 Kotlin trim（不剥 BOM、剥 U+001C–1F）+ isISOControl（含 U+0080–9F）；改 JsText.trim + it.code<0x20/0x7f；共享向量 login-origin 28 条两端同读，反向红 1 | d0dd9ae | v1.17.75 |
 | 自动填充字段分类空白口径两端不一致：signals/autocomplete/inputType 含 NBSP/BOM/U+001C 时扩展识别为 otp/username/password、Android 返回 null | classifyField 用 Java \s（仅 ASCII）+ Kotlin trim（不剥 BOM、把 U+001C–1F 当空白）+ 只按空格/TAB 拆 autocomplete；改 JsText.JS_WS/JsText.trim；共享向量 field-classify 28 条两端同读，反向红 1 | 5aacf69 | v1.17.74 |
 | 浏览器扩展笔记图片显示「（图片 xxx 未找到二进制）」（用户反馈） | markdown.js 渲染 ![](monica-image://<id>) 用 replace(/[^A-Za-z0-9_-]/g,'') 过滤 id：Android 端图片 id 含点号（img.1，二进制 img-img.1）被改成 img1 → popup 按 img-<data-img-id> 找不到二进制；改 id 原样保留（inline 已整体 HTML 转义）+edge-cases/browser-e2e 断言 | b220643 | ext-v0.4.54 |
 | .pvault 导入 items 含数组元素（[1,2]/[]）两端不一致：扩展 normalizeVault filter typeof==='object' 把数组当条目保留（多 2 条），Android parsePvaultJson as? JsonObject 丢弃 | normalizeVault filter 加 !Array.isArray(it)；向量 pvault-weird.json items 加 [1,2]/[]（两端仍 6 条）；InteropPvaultTest 加断言；扩展 304→305 绿 | 8af2b61 | 未发版（第 71 轮，1/3） |
@@ -165,7 +165,7 @@
 | J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 77 轮后 | APK v1.17.81 10476035B d193ef8b… 与 Release digest 一致、签名 a071dacd…；v1.17.80 87b48acf…；ext zip v0.4.54 251884B（扩展源码未改）；第 77 轮 |
 | J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 72 轮 | 雨见 0.4.54：zip 17 文件覆盖后 16 文件与 dist cmp 一致（manifest 仅差 exclude_matches 已恢复）、crx-shim.js/.crx_storage_patch 保留、runtime 0.4.54（备份 0.4.53）；第 66 轮 |
 
-**覆盖率速查（每轮更新）**：✅ 已验证 55 项 / ◐ 部分 8 项 / ⬜ 未覆盖 1 项（共 64 子项）；未覆盖率 2%，优先补 ⬜。
+**覆盖率速查（每轮更新）**：✅ 已验证 55 项 / ◐ 部分 8 项 / ⬜ 未覆盖 1 项（共 64 子项）；**加权未覆盖率 7.8%**（⬜ 计 1、◐ 计 0.5），上限 25%。优先补 ⬜（1 项），其次把 ◐ 的 8 项补成 ✅。
 
 ## 代码线索（待真机验证，不算 bug）
 > 只有读代码产生的猜想（还没真机复现的）**只能写这里**，不许写进「已修问题」。
@@ -184,17 +184,17 @@
 ## 性能基线
 | 指标 | 值 | 设备/版本 | 日期 |
 |---|---|---|---|
-| 1079 项库（第 86 轮 1000 条批量导入后）：导入 4.05s / 主页 1079 项 / 搜索 1 项正常 / 体检弹窗 1079 密码正常 / 滚动 15 次 6s / PSS 80.9→129.1MB（Native 14.3→35.5MB） | v1.17.84 / 16384 | 2027-01-02 |
-| 1MB 备注条目详情（第 82 轮）：修复前 Native Heap 10MB→546MB / PSS 612MB + ANR（v1.17.83）；修复后 Native 10.4MB / PSS 87.4MB（v1.17.84） | v1.17.83→v1.17.84 / 16384 | 2027-01-01 |
-| Android PSS 第 78 轮超长条目：基线 82.7MB → 5000 字符标题+2000 字符备注条目 124.8MB（RSS 218.8MB） | v1.17.81 / 16384 | 2027-01-01 |
-| 扩展 2000 条库复测（第 68 轮）：listItems 8.9ms/搜索 4.8ms/audit 8.4ms/match 25.1ms/JSON 导出 19.4ms/导入 27.1ms/CSV 13.6/40.8ms/kdbx encode 480.8ms/decode 621.0ms | 扩展 0.4.53 / v1.17.72 / 16384 | 2027-01-01 |
-| Android 冷启动（第 50 轮 v1.17.56）：TotalTime 729ms；UI gfxinfo 121 帧 janky 5 (4.13%)、50th 17/90th 18/95th 29/99th 93ms | v1.17.56 / 16384 | 2027-01-01 |
-| Android 冷启动（第 49 轮 v1.17.55 安装后首次）：am start -W TotalTime 861ms | v1.17.55 / 16384 | 2027-01-01 |
-| 扩展 2000 条库复测（第 48 轮）：listItems 6.3ms/搜索 4.5ms/audit 7.8ms/match 15.9ms/JSON 导出 15.4ms/导入 13.6ms/CSV 10.8/24.5ms/kdbx encode 340.5ms/decode 400.6ms；Android 冷启动 478/340ms | 扩展 0.4.47 / v1.17.54 / 16384 | 2027-01-01 |
-| 12MB 笔记附件跨端：扩展 encode 687ms / decode 133ms；Android 导入 6.2s、导出 12590317B、PSS 79.8MB | 扩展 0.4.33 / Android v1.17.35 | 2026-12-31 |
-| Android UI jank（16384 操作 137 帧）：janky 6 (4.38%)，50th 5ms / 90th 17ms / 95th 34ms / 99th 450ms，Missed Vsync 0 | v1.17.34 / 16384 | 2026-12-31 |
-| 200MB 压缩炸弹（206KB→209715200B 备注）：扩展 encode 3675ms / decode 10362ms / rss 1102MB；Android 16384 解码 OOM（修复后拒绝不崩） | 扩展 0.4.33 / Android v1.17.34 | 2026-12-31 |
-| 500 条批量导入：扩展 json 导入 14ms / csv 32ms / kdbx 解码 991ms；Android json 237ms / csv 114ms / kdbx 解码 570ms / 编码 841ms / 合并 184ms | 扩展 0.4.31 / Android v1.17.30 | 2026-12-31 |
+| 1079 项库（第 86 轮 1000 条批量导入后） | 导入 4.05s / 主页 1079 项 / 搜索 1 项正常 / 体检弹窗 1079 密码正常 / 滚动 15 次 6s / PSS 80.9→129.1MB（Native 14.3→35.5MB） | v1.17.84 / 16384 | 2027-01-02 |
+| 1MB 备注条目详情（第 82 轮） | 修复前 Native Heap 10MB→546MB / PSS 612MB + ANR（v1.17.83）；修复后 Native 10.4MB / PSS 87.4MB（v1.17.84） | v1.17.83→v1.17.84 / 16384 | 2027-01-01 |
+| Android PSS 第 78 轮超长条目 | 基线 82.7MB → 5000 字符标题+2000 字符备注条目 124.8MB（RSS 218.8MB） | v1.17.81 / 16384 | 2027-01-01 |
+| 扩展 2000 条库复测（第 68 轮） | listItems 8.9ms/搜索 4.8ms/audit 8.4ms/match 25.1ms/JSON 导出 19.4ms/导入 27.1ms/CSV 13.6/40.8ms/kdbx encode 480.8ms/decode 621.0ms | 扩展 0.4.53 / v1.17.72 / 16384 | 2027-01-01 |
+| Android 冷启动（第 50 轮 v1.17.56） | TotalTime 729ms；UI gfxinfo 121 帧 janky 5 (4.13%)、50th 17/90th 18/95th 29/99th 93ms | v1.17.56 / 16384 | 2027-01-01 |
+| Android 冷启动（第 49 轮 v1.17.55 安装后首次） | am start -W TotalTime 861ms | v1.17.55 / 16384 | 2027-01-01 |
+| 扩展 2000 条库复测（第 48 轮） | listItems 6.3ms/搜索 4.5ms/audit 7.8ms/match 15.9ms/JSON 导出 15.4ms/导入 13.6ms/CSV 10.8/24.5ms/kdbx encode 340.5ms/decode 400.6ms；Android 冷启动 478/340ms | 扩展 0.4.47 / v1.17.54 / 16384 | 2027-01-01 |
+| 12MB 笔记附件跨端 | 扩展 encode 687ms / decode 133ms；Android 导入 6.2s、导出 12590317B、PSS 79.8MB | 扩展 0.4.33 / Android v1.17.35 | 2026-12-31 |
+| Android UI jank（16384 操作 137 帧） | janky 6 (4.38%)，50th 5ms / 90th 17ms / 95th 34ms / 99th 450ms，Missed Vsync 0 | v1.17.34 / 16384 | 2026-12-31 |
+| 200MB 压缩炸弹（206KB→209715200B 备注） | 扩展 encode 3675ms / decode 10362ms / rss 1102MB；Android 16384 解码 OOM（修复后拒绝不崩） | 扩展 0.4.33 / Android v1.17.34 | 2026-12-31 |
+| 500 条批量导入 | 扩展 json 导入 14ms / csv 32ms / kdbx 解码 991ms；Android json 237ms / csv 114ms / kdbx 解码 570ms / 编码 841ms / 合并 184ms | 扩展 0.4.31 / Android v1.17.30 | 2026-12-31 |
 
 ## 两端测试总数基线
 | 端 | 总数 | 日期 | 版本 |

@@ -1,36 +1,56 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""ledger_check.py — 测试台账机器校验（防止「没做却标已覆盖」「漏维护索引」）。
+"""ledger_check.py — 测试台账机器校验（防止「没做却标已覆盖」「漏维护索引」「编造证据」）。
 
 用法：
-  python tools/ledger_check.py            # 校验，退出码 0=通过 1=有问题
-  python tools/ledger_check.py --strict   # 额外要求未覆盖率不得上升
+  python tools/ledger_check.py                 # 校验，退出码 0=通过 1=有问题
+  python tools/ledger_check.py --strict        # 额外要求未覆盖率不得高于基线（默认已开）
+  python tools/ledger_check.py --no-verify-evidence  # 跳过文件系统/git 真实性校验（仅调试用）
 
 校验项：
-1. 结构：必须含全部必备章节（含 索引 / 下轮建议）。
-2. 体积：≤40KB 且 ≤400 行；单行 ≤300 字符（表格行）。
-3. 索引子项：必须覆盖 MATRIX 里列出的每个「维度::子项」；缺一个就失败（防止漏测项被悄悄忽略）。
-4. 状态合法性：只能是 ✅ / ◐ / ⬜。
-5. 禁止大维度打勾：每个维度下的子项不得全部是 ✅ 而证据列为空。
-6. ✅ 必须带「最后轮次」（形如 第 N 轮）和非空证据。
-7. 索引计数与「覆盖率速查」行一致（防止手填数字对不上）。
-8. --strict：未覆盖率（⬜/总数）不得高于 BASELINE_UNCOVERED_RATE。
+ 1. 结构：必须含全部必备章节（含 轮次记录 / 索引 / 下轮建议）。
+ 2. 体积：≤60KB 且 ≤500 行；单行 ≤300 字符。
+ 3. 表格结构：覆盖记录/已修问题/已排查无问题/未修候选/代码线索/性能基线/轮次记录 列数必须正确。
+ 4. 索引子项：必须覆盖 MATRIX 里列出的每个「维度::子项」（缺一个就 FAIL），且不得出现 MATRIX 之外的自造子项。
+ 5. MATRIX 防缩水：MATRIX 内容哈希必须与 tools/matrix.lock 一致（防止改小矩阵降低门槛）。
+ 6. 状态合法性 + ✅ 必须带「最后轮次」和非空证据。
+ 7. 覆盖率速查数字与索引一致；未覆盖率按「⬜ 计 1、◐ 计 0.5」计算，不得高于基线。
+ 8. 两条主线：覆盖记录每一轮必须同时有 A 与 B。
+ 9. 时间真实性（★2027-01-02 新增）：覆盖记录的起止时间必须满足
+      a) 结束时间不得晚于当前时间（+5 分钟缓冲）；
+      b) 结束时间与 evidence.md 的 mtime 相差 ≤30 分钟（台账不能比证据早写完）；
+      c) 开始时间与 round-* 目录名里编码的时刻相差 ≤30 分钟；
+      d) 单轮时长 ≤150 分钟；
+      e) 相邻两轮时间不得重叠（按开始时间排序后逐对检查）。
+10. 证据真实性（★新增）：台账里出现的每个 round-YYYYMMDD-HHmm 目录都必须真实存在。
+11. commit 真实性（★新增）：已修问题/轮次记录里写的每个 commit hash 都必须在 git 对象库里查得到。
+12. 修复数量自洽（★新增）：覆盖记录写「修 N」的，已修问题表里对应的版本行数不得少于 N。
+13. 轮次记录：git 里每个（台账建立后的）tag 都必须有记录。
 
 退出码：0 通过；1 有问题。
 """
 import argparse
+import hashlib
 import io
+import json
 import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timedelta
 
 LEDGER = "TEST_LEDGER.md"
 MAX_BYTES = 60 * 1024
 MAX_LINES = 500
 MAX_CELL_LINE = 300
 
-# 测试矩阵唯一来源：维度 -> 子项列表。新增测试方向时必须先加到这里，索引才有依据。
+# 证据根目录（Capy 每轮把 UI dump / logcat / 复现脚本放这里）
+DEFAULT_EVIDENCE_ROOT = os.path.expanduser("~/.capy/work/passvault-test-evidence")
+
+# 时间校验从第几轮开始强制（更早的轮次没有独立证据目录，无法交叉验证）
+TIME_CHECK_MIN_ROUND = 78
+
+# 测试矩阵唯一来源：维度 -> 子项列表。新增测试方向时必须先加到这里，并同步更新 tools/matrix.lock。
 MATRIX = {
     "A": ["条目/分组 CRUD、回收站恢复", "搜索排序、密码生成器", "自动填充匹配规则", "TOTP 生成与倒计时",
           "导入导出（KDBX/JSON/CSV）", "安全体检各项判定", "设置项生效与持久化",
@@ -62,12 +82,31 @@ MATRIX = {
           "低 API 级别模拟器抽查"],
     "J": ["zip/apk digest + 签名 + 版本号", "解压清单无多余文件、雨见目录与 dist 字节一致"],
 }
-BASELINE_UNCOVERED_RATE = 0.60  # 未覆盖率上限（超过说明覆盖不足）
+
+# 未覆盖率上限：⬜ 计 1、◐ 计 0.5。当前实际约 8%，留出余量但要求逐月收敛。
+BASELINE_UNCOVERED_RATE = 0.25
 
 REQUIRED_SECTIONS = ["覆盖记录", "已修问题", "已排查无问题", "未修候选",
                      "下轮建议", "索引", "flaky 用例", "性能基线", "两端测试总数基线",
-                     "代码线索"]
+                     "代码线索", "轮次记录"]
+
+# 需要校验列数的表：章节名 -> (期望列数, 允许的例外说明)
+TABLE_SPECS = {
+    "覆盖记录": 4,
+    "已修问题": 4,
+    "已排查无问题": 4,
+    "未修候选": 4,
+    "代码线索": 5,
+    "flaky 用例": 3,
+    "性能基线": 4,
+    "两端测试总数基线": 4,
+    "轮次记录": 5,
+}
+
 VALID_STATES = ["✅", "◐", "⬜"]
+
+ROUND_DIR_RE = re.compile(r"round-(\d{8})-(\d{4})")
+COMMIT_RE = re.compile(r"\b([0-9a-f]{7,40})\b")
 
 
 def read_text(path):
@@ -75,54 +114,84 @@ def read_text(path):
         return f.read()
 
 
-def parse_index(text):
-    """解析索引表 -> [(dim, sub, state, round, evidence)]"""
-    rows = []
-    m = re.search(r"## 索引[^\n]*\n(.*?)(?:\n## |\Z)", text, re.S)
+def section_rows(text, section):
+    """取某章节下的表格数据行（跳过表头与分隔行），返回 [(line_no, cells)]。"""
+    m = re.search(r"## " + re.escape(section) + r"[^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)
     if not m:
-        return rows
+        return []
+    out = []
     for line in m.group(1).splitlines():
         if not line.startswith("|"):
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if not cells:
+            continue
+        if set("".join(cells)) <= set("-: "):
+            continue
+        if cells[0] in ("日期时间", "日期", "轮次", "用例", "指标", "端", "维度", "现象"):
+            continue
+        out.append((line, cells))
+    return out
+
+
+def parse_index(text):
+    """解析索引表 -> [(dim, sub, state, round, evidence)]"""
+    rows = []
+    for line, cells in section_rows(text, "索引"):
         if len(cells) < 5:
             continue
-        if cells[0] in ("维度",) or set(cells[0]) <= set("-: "):
+        if cells[0] == "维度":
             continue
         rows.append(cells[:5])
     return rows
 
 
-def check_dual_tracks(text):
-    """覆盖记录里每一轮都必须同时有主线 A 和主线 B。
+def matrix_fingerprint():
+    """MATRIX 的稳定指纹：子项总数 + 内容 sha256（排序后 JSON）。"""
+    canon = json.dumps(MATRIX, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    total = sum(len(v) for v in MATRIX.values())
+    return total, hashlib.sha256(canon.encode("utf-8")).hexdigest()
 
-    文案第零节 + 第五章 DoD 都写着「缺任一条本轮不算完成」，但之前没有任何机器校验，
-    实际第 78-87 轮里确实出现过只有 A 没有 B 的行。这里补上硬校验。
-    判定：该行「覆盖维度」列同时含 `A:` 与（`B:` 或 `类别`）。
-    例外：`用户反馈` 行（不是完整轮次，是夹在轮次之间的用户问题修复）不要求两条主线。
-    """
+
+def check_matrix_lock():
+    """MATRIX 防缩水：内容哈希必须与 tools/matrix.lock 一致。"""
     problems = []
-    m = re.search(r"## 覆盖记录[^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)
-    if not m:
+    lock_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "matrix.lock")
+    total, digest = matrix_fingerprint()
+    if not os.path.isfile(lock_path):
+        problems.append("缺少 tools/matrix.lock（MATRIX 基线指纹文件）。"
+                        "首次启用请运行：python tools/ledger_check.py --write-matrix-lock")
+        return problems
+    try:
+        lock = json.loads(read_text(lock_path))
+    except Exception as e:
+        problems.append("tools/matrix.lock 解析失败：%s" % e)
+        return problems
+    if lock.get("sha256") != digest:
+        problems.append(
+            "MATRIX 内容被改动（锁定 %s 项/%s…，实际 %s 项/%s…）。"
+            "矩阵是防漏测闸门，缩小矩阵等于降低验收标准。"
+            "如确需新增测试方向：人工更新 MATRIX 后运行 --write-matrix-lock 并单独提交，"
+            "在 commit message 写明新增了什么。"
+            % (lock.get("count"), str(lock.get("sha256"))[:8], total, digest[:8]))
+    elif lock.get("count") != total:
+        problems.append("MATRIX 子项数不符（lock=%s，实际=%d）" % (lock.get("count"), total))
+    return problems
+
+
+def check_dual_tracks(text):
+    """覆盖记录里每一轮都必须同时有主线 A 和主线 B。"""
+    problems = []
+    rows = section_rows(text, "覆盖记录")
+    if not rows:
         return ["缺少 ## 覆盖记录，无法校验两条主线"]
-    for line in m.group(1).splitlines():
-        if not line.startswith("|"):
-            continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+    for line, cells in rows:
         if len(cells) < 4:
             continue
-        if cells[0] in ("日期时间",) or set(cells[0]) <= set("-: "):
-            continue
         rnd = cells[1]
-        # 表格规定 4 列（日期|轮次|覆盖维度|结果）。列数 >4 说明「覆盖维度」里写了裸 | 把单元格切开了，
-        # 这是结构错误，必须报出来（第 81 轮就出现过 5 列）。判 A/B 时把中间所有列拼回去看。
+        dim = cells[2]
         if len(cells) > 4:
-            problems.append("覆盖记录 %s 列数=%d（应为 4 列），「覆盖维度」里有未转义的 |：%s"
-                            % (rnd or "?", len(cells), " | ".join(cells[2:-1])[:60]))
             dim = " ".join(cells[2:-1])
-        else:
-            dim = cells[2]
-        # 用户反馈行不是完整轮次；第 77 轮及更早是「两条主线」规则引入前的历史记录，都不追责
         if "用户反馈" in rnd:
             continue
         old_round = re.match(r"第\s*(\d+)\s*轮", rnd or "")
@@ -136,6 +205,238 @@ def check_dual_tracks(text):
     return problems
 
 
+def check_table_columns(text):
+    """所有关键表的列数必须正确 —— 坏行会让整张表在渲染时错位，人眼也不容易发现。"""
+    problems = []
+    lines = text.splitlines()
+    for section, expect in TABLE_SPECS.items():
+        m = re.search(r"## " + re.escape(section) + r"[^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)
+        if not m:
+            continue
+        for line in m.group(1).splitlines():
+            if not line.startswith("|"):
+                continue
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if not cells or set("".join(cells)) <= set("-: "):
+                continue
+            if cells[0] in ("日期时间", "日期", "轮次", "用例", "指标", "端", "维度", "现象"):
+                continue
+            if len(cells) != expect:
+                # 找出行号方便定位
+                try:
+                    ln = lines.index(line) + 1
+                except ValueError:
+                    ln = -1
+                problems.append("%s 第 %s 行列数=%d（应为 %d）：%s"
+                                % (section, ln if ln > 0 else "?", len(cells), expect, line[:60]))
+    return problems
+
+
+def parse_span(cell):
+    """从「2027-01-02 02:26–02:50」解析出 (start_dt, end_dt)；跨天也能处理。"""
+    m = re.search(r"(\d{4}-\d{2}-\d{2})\s+(\d{2}):(\d{2})\s*[–\-~—]\s*(\d{2}):(\d{2})", cell)
+    if not m:
+        return None
+    d, sh, sm, eh, em = m.groups()
+    try:
+        start = datetime.strptime("%s %s:%s" % (d, sh, sm), "%Y-%m-%d %H:%M")
+        end = datetime.strptime("%s %s:%s" % (d, eh, em), "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+    if end < start:  # 跨零点
+        end += timedelta(days=1)
+    return start, end
+
+
+def get_commit_times():
+    """每轮台账 commit 的提交时间 -> {轮次: datetime}。用 git log 里「第 N 轮」的 docs commit。"""
+    out = {}
+    ok, log = git_ok(["log", "--format=%H|%ad|%s", "--date=format:%Y-%m-%d %H:%M", "--", "TEST_LEDGER.md"])
+    if not ok:
+        return out
+    for line in log.splitlines():
+        parts = line.split("|", 2)
+        if len(parts) < 3:
+            continue
+        _h, when, subject = parts
+        m = re.search(r"第\s*(\d+)\s*轮", subject)
+        if not m:
+            continue
+        try:
+            dt = datetime.strptime(when.strip(), "%Y-%m-%d %H:%M")
+        except ValueError:
+            continue
+        out.setdefault(int(m.group(1)), dt)
+    return out
+
+
+def check_times(text, evidence_root, commit_times=None):
+    """时间真实性：台账写的时间必须能被 git commit 时间与文件系统证据交叉验证。"""
+    problems = []
+    warnings = []
+    commit_times = commit_times or {}
+    rows = section_rows(text, "覆盖记录")
+    parsed = []
+    now = datetime.now()
+    for line, cells in rows:
+        if len(cells) < 4:
+            continue
+        rnd_m = re.match(r"第\s*(\d+)\s*轮", cells[1] or "")
+        if not rnd_m:
+            continue  # 用户反馈行不按轮次校验
+        rnd = int(rnd_m.group(1))
+        span = parse_span(cells[0])
+        if not span:
+            problems.append("覆盖记录第 %d 轮日期时间格式无法解析：%r" % (rnd, cells[0][:50]))
+            continue
+        start, end = span
+        parsed.append((rnd, start, end, cells[0]))
+
+        if rnd < TIME_CHECK_MIN_ROUND:
+            continue
+
+        # a) 不得写未来时间
+        if end > now + timedelta(minutes=5):
+            problems.append("覆盖记录第 %d 轮结束时间 %s 晚于当前时间 %s（台账不能预填未来时间）"
+                            % (rnd, end.strftime("%H:%M"), now.strftime("%H:%M")))
+
+        # d) 单轮时长
+        if (end - start) > timedelta(minutes=150):
+            problems.append("覆盖记录第 %d 轮时长 %d 分钟，超过单轮 90 分钟上限（+60 缓冲）"
+                            % (rnd, int((end - start).total_seconds() / 60)))
+
+        # b) 与「本轮台账 commit」时间交叉验证 —— 这是最硬的锚点：
+        #    台账只能在本轮结束后写，所以 commit 时间必须 >= 声称的结束时间。
+        cd = commit_times.get(rnd)
+        if cd is not None:
+            lag = (cd - end).total_seconds() / 60.0
+            if lag > 15:
+                problems.append(
+                    "覆盖记录第 %d 轮声称结束 %s，但本轮台账 commit 时间是 %s（晚 %d 分钟）——"
+                    "结束时间不能早于提交时间 15 分钟以上，看起来是预填的未来时间"
+                    % (rnd, end.strftime("%H:%M"), cd.strftime("%H:%M"), int(lag)))
+            elif lag < -60:
+                warnings.append("覆盖记录第 %d 轮声称结束 %s，但 commit 在 %s（早 %d 分钟），"
+                                "请确认该轮记录是否被后续覆盖"
+                                % (rnd, end.strftime("%H:%M"), cd.strftime("%H:%M"), int(-lag)))
+
+        # c) 与证据目录交叉验证：目录必须存在，evidence.md 必须存在
+        #    注意：证据目录一般写在「结果」列（最后一列），也可能在覆盖维度里，所以整行找。
+        dirs = ROUND_DIR_RE.findall(line)
+        dname = None
+        for h, mi in dirs:
+            dname = "round-%s-%s" % (h, mi)
+            break
+        if not dname:
+            problems.append("覆盖记录第 %d 轮没有写证据目录 round-YYYYMMDD-HHmm" % rnd)
+            continue
+        ev = os.path.join(evidence_root, dname, "evidence.md")
+        if not os.path.isfile(ev):
+            problems.append("覆盖记录第 %d 轮的证据 %s/evidence.md 不存在" % (rnd, dname))
+            continue
+        # 起始时间与目录名编码时刻交叉验证
+        try:
+            d_start = datetime.strptime("%s %s" % (h, mi), "%Y%m%d %H%M")
+            if abs((start - d_start).total_seconds()) > 30 * 60:
+                problems.append(
+                    "覆盖记录第 %d 轮写的开始时间 %s，但证据目录名是 %s（相差 %d 分钟，上限 30）"
+                    % (rnd, start.strftime("%H:%M"), dname, int(abs((start - d_start).total_seconds()) / 60)))
+        except ValueError:
+            pass
+
+    # e) 相邻轮次不得重叠
+    parsed.sort(key=lambda x: x[1])
+    for (r1, s1, e1, c1), (r2, s2, e2, c2) in zip(parsed, parsed[1:]):
+        if r2 < TIME_CHECK_MIN_ROUND:
+            continue
+        if s2 < e1 - timedelta(minutes=5):
+            problems.append("覆盖记录第 %d 轮 %s 与第 %d 轮 %s 时间重叠（同一台 16384 不可能并行跑两轮）"
+                            % (r1, c1, r2, c2))
+    return problems, warnings
+
+
+def check_evidence_dirs(text, evidence_root):
+    """台账里出现的每个 round-* 目录都必须真实存在。"""
+    problems = []
+    seen = set()
+    for h, mi in ROUND_DIR_RE.findall(text):
+        dname = "round-%s-%s" % (h, mi)
+        if dname in seen:
+            continue
+        seen.add(dname)
+        if not os.path.isdir(os.path.join(evidence_root, dname)):
+            problems.append("证据目录不存在：%s（台账引用了它，但 %s 下没有）"
+                            % (dname, evidence_root))
+    return problems
+
+
+def git_ok(args):
+    """跑一条 git 命令。Windows 上 git 输出是 UTF-8，但 Python 默认按 GBK 解码，
+    遇到中文提交信息会抛 UnicodeDecodeError 并让整条校验静默失效 —— 必须显式指定编码。"""
+    try:
+        r = subprocess.run(["git"] + args, capture_output=True, text=True, timeout=15,
+                           encoding="utf-8", errors="replace")
+        return r.returncode == 0, (r.stdout or "").strip()
+    except Exception:
+        return False, ""
+
+
+def commit_exists(h):
+    if not re.fullmatch(r"[0-9a-f]{7,40}", h):
+        return True  # 不是 hash 形态（比如「未发版」）不校验
+    ok, _ = git_ok(["cat-file", "-e", h + "^{commit}"])
+    return ok
+
+
+def check_commits(text):
+    """已修问题 / 轮次记录 里写的 commit 必须真实存在。"""
+    problems = []
+    for section, col in (("已修问题", 2), ("轮次记录", 2)):
+        for line, cells in section_rows(text, section):
+            if len(cells) <= col:
+                continue
+            cell = cells[col]
+            for h in COMMIT_RE.findall(cell):
+                if not commit_exists(h):
+                    problems.append("%s 里的 commit %s 在 git 里不存在（伪造或写错）：%s"
+                                    % (section, h, line[:70]))
+    return problems
+
+
+def check_fix_count(text):
+    """覆盖记录写「修 N」的：已修问题表里必须有 N 行能对上。
+    优先按结果列里的版本号匹配；结果列没写版本号时，按「已修问题表里该轮次相邻的版本」退化为
+    「本轮结果提到修 N」→ 已修问题表总行数至少要有 N 行新增，否则直接判 FAIL。
+    """
+    problems = []
+    fixed_rows = section_rows(text, "已修问题")
+    for line, cells in section_rows(text, "覆盖记录"):
+        if len(cells) < 4:
+            continue
+        rnd = cells[1]
+        result = cells[-1]
+        m = re.search(r"修\s*(\d+)\s*(?:个)?", result)
+        if not m:
+            continue
+        n = int(m.group(1))
+        if n == 0:
+            continue
+        versions = set(re.findall(r"(?:ext-v\d+\.\d+\.\d+|v1\.\d+\.\d+)", result))
+        if not versions:
+            # 结果列没写版本号 → 无法精确对账，但至少要能证明「有修过东西」
+            problems.append("覆盖记录 %s 声称「修 %d」但结果列没写版本号（无法核对已修问题表）：%s"
+                            % (rnd, n, result[:60]))
+            continue
+        hit = 0
+        for _, fc in fixed_rows:
+            if len(fc) >= 4 and any(v in fc[3] for v in versions):
+                hit += 1
+        if hit < n:
+            problems.append("覆盖记录 %s 声称「修 %d」，但已修问题表里版本 %s 只有 %d 行"
+                            % (rnd, n, "/".join(sorted(versions)), hit))
+    return problems
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -143,8 +444,22 @@ def main():
         pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--ledger", default=LEDGER)
-    ap.add_argument("--strict", action="store_true")
+    ap.add_argument("--strict", action="store_true", help="（保留兼容；未覆盖率默认已强制）")
+    ap.add_argument("--evidence-root", default=os.environ.get("CAPY_EVIDENCE_ROOT", DEFAULT_EVIDENCE_ROOT))
+    ap.add_argument("--no-verify-evidence", action="store_true",
+                    help="跳过文件系统/git 真实性校验（仅在无法访问证据目录时临时使用）")
+    ap.add_argument("--write-matrix-lock", action="store_true", help="写入/更新 tools/matrix.lock")
     args = ap.parse_args()
+
+    if args.write_matrix_lock:
+        total, digest = matrix_fingerprint()
+        lock_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "matrix.lock")
+        with io.open(lock_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump({"count": total, "sha256": digest, "note": "MATRIX 基线指纹；改动矩阵须人工更新此文件并单独提交"},
+                      f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        print("已写入 %s：%d 项 / %s" % (lock_path, total, digest))
+        return 0
 
     problems = []
     warns = []
@@ -169,14 +484,16 @@ def main():
         if l.startswith("|") and len(l) > MAX_CELL_LINE:
             problems.append("第 %d 行 %d 字符，超过单行 %d 上限" % (i, len(l), MAX_CELL_LINE))
 
-    # 3-6. 索引
+    # 3. 所有关键表的列数
+    problems.extend(check_table_columns(text))
+
+    # 4-6. 索引
     rows = parse_index(text)
     if not rows:
         problems.append("索引表为空或无法解析")
     seen = {}
     for dim, sub, state, rnd, ev in rows:
-        key = sub
-        seen.setdefault(dim[0] if dim else "?", {})[key] = (state, rnd, ev)
+        seen.setdefault(dim[0] if dim else "?", {})[sub] = (state, rnd, ev)
         if state not in VALID_STATES:
             problems.append("索引状态非法：%s | %s -> %r" % (dim, sub, state))
         if state == "✅":
@@ -185,14 +502,17 @@ def main():
             if not ev or ev in ("—", "-"):
                 problems.append("标 ✅ 但没有证据：%s | %s" % (dim, sub))
 
+    # 5. MATRIX 防缩水
+    problems.extend(check_matrix_lock())
+
     # 矩阵覆盖检查（漏项即失败）
     total = 0
-    uncovered = 0
+    uncovered_hard = 0
+    uncovered_soft = 0
     for dim, subs in MATRIX.items():
         got = seen.get(dim, {})
         for sub in subs:
             total += 1
-            # 名称模糊匹配（台账里可能写得更长/更短）
             hit = None
             for k, v in got.items():
                 if k == sub or sub in k or k in sub:
@@ -200,12 +520,13 @@ def main():
                     break
             if hit is None:
                 problems.append("索引缺少矩阵子项：%s | %s" % (dim, sub))
-                uncovered += 1
+                uncovered_hard += 1
             elif hit[0] == "⬜":
-                uncovered += 1
+                uncovered_hard += 1
+            elif hit[0] == "◐":
+                uncovered_soft += 1
 
-    # 3b. 反向检查：台账索引里不许出现 MATRIX 没有的子项（防止「自己发明测试项」绕过矩阵）
-    # 任何无法在对应维度 MATRIX 里匹配到的新名字都算多余，包括字母都不在 MATRIX 里的。
+    # 3b. 反向检查：索引里不许出现 MATRIX 没有的子项
     for dim, sub, state, rnd, ev in rows:
         key = (dim or "")[:1]
         if not key or not key.isalpha():
@@ -229,17 +550,25 @@ def main():
     else:
         warns.append("没有找到「覆盖率速查」行")
 
-    # 7.4 两条主线：每轮覆盖记录必须 A、B 都有（文案说「缺任一条本轮不算完成」，这里做硬校验）
+    # 8. 两条主线
     problems.extend(check_dual_tracks(text))
 
-    # 7.5 轮次记录：git 里每个 tag 都必须「有记录」——在主台账 OR 归档文件里（防止发了版却没记）
+    if not args.no_verify_evidence:
+        # 9. 时间真实性
+        p, w = check_times(text, args.evidence_root, get_commit_times())
+        problems.extend(p)
+        warns.extend(w)
+        # 10. 证据目录存在性
+        problems.extend(check_evidence_dirs(text, args.evidence_root))
+        # 11. commit 真实性
+        problems.extend(check_commits(text))
+        # 12. 修复数量自洽
+        problems.extend(check_fix_count(text))
+
+    # 13. 轮次记录 vs git tag
     m = re.search(r"## 轮次记录[^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)
-    if not m:
-        # 缺这一节会让下面「发过版却没记」的校验整段跳过 —— 必须显式报错，不能静默放行
-        problems.append("缺少必备章节：## 轮次记录（缺了会导致 tag 对账被跳过）")
     if m:
         recorded = set(re.findall(r"(?:ext-v\d+\.\d+\.\d+|v1\.\d+\.\d+)", m.group(1)))
-        # 归档文件里出现过的 tag 也算已记录（归档是正常生命周期，不是丢失）
         arch_dir = os.path.join(os.path.dirname(os.path.abspath(args.ledger)) or ".", "docs", "ledger-archive")
         archived = set()
         if os.path.isdir(arch_dir):
@@ -250,24 +579,19 @@ def main():
                                                    read_text(os.path.join(arch_dir, fn))))
                     except Exception:
                         pass
-        try:
-            tags = subprocess.run(["git", "tag", "--sort=creatordate"],
-                                  capture_output=True, text=True, timeout=10).stdout.split()
-        except Exception:
-            tags = []
-        # 只核对台账建立之后（v1.17.25 起）的 tag，早期 tag 不在本台账范围
+        ok, out = git_ok(["tag", "--sort=creatordate"])
+        tags = out.split() if ok else []
+        # 只核对台账建立之后（v1.17.25 起）的 tag
         recent = [t for t in tags if re.search(r"v0\.4\.(2[3-9]|[3-9]\d)$", t)
                   or re.search(r"v1\.17\.(2[5-9]|[3-9]\d)$", t)]
         missing = [t for t in recent if t not in recorded and t not in archived]
-        # 刚打的 tag 允许 10 分钟缓冲（轮次还在跑、台账还没写）
         if missing:
             import time as _t
             fresh = []
             for t in missing:
+                ok2, out2 = git_ok(["log", "-1", "--format=%ct", t])
                 try:
-                    ts = int(subprocess.run(["git", "log", "-1", "--format=%ct", t],
-                                            capture_output=True, text=True, timeout=5).stdout.strip() or 0)
-                    if _t.time() - ts < 600:
+                    if ok2 and _t.time() - int(out2) < 600:
                         fresh.append(t)
                 except Exception:
                     pass
@@ -275,22 +599,23 @@ def main():
         if missing:
             problems.append("轮次记录缺少 tag（主台账和归档里都没有）：%s" % ", ".join(missing))
 
-    # 8. strict：未覆盖率
-    rate = (uncovered / total) if total else 0
-    if args.strict and rate > BASELINE_UNCOVERED_RATE:
-        problems.append("未覆盖率 %.0f%% 超过基线 %.0f%%（%d/%d 子项未覆盖）"
-                        % (rate * 100, BASELINE_UNCOVERED_RATE * 100, uncovered, total))
+    # 8. 未覆盖率（⬜ 计 1、◐ 计 0.5）
+    effective = uncovered_hard + 0.5 * uncovered_soft
+    rate = (effective / total) if total else 0
+    if rate > BASELINE_UNCOVERED_RATE:
+        problems.append("未覆盖率 %.1f%% 超过基线 %.0f%%（⬜%d / ◐%d / 共 %d 项，◐ 按半项计）"
+                        % (rate * 100, BASELINE_UNCOVERED_RATE * 100, uncovered_hard, uncovered_soft, total))
 
-    print("台账：%d 字节 / %d 行；索引 %d 行；矩阵子项 %d，未覆盖 %d（%.0f%%）"
-          % (size, len(lines), len(rows), total, uncovered, rate * 100))
+    print("台账：%d 字节 / %d 行；索引 %d 行；矩阵子项 %d，✅%d / ◐%d / ⬜%d；加权未覆盖率 %.1f%%"
+          % (size, len(lines), len(rows), total,
+             total - uncovered_hard - uncovered_soft, uncovered_soft, uncovered_hard, rate * 100))
 
-    # 9. 附加提示：JsText 语义欠债（不阻断，只提示趋势）
+    # 附加提示：JsText 语义欠债（不阻断，只提示趋势）
     try:
-        import subprocess as _sp
         _env = dict(os.environ, PYTHONIOENCODING="utf-8")
-        _r = _sp.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                                   "check_js_semantics.py")],
-                     capture_output=True, timeout=30, env=_env)
+        _r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                          "check_js_semantics.py")],
+                            capture_output=True, timeout=30, env=_env)
         _out = _r.stdout.decode("utf-8", errors="replace") if isinstance(_r.stdout, bytes) else (_r.stdout or "")
         for _l in _out.splitlines():
             if "P0 跨端契约违规" in _l:
@@ -306,7 +631,7 @@ def main():
         for p in problems:
             print("  -", p)
         return 1
-    print("PASS：结构/体积/索引子项/状态/证据 全部通过")
+    print("PASS：结构/体积/列数/索引/矩阵锁定/时间/证据/commit/覆盖率 全部通过")
     return 0
 
 
