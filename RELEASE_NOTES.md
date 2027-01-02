@@ -1,3 +1,17 @@
+# PassVault v1.17.91
+
+第 98 轮：自动填充字段配对对齐扩展 —— 同页多组登录表单（无 `<form>` 的 SPA）只填聚焦字段所在的那一组，不再把账号密码填进页面所有登录框。
+
+## 修复
+
+- **同页无 `<form>` 多组登录表单：Android 把凭据填进页面所有登录框（第 98 轮，A 跨端对比 + 16384 真机 Chromium 复现）**：`AutofillParser` 解析出的全部 `usernameIds` / `passwordIds` / `otpIds` 被 `CredentialFieldPlan.build` 全部写进 dataset；真机 `multi-noform.html`（两组账号+密码、无 `<form>`）聚焦第二组密码并选条目后 4 个输入框全被填（logcat `probe pkg=com.android.chromium domain=127.0.0.1 user=2 pw=2 otp=0`），扩展只填第二组（browser-e2e [5c] 已锁）。现按扩展 `formScope` + `nearestField` 口径：`FillScopeResolver` 求分组（最近 `<form>` → 6 层内含 ≥2 个输入的祖先 → 文档根），`AutofillFieldPairing.select` 在聚焦字段分组内配对（聚焦账号→账号自身+下方最近可填密码；聚焦可填密码→密码自身+上方最近账号；聚焦验证码→只填验证码），`ParsedForm.fillUsernameIds/fillPasswordIds/fillOtpIds` 供 dataset 使用；日志与 `allFieldIds` 仍保留全页解析结果。
+
+## 测试
+
+- 共享向量 `interop/autofill-pairing-cases.json` 20 条：Android `AutofillLogicTest.fillPairing_sharedVectorsMatchExtension` 同读；新增 `fillScopeResolver_matchesExtensionFormScopeRules` 覆盖 form 优先/容器 ≥2/6 层回落/嵌套规则；`testDebugUnitTest` 全量 527 → 529 项 0 失败。
+- 反向验证：`AutofillFieldPairing.select` 回退为填全部分组字段 → `fillPairing_sharedVectorsMatchExtension` 失败；恢复后 529 通过。
+- 真机 16384 修复版复测：`multi-noform.html` 聚焦第二组密码 → 只填第二组账号+密码（第一组保持空），`multi.html`（两个 `<form>`）、单表单登录页与验证码页不受影响。
+
 # PassVault v0.4.67
 
 第 98 轮：自动填充字段配对抽成共享契约（`fields.js planFillFields`），与 Android 端同读 `interop/autofill-pairing-cases.json`；扩展行为不变，修复 Android 同页多组登录表单把凭据填进另一组。

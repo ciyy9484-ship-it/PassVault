@@ -183,16 +183,16 @@ internal object InlinePresentationFactory {
         val menuRv = createMenuRemoteViews(context, title, subtitle, securityNotice)
         val username = credential.username
         val password = credential.password
-        val otpCode = if (parsed.otpIds.isNotEmpty() && credential.totpSecret.isNotBlank()) {
+        val otpCode = if (parsed.fillOtpIds.isNotEmpty() && credential.totpSecret.isNotBlank()) {
             otpCodeProvider(credential.totpSecret)
         } else {
             null
         }
 
         val plan = CredentialFieldPlan.build(
-            parsed.usernameIds,
-            parsed.passwordIds,
-            parsed.otpIds,
+            parsed.fillUsernameIds,
+            parsed.fillPasswordIds,
+            parsed.fillOtpIds,
             username,
             password,
             otpCode,

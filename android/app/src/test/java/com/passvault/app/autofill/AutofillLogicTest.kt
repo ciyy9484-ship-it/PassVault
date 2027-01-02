@@ -636,4 +636,71 @@ class AutofillLogicTest {
             AutofillMatcher.fillCandidates(listOf(noTotp, blankTotp, withTotp), isOtpFocused = false).map { it.item.id },
         )
     }
+
+    @Test
+    fun fillPairing_sharedVectorsMatchExtension() {
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/autofill-pairing-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/autofill-pairing-cases.json")
+        val root = Json.parseToJsonElement(raw).jsonObject
+        fun text(el: JsonElement?): String? =
+            if (el == null || el is JsonNull) null else el.jsonPrimitive.content
+        var checked = 0
+        for (entry in root.getValue("cases").jsonArray) {
+            val obj = entry.jsonObject
+            val name = obj.getValue("name").jsonPrimitive.content
+            val fields = obj.getValue("fields").jsonArray.mapIndexed { idx, el ->
+                val f = el.jsonObject
+                val kind = when (text(f["kind"])) {
+                    "username" -> AutofillFieldKind.USERNAME
+                    "password" -> AutofillFieldKind.PASSWORD
+                    "otp" -> AutofillFieldKind.OTP
+                    else -> error("bad kind in $name")
+                }
+                val role = text(f["role"])
+                val fillable = kind != AutofillFieldKind.PASSWORD || role == null || role == "password" || role == "current"
+                FillField(idx, kind, fillable)
+            }
+            val active = obj.getValue("active").jsonPrimitive.content.toInt()
+            val sel = AutofillFieldPairing.select(fields, active)
+            val exp = obj.getValue("expect").jsonObject
+            assertEquals("$name username", exp.getValue("username").jsonPrimitive.content.toInt(), sel.usernames.singleOrNull() ?: -1)
+            assertEquals("$name password", exp.getValue("password").jsonPrimitive.content.toInt(), sel.passwords.singleOrNull() ?: -1)
+            assertEquals("$name otp", exp.getValue("otp").jsonPrimitive.content.toInt(), sel.otps.singleOrNull() ?: -1)
+            checked++
+        }
+        assertTrue("pairing vectors checked=$checked", checked >= 20)
+    }
+
+    @Test
+    fun fillScopeResolver_matchesExtensionFormScopeRules() {
+        // 无 form 同页两组：最近「后代输入框 >= 2」的祖先作为分组
+        val chains = listOf(
+            listOf("root", "g1"), listOf("root", "g1"),
+            listOf("root", "g2"), listOf("root", "g2"),
+        )
+        assertEquals(listOf("g1", "g1", "g2", "g2"), FillScopeResolver.resolve(chains, isForm = { false }))
+        // 有 <form> 祖先时优先用最近的 form，即使外层容器输入更多
+        val formChains = listOf(
+            listOf("root", "outer", "form1"), listOf("root", "outer", "form1"),
+            listOf("root", "outer", "form2"), listOf("root", "outer", "form2"),
+        )
+        assertEquals(
+            listOf("form1", "form1", "form2", "form2"),
+            FillScopeResolver.resolve(formChains, isForm = { it.startsWith("form") }),
+        )
+        // 祖先链都不满足（每层 < 2 个输入）时回落到文档根
+        assertEquals(listOf("root"), FillScopeResolver.resolve(listOf(listOf("root", "a")), isForm = { false }))
+        // 只向上看 6 层：6 层内每层都只有 1 个输入 → 回落文档根
+        val deep = listOf("root", "x", "a1", "a2", "a3", "a4", "a5", "a6")
+        assertEquals(
+            listOf("root", "root"),
+            FillScopeResolver.resolve(listOf(deep, listOf("root", "y")), isForm = { false }),
+        )
+        // 嵌套：内层容器 >= 2 输入优先于外层
+        val nested = listOf(
+            listOf("root", "outer", "inner1"), listOf("root", "outer", "inner1"),
+            listOf("root", "outer"),
+        )
+        assertEquals(listOf("inner1", "inner1", "outer"), FillScopeResolver.resolve(nested, isForm = { false }))
+    }
 }

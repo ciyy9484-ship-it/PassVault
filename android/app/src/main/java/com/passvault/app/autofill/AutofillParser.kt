@@ -23,6 +23,10 @@ internal data class ParsedForm(
     val otpIds: List<AutofillId>,
     val focusedId: AutofillId?,
     val loginForm: BrowserForm<AutofillId>? = null,
+    // 实际要填的字段：只取聚焦字段所在作用域（等价扩展 formScope + nearestField 配对）
+    val fillUsernameIds: List<AutofillId> = usernameIds,
+    val fillPasswordIds: List<AutofillId> = passwordIds,
+    val fillOtpIds: List<AutofillId> = otpIds,
 ) {
     val allFieldIds: Array<AutofillId>
         get() = (usernameIds + passwordIds + otpIds).distinct().toTypedArray()
@@ -32,6 +36,73 @@ internal data class ParsedForm(
 
     val isOtpFocused: Boolean
         get() = focusedId != null && focusedId in otpIds && focusedId !in passwordIds && focusedId !in usernameIds
+}
+
+/** 已分类字段（同一作用域内按文档顺序排列） */
+internal data class FillField<T>(val id: T, val kind: AutofillFieldKind, val fillable: Boolean)
+
+internal data class FillSelection<T>(
+    val usernames: List<T>,
+    val passwords: List<T>,
+    val otps: List<T>,
+)
+
+/**
+ * 聚焦字段配对：等价扩展 fields.js planFillFields / content.js nearestField（共享向量 interop/autofill-pairing-cases.json）。
+ * 给定聚焦字段所在作用域内按文档顺序排列的字段与聚焦下标（未定位到聚焦字段传 -1），选出要填的账号 / 密码 / 验证码字段。
+ * - 聚焦账号框：账号=自身，密码=其后最近的普通/当前密码框，否则之前最近的
+ * - 聚焦密码框（可填）：密码=自身，账号=其前最近的账号框，否则之后最近的
+ * - 聚焦验证码框：只填验证码自身；其他聚焦不填验证码（与扩展 fillTotp / fillFromItem 一致）
+ */
+internal object AutofillFieldPairing {
+    fun <T> select(fields: List<FillField<T>>, activeIndex: Int): FillSelection<T> {
+        if (fields.isEmpty()) return FillSelection(emptyList(), emptyList(), emptyList())
+        val usernames = fields.indices.filter { fields[it].kind == AutofillFieldKind.USERNAME }
+        val passwords = fields.indices.filter { fields[it].kind == AutofillFieldKind.PASSWORD && fields[it].fillable }
+        val active = fields.getOrNull(activeIndex)
+        if (active?.kind == AutofillFieldKind.OTP) {
+            return FillSelection(emptyList(), emptyList(), listOf(active.id))
+        }
+        fun nearest(list: List<Int>, preferBefore: Boolean): Int {
+            if (list.isEmpty()) return -1
+            if (activeIndex !in fields.indices) return list.first()
+            var before = -1
+            var after = -1
+            for (i in list) {
+                if (i < activeIndex) before = i
+                else if (i > activeIndex && after < 0) after = i
+            }
+            return if (preferBefore) (if (before >= 0) before else after) else (if (after >= 0) after else before)
+        }
+        val usernameIdx = if (active?.kind == AutofillFieldKind.USERNAME) activeIndex else nearest(usernames, true)
+        val passwordIdx = if (active?.kind == AutofillFieldKind.PASSWORD && active.fillable) activeIndex else nearest(passwords, false)
+        return FillSelection(
+            usernames = if (usernameIdx >= 0) listOf(fields[usernameIdx].id) else emptyList(),
+            passwords = if (passwordIdx >= 0) listOf(fields[passwordIdx].id) else emptyList(),
+            otps = emptyList(),
+        )
+    }
+}
+
+/**
+ * 等价扩展 content.js formScope(node)：给每个输入框求分组键。
+ * 1) 最近的 <form> 祖先；2) 否则向上最多 6 层内最近的「后代输入框 >= 2」的祖先；3) 否则文档根（祖先链首节点）。
+ * inputs 为每个输入框的祖先链（root..parent）；targets 为要解析分组的祖先链（默认同 inputs）。
+ */
+internal object FillScopeResolver {
+    fun <N> resolve(
+        inputs: List<List<N>>,
+        isForm: (N) -> Boolean,
+        targets: List<List<N>> = inputs,
+    ): List<N?> {
+        val counts = HashMap<N, Int>()
+        for (chain in inputs) for (a in chain) counts[a] = (counts[a] ?: 0) + 1
+        return targets.map { chain ->
+            chain.asReversed().firstOrNull(isForm)
+                ?: chain.takeLast(6).asReversed().firstOrNull { (counts[it] ?: 0) >= 2 }
+                ?: chain.firstOrNull()
+        }
+    }
 }
 
 /** 解析 AssistStructure 中的用户名 / 密码 / 2FA 验证码输入框 */
@@ -116,6 +187,9 @@ internal object AutofillParser {
         val passwordIds = LinkedHashSet<AutofillId>()
         val otpIds = LinkedHashSet<AutofillId>()
         var focusedId: AutofillId? = null
+        val inputChains = mutableListOf<List<AssistStructure.ViewNode>>()
+        val rawFields = mutableListOf<RawField>()
+        var focusedChain: List<AssistStructure.ViewNode>? = null
 
         val windowCount = structure.windowNodeCount
         for (i in 0 until windowCount) {
@@ -125,8 +199,14 @@ internal object AutofillParser {
                 browserFields = browserFields,
                 formGroup = root,
                 inWebsite = false,
+                ancestors = emptyList(),
+                inputChains = inputChains,
+                rawFields = rawFields,
                 onDomain = { domain -> if (webDomain.isNullOrBlank()) webDomain = domain },
-                onFocused = { id -> focusedId = id },
+                onFocused = { id, chain ->
+                    focusedId = id
+                    focusedChain = chain
+                },
                 usernameIds = usernameIds,
                 passwordIds = passwordIds,
                 otpIds = otpIds,
@@ -138,6 +218,28 @@ internal object AutofillParser {
         usernameIds.removeAll(otpIds)
         usernameIds.removeAll(passwordIds)
 
+        // 只填聚焦字段所在分组里配对的那组字段（等价扩展 formScope + nearestField）：
+        // 同页多组登录表单（无 <form> 的 SPA 常见）不再把凭据填进另一组
+        val targetChains = rawFields.map { it.chain } + listOfNotNull(focusedChain)
+        val resolvedGroups = FillScopeResolver.resolve(
+            inputs = inputChains,
+            isForm = { it.htmlInfo?.tag?.lowercase() == "form" },
+            targets = targetChains,
+        )
+        val fieldGroups = resolvedGroups.take(rawFields.size)
+        val focusedGroup = resolvedGroups.getOrNull(rawFields.size)
+        val scopedIndices = if (focusedChain == null) rawFields.indices.toList()
+        else rawFields.indices.filter { fieldGroups[it] === focusedGroup }
+        val scoped = LinkedHashMap<AutofillId, RawField>()
+        for (i in scopedIndices) {
+            val f = rawFields[i]
+            val prev = scoped[f.id]
+            if (prev == null || kindPriority(f.kind) > kindPriority(prev.kind)) scoped[f.id] = f
+        }
+        val fillFields = scoped.values.map { FillField(it.id, it.kind, it.fillable) }
+        val activeIndex = if (focusedId == null) -1 else fillFields.indexOfFirst { it.id == focusedId }
+        val selection = AutofillFieldPairing.select(fillFields, activeIndex)
+
         return ParsedForm(
             packageName = packageName,
             // 非白名单浏览器（含空/未知包名）传来的 webDomain 不可信，直接清空
@@ -147,6 +249,9 @@ internal object AutofillParser {
             otpIds = otpIds.toList(),
             focusedId = focusedId,
             loginForm = browserFields?.build(),
+            fillUsernameIds = selection.usernames,
+            fillPasswordIds = selection.passwords,
+            fillOtpIds = selection.otps,
         )
     }
 
@@ -162,8 +267,11 @@ internal object AutofillParser {
         browserFields: BrowserFields<AutofillId>?,
         formGroup: AssistStructure.ViewNode,
         inWebsite: Boolean,
+        ancestors: List<AssistStructure.ViewNode>,
+        inputChains: MutableList<List<AssistStructure.ViewNode>>,
+        rawFields: MutableList<RawField>,
         onDomain: (String) -> Unit,
-        onFocused: (AutofillId) -> Unit,
+        onFocused: (AutofillId, List<AssistStructure.ViewNode>) -> Unit,
         usernameIds: MutableSet<AutofillId>,
         passwordIds: MutableSet<AutofillId>,
         otpIds: MutableSet<AutofillId>,
@@ -188,9 +296,12 @@ internal object AutofillParser {
         val isEditable = node.autofillType == View.AUTOFILL_TYPE_TEXT ||
             htmlTag == "input" ||
             node.inputType != 0
+        // 计数口径对齐扩展 querySelectorAll('input')：网页只数 <input>，原生应用数可编辑输入框
+        val isInputNode = if (htmlTag != null) htmlTag == "input" else isEditable
+        if (isInputNode) inputChains.add(ancestors)
 
         if (id != null && node.isFocused && isEditable) {
-            onFocused(id)
+            onFocused(id, ancestors)
         }
 
         if (id != null && isEditable && node.visibility == View.VISIBLE) {
@@ -221,12 +332,20 @@ internal object AutofillParser {
             )
             val role = passwordRole(hints + semantic)
             when (kind) {
-                AutofillFieldKind.OTP -> otpIds.add(id)
+                AutofillFieldKind.OTP -> {
+                    otpIds.add(id)
+                    rawFields.add(RawField(id, kind, true, ancestors))
+                }
                 AutofillFieldKind.PASSWORD -> {
                     // 不把已存的登录密码填进注册、改密或确认框。
-                    if (role == PasswordRole.PASSWORD || role == PasswordRole.CURRENT) passwordIds.add(id)
+                    val fillable = role == PasswordRole.PASSWORD || role == PasswordRole.CURRENT
+                    if (fillable) passwordIds.add(id)
+                    rawFields.add(RawField(id, kind, fillable, ancestors))
                 }
-                AutofillFieldKind.USERNAME -> usernameIds.add(id)
+                AutofillFieldKind.USERNAME -> {
+                    usernameIds.add(id)
+                    rawFields.add(RawField(id, kind, true, ancestors))
+                }
                 null -> Unit
             }
             if (browserFields != null && onWebPage && htmlAttrs["type"]?.lowercase() != "hidden") {
@@ -239,10 +358,24 @@ internal object AutofillParser {
             }
         }
 
+        val childAncestors = ancestors + node
         val childCount = node.childCount
         for (i in 0 until childCount) {
             node.getChildAt(i)?.let { child ->
-                traverse(child, browserFields, group, onWebPage, onDomain, onFocused, usernameIds, passwordIds, otpIds)
+                traverse(
+                    child,
+                    browserFields,
+                    group,
+                    onWebPage,
+                    childAncestors,
+                    inputChains,
+                    rawFields,
+                    onDomain,
+                    onFocused,
+                    usernameIds,
+                    passwordIds,
+                    otpIds,
+                )
             }
         }
     }
@@ -368,4 +501,17 @@ internal object AutofillParser {
 
     @Suppress("unused")
     private fun apiSafeHintNote(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+}
+
+private data class RawField(
+    val id: AutofillId,
+    val kind: AutofillFieldKind,
+    val fillable: Boolean,
+    val chain: List<AssistStructure.ViewNode>,
+)
+
+private fun kindPriority(kind: AutofillFieldKind): Int = when (kind) {
+    AutofillFieldKind.OTP -> 3
+    AutofillFieldKind.PASSWORD -> 2
+    AutofillFieldKind.USERNAME -> 1
 }
