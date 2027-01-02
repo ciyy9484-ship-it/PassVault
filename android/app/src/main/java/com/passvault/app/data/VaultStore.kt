@@ -18,10 +18,18 @@ object VaultStore {
     private fun file(ctx: Context) = File(ctx.filesDir, "vault.bin")
     private fun baseFile(ctx: Context) = File(ctx.filesDir, "sync_base.json")
 
-    fun readCache(ctx: Context): ByteArray? {
-        val f = file(ctx)
-        return if (f.exists() && f.length() > 0) f.readBytes() else null
-    }
+    fun readCache(ctx: Context): ByteArray? = readCacheFile(file(ctx))
+
+    /**
+     * 读本地缓存；文件存在但不可读（EACCES/IO 异常，如真机 vault.bin 权限 000）时按「无本地缓存」返回 null，
+     * 不能把异常抛到锁屏组合期（App.hasLocalCache → LockScreen.kt:57）导致启动崩溃。
+     */
+    internal fun readCacheFile(f: File, read: (File) -> ByteArray = { it.readBytes() }): ByteArray? =
+        try {
+            if (f.exists() && f.length() > 0) read(f) else null
+        } catch (_: Exception) {
+            null
+        }
 
     fun writeCache(ctx: Context, bytes: ByteArray) {
         writeCacheIf(ctx, bytes) { true }

@@ -1,3 +1,17 @@
+# PassVault v1.17.97
+
+第 107 轮：vault.bin 不可读（权限 000）时启动崩溃修复（Android，类别 6 存储与权限异常）。
+
+## 修复
+
+- **vault.bin 权限 000 时 App 启动即崩溃（第 107 轮，B 类别 6 存储与权限异常 + D 存储只读/写满）**：真机 16384 v1.17.96 两次复现：`chmod 000 /data/data/com.passvault.app/files/vault.bin` 后冷启动 → 锁屏组合期 `App.hasLocalCache()`（LockScreen.kt:57）→ `VaultStore.readCache`（VaultStore.kt:23）直接 `readBytes()` 抛 `FileNotFoundException: open failed: EACCES (Permission denied)` → `FATAL EXCEPTION: main`，系统弹「“密码保险库”屡次停止运行」，无法进入 App。`VaultStore.readCache` 抽出 `readCacheFile` 并捕获读异常按「无本地缓存」返回 null（与 `readBaseHashes` 既有的 try-catch 兜底一致）；锁屏可正常打开（无缓存时显示「从 WebDAV 恢复」），权限恢复后解锁 1339 项正常。
+
+## 测试
+
+- 新增 `VaultStoreTest`（3 项）：正常文件读取、空/缺失返回 null、注入 EACCES 读异常返回 null（真机 chmod 000 等价）、目录返回 null；Android 全量 537 → 540 项 0 失败。
+- 反向验证：临时去掉 `readCacheFile` 的 try-catch → `readCacheFile_returnsNullWhenReadFails` FAILED（`java.io.FileNotFoundException`）；恢复后全绿。
+- 真机 16384：v1.17.96 `chmod 000 vault.bin` → FATAL（`VaultStore.readCache(VaultStore.kt:23) ← App.hasLocalCache(App.kt:339) ← LockScreen(LockScreen.kt:57)`）；v1.17.97 复测不崩、锁屏可见、恢复 600 后解锁 1339 项 0 FATAL。
+
 # PassVault v1.17.96
 
 第 106 轮：自动填充空白凭据判定两端对齐（Android 修复；扩展 0.4.72 同轮对齐，新增共享向量回归）。
