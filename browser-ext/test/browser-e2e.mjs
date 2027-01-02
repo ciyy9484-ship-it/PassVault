@@ -416,6 +416,30 @@ async function main() {
     );
     await options.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
 
+    console.log('[2c] popup 锁定视图内设置（不再打开 options 页面）');
+    {
+      const pL = await openTab('chrome-extension://' + extId + '/popup/popup.html');
+      await waitFor(async () => (await pL.eval(`document.getElementById('view-locked').hidden === false`)), 5000, 'popup 锁定视图');
+      const tabsBefore = await pL.eval(`chrome.tabs.query({}).then((t) => t.length)`);
+      await pL.eval(`document.getElementById('link-options').click()`);
+      await waitFor(async () => (await pL.eval(`document.getElementById('subpage').hidden === false`)), 5000, '锁定态设置子页显示');
+      const sub = await pL.eval(`document.getElementById('subpage').textContent`);
+      assert(
+        sub.includes('WebDAV 同步') && sub.includes('保存配置') && sub.includes('本地导入') && sub.includes('导入并解锁'),
+        '未解锁也能在悬浮窗内配置 WebDAV 与本地导入：' + sub.slice(0, 80),
+      );
+      const tabsAfter = await pL.eval(`chrome.tabs.query({}).then((t) => t.length)`);
+      assert(tabsAfter === tabsBefore, '点设置不打开新页面（标签页数不变）：' + tabsBefore + ' → ' + tabsAfter);
+      await pL.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
+      await waitFor(
+        async () => (await pL.eval(`document.getElementById('subpage').hidden === true && document.getElementById('view-locked').hidden === false`)),
+        5000,
+        '返回锁屏',
+      );
+      assert(true, '锁定态设置子页返回后回到解锁视图');
+      pL.close();
+    }
+
     console.log('[3] popup 解锁（从 WebDAV 拉取 KDBX）');
     const popup = await openTab('chrome-extension://' + extId + '/popup/popup.html');
     await waitFor(async () => (await popup.eval(`document.getElementById('view-locked').hidden === false`)), 5000, 'popup 锁定视图');
@@ -1435,6 +1459,14 @@ async function main() {
       await p.eval(`(() => { const b = [...document.querySelectorAll('#subpage .sub-header button')].find(x => x.textContent === '‹'); if (b) b.click(); })()`);
       await waitFor(async () => (await p.eval(`document.getElementById('subpage').hidden === true`)), 5000, '返回列表');
 
+      // 顶部「设置」按钮也在悬浮窗内切到设置 tab，不再打开 options 页面
+      await p.eval(`document.getElementById('btn-options').click()`);
+      await waitFor(
+        async () => (await p.eval(`document.getElementById('tab-settings').hidden === false && document.getElementById('page-title').textContent === '设置'`)),
+        5000,
+        '顶部设置按钮切到设置 tab',
+      );
+      assert(true, '顶部「设置」按钮在悬浮窗内切到设置 tab（不打开新页面）');
       await p.eval(`document.querySelector('#bottom-nav [data-tab="settings"]').click()`);
       await waitFor(async () => (await p.eval(`document.getElementById('tab-settings').hidden === false`)), 5000, '切到设置 tab');
       await waitFor(async () => (await p.eval(`document.getElementById('set-version-sub').textContent.includes('v' + ${JSON.stringify(EXT_VERSION)})`)), 5000, '设置页显示版本');

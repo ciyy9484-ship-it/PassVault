@@ -1233,71 +1233,23 @@ async function saveLoginInner(payload) {
   const cfg = await getConfig();
   const prefs = await getPrefs();
   const pending = await getPendingBinaries();
-  const base = await getBaseHashes();
   const dav = cfg.davUrl && prefs.autoSync !== false ? makeDav(cfg) : null;
 
-  if (dav) {
-    const out = await uploadVaultWithRetry(
-      dav,
-      async (baseVault) => {
-        const local = normalizeVault(JSON.parse(JSON.stringify(session.vault)));
-        const vault = baseVault ? normalizeVault(await mergeVaults(local, baseVault, base)) : local;
-        const applied = pv().loginSave.applyLogin(vault, payload);
-        if (applied.error) return { error: applied.error };
-        const mergedChanged = baseVault ? await vaultsDiffer(vault, baseVault) : false;
-        return { ...applied, changed: !!applied.changed || mergedChanged, vault };
-      },
-      session.password,
-      pending,
-    );
-    if (out.ok) {
-      const vault = normalizeVault(out.vault);
-      if (!(await setSessionChecked(epoch, {
-        ...session,
-        vault,
-        etag: out.etag || null,
-        lastModified: out.lastModified || null,
-        offline: false,
-      }))) {
-        return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
-      }
-      await setBaseHashes(vault);
-      if (out.kdbx) {
-        await setCache({ kdbx: out.kdbx, etag: out.etag || null, lastModified: out.lastModified || null });
-      }
-      await clearPendingBinaries(Object.keys(pending));
-      return {
-        ok: true,
-        changed: !!out.changed,
-        itemId: out.itemId,
-        created: !!out.created,
-      };
-    }
-    if (out.vault) {
-      // 上传失败（离线）：先写本地缓存，稍后同步
-      const cache = await getCache();
-      const enc = out.kdbx || (await encodeKdbx(out.vault, session.password, cache && cache.kdbx ? cache.kdbx : null, pending)).kdbx;
-      if (!(await setSessionChecked(epoch, { ...session, vault: out.vault, offline: true }))) {
-        return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
-      }
-      if (enc) await setCache({ kdbx: enc, etag: session.etag || null, lastModified: session.lastModified || null });
-      await savePendingBinaries(pending);
-      return {
-        ok: true,
-        changed: true,
-        itemId: out.itemId,
-        created: !!out.created,
-        warning: '上传失败（' + out.error + '），已保存到本地缓存，稍后点「立即同步」重试',
-      };
-    }
-    return { ok: false, error: out.error };
-  }
-
-  // 未配置 WebDAV 或关闭了自动同步：只写本地缓存（加密的 KDBX）
+  // 本地立即应用（不等待云端往返）：保存后马上反馈；配置了 WebDAV 且开启自动同步时，
+  // 远端合并/上传交给后台队列（scheduleSaveSync），不再让保存按钮等 5 次网络往返 + 两次 Argon2。
   const vault = normalizeVault(JSON.parse(JSON.stringify(session.vault)));
   const applied = pv().loginSave.applyLogin(vault, payload);
   if (applied.error) return { ok: false, error: applied.error };
   if (!applied.changed) return { ok: true, changed: false, itemId: applied.itemId };
+  if (!(await setSessionChecked(epoch, { ...session, vault }))) {
+    return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
+  }
+  if (dav) {
+    scheduleSaveSync(epoch);
+    return { ok: true, changed: true, itemId: applied.itemId, created: !!applied.created, syncing: true };
+  }
+
+  // 未配置 WebDAV 或关闭了自动同步：只写本地缓存（加密的 KDBX）
   const cache = await getCache();
   const enc = await encodeKdbx(vault, session.password, cache && cache.kdbx ? cache.kdbx : null, pending);
   if (!enc.ok) return enc;
@@ -1311,8 +1263,32 @@ async function saveLoginInner(payload) {
     changed: true,
     itemId: applied.itemId,
     created: !!applied.created,
-    warning: dav ? '' : '未配置 WebDAV 或已关闭自动同步，变更只保存在本地缓存',
+    warning: '未配置 WebDAV 或已关闭自动同步，变更只保存在本地缓存',
   };
+}
+
+// 保存登录后的后台同步：先把本地修改写入加密缓存兜底（离线/浏览器关闭不丢），再与远端合并上传。
+// 排在写队列里（withVaultWriteLock 同队列），后续写操作/pv:sync 会等它完成。
+function scheduleSaveSync(epoch) {
+  const run = vaultWriteQueue.then(() => saveSyncBackground(epoch)).catch(() => {});
+  vaultWriteQueue = run;
+  return run;
+}
+
+async function saveSyncBackground(epoch) {
+  const session = await getSession();
+  if (!session || epoch !== sessionEpoch) return;
+  const cache = await getCache();
+  const pending = await getPendingBinaries();
+  const enc = await encodeKdbx(session.vault, session.password, cache && cache.kdbx ? cache.kdbx : null, pending);
+  if (enc.ok && epoch === sessionEpoch) {
+    await setCache({ kdbx: enc.kdbx, etag: session.etag || null, lastModified: session.lastModified || null });
+  }
+  const res = await syncNowInner();
+  if (!res || !res.ok) {
+    const cur = await getSession();
+    if (cur && epoch === sessionEpoch) await setSessionChecked(epoch, { ...cur, offline: true });
+  }
 }
 
 function syncNow() {

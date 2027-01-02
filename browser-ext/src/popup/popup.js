@@ -296,6 +296,11 @@ import '../lib/vaultops.js';
     if (locked) {
       $('bottom-nav').hidden = true;
       $('footer').hidden = false;
+      if (state.sub && state.sub.name === 'locked-settings') {
+        // 未解锁也能在悬浮窗里配置 WebDAV / 本地导入：保留子页，不清理
+        $('footer').hidden = true;
+        return;
+      }
       state.sub = null;
       state.subHistory = [];
       state.detail = null;
@@ -617,6 +622,7 @@ import '../lib/vaultops.js';
     else if (name === 'data') renderDataSub();
     else if (name === 'change-password') renderChangePasswordSub();
     else if (name === 'about') renderAboutSub();
+    else if (name === 'locked-settings') renderLockedSettingsSub();
   }
 
   // ---------- 详情 ----------
@@ -1865,12 +1871,115 @@ import '../lib/vaultops.js';
 
   // ---------- 设置子页 ----------
 
-  function renderSyncSub() {
-    subShell('同步与自动锁定', [], (body) => {
-      const st = state.status || {};
-      const prefs = st.prefs || { autoSync: true, autoLockMin: 0 };
-      const card = el('div', 'detail-card');
-      card.appendChild(el('div', 'field-label', 'WebDAV 同步'));
+  function renderLockedSettingsSub() {
+    subShell('设置', [], (body) => {
+      buildDavForm(body);
+      buildLocalImport(body);
+      buildVersionCheck(body);
+    });
+  }
+
+  function buildLocalImport(body) {
+    const card = el('div', 'detail-card');
+    card.appendChild(el('div', 'field-label', '本地导入（离线 / 应急）'));
+    const fileField = el('div', 'edit-field');
+    fileField.appendChild(el('label', null, '选择 .kdbx 或 .pvault 文件'));
+    const file = el('input');
+    file.type = 'file';
+    file.accept = '.kdbx,.pvault,.bin';
+    fileField.appendChild(file);
+    card.appendChild(fileField);
+    const passField = el('div', 'edit-field');
+    passField.appendChild(el('label', null, '文件密码（主密码 / 同步库密码）'));
+    const pass = el('input');
+    pass.type = 'password';
+    passField.appendChild(pass);
+    card.appendChild(passField);
+    const msg = el('div', 'msg');
+    msg.hidden = true;
+    const row = el('div', 'row-btns');
+    const btn = el('button', 'primary', '导入并解锁');
+    btn.type = 'button';
+    row.appendChild(btn);
+    card.appendChild(row);
+    card.appendChild(msg);
+    body.appendChild(card);
+    const setMsg = (t, k) => {
+      msg.textContent = t;
+      msg.className = 'msg' + (k ? ' ' + k : '');
+      msg.hidden = false;
+    };
+    btn.addEventListener('click', async () => {
+      const f = file.files && file.files[0];
+      const password = pass.value;
+      if (!f) return setMsg('请先选择 .kdbx 或 .pvault 文件', 'error');
+      if (!password) return setMsg('请输入文件密码', 'error');
+      btn.disabled = true;
+      setMsg('读取并解密中…', 'info');
+      try {
+        const buf = await f.arrayBuffer();
+        const format = /\.pvault$/i.test(f.name) ? 'pvault' : 'kdbx';
+        const res = await send({ type: 'pv:import-local', format, data: bytesToBase64(buf), password });
+        if (res && res.ok) {
+          setMsg('已导入并解锁，共 ' + res.count + ' 条' + (res.warning ? '。' + res.warning : ''), 'ok');
+          pass.value = '';
+          await refresh();
+        } else setMsg((res && res.error) || '导入失败', 'error');
+      } catch (e) {
+        setMsg('读取文件失败：' + ((e && e.message) || e), 'error');
+      }
+      btn.disabled = false;
+    });
+  }
+
+  function buildVersionCheck(body) {
+    const st = state.status || {};
+    const card = el('div', 'detail-card');
+    card.appendChild(el('div', 'field-label', '版本与更新'));
+    card.appendChild(el('div', 'field-value', 'PassVault 浏览器扩展 v' + (st.version || '?')));
+    const row = el('div', 'row-btns');
+    const check = el('button', 'ghost', '检查更新');
+    check.type = 'button';
+    row.appendChild(check);
+    card.appendChild(row);
+    const msg = el('div', 'msg');
+    msg.hidden = true;
+    card.appendChild(msg);
+    const link = el('a', 'link-btn', '');
+    link.hidden = true;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    card.appendChild(link);
+    body.appendChild(card);
+    check.addEventListener('click', async () => {
+      check.disabled = true;
+      msg.hidden = false;
+      msg.className = 'msg info';
+      msg.textContent = '正在检查…';
+      const res = await send({ type: 'pv:check-update' });
+      check.disabled = false;
+      if (res && res.ok) {
+        if (res.hasUpdate) {
+          msg.className = 'msg ok';
+          msg.textContent = '发现新版本 v' + res.latest + '（当前 v' + res.current + '）';
+          link.href = res.url || res.releaseUrl || '#';
+          link.textContent = '下载 v' + res.latest;
+          link.hidden = false;
+        } else {
+          msg.className = 'msg ok';
+          msg.textContent = '已是最新版本（v' + res.current + '）';
+          link.hidden = true;
+        }
+      } else {
+        msg.className = 'msg error';
+        msg.textContent = (res && res.error) || '检查更新失败';
+      }
+    });
+  }
+
+  function buildDavForm(body) {
+    const card = el('div', 'detail-card');
+    card.appendChild(el('div', 'field-label', 'WebDAV 同步'));
       const mk = (label, type, placeholder) => {
         const f = el('div', 'edit-field');
         f.appendChild(el('label', null, label));
@@ -1929,6 +2038,14 @@ import '../lib/vaultops.js';
           await refreshStatusOnly();
         } else setMsg((res && res.error) || '保存失败', 'error');
       });
+
+  }
+
+  function renderSyncSub() {
+    subShell('同步与自动锁定', [], (body) => {
+      const st = state.status || {};
+      const prefs = st.prefs || { autoSync: true, autoLockMin: 0 };
+      buildDavForm(body);
 
       // 自动同步
       const autoCard = el('div', 'detail-card');
@@ -2399,10 +2516,14 @@ import '../lib/vaultops.js';
       } else toast((res && res.error) || '同步失败', 'error');
     });
 
-    $('btn-options').addEventListener('click', () => chrome.runtime.openOptionsPage());
+    const openSettings = () => {
+      if (state.status && !state.status.locked) switchTab('settings');
+      else pushSub({ name: 'locked-settings' });
+    };
+    $('btn-options').addEventListener('click', openSettings);
     $('link-options').addEventListener('click', (e) => {
       e.preventDefault();
-      chrome.runtime.openOptionsPage();
+      openSettings();
     });
     $('btn-update').addEventListener('click', () => {
       const upd = state.status && state.status.update;

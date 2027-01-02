@@ -589,6 +589,8 @@ async function main() {
         payload: { origin: 'https://keepbin.example.com', username: 'eve', password: 'eve-pass' },
       });
       assert(saved2.ok && saved2.changed && saved2.created, '保存新登录（触发扩展重新编码上传）');
+      const saved2Sync = await sendToSw({ type: 'pv:sync' });
+      assert(saved2Sync.ok === true, '后台同步队列排空：' + JSON.stringify(saved2Sync));
 
       const after = await dav.getKdbx();
       const check = await kw.Kdbx.load(
@@ -618,7 +620,10 @@ async function main() {
         type: 'pv:save-login',
         payload: { origin: 'https://github.com', username: 'alice@example.com', password: 'offline-pass-2' },
       });
-      assert(off.ok && off.changed && /本地缓存/.test(off.warning || ''), '离线保存成功并写入本地缓存：' + JSON.stringify(off));
+      assert(off.ok && off.changed && off.syncing === true, '离线保存立即返回（本地已保存，后台同步排队）：' + JSON.stringify(off));
+      // 等后台同步在离线模式下跑完（失败后保留本地会话修改与本地缓存）
+      const offBg = await sendToSw({ type: 'pv:sync' });
+      assert(offBg.ok === false, '离线时后台同步失败并保留本地修改：' + JSON.stringify(offBg));
       davFailMode = 'none';
 
       const cur = await dav.getKdbx();
@@ -651,13 +656,17 @@ async function main() {
         type: 'pv:save-login',
         payload: { origin: 'https://offline-keep.example.com', username: 'keep', password: 'keep-pw' },
       });
-      assert(offA.ok && offA.changed && offA.created && /本地缓存/.test(offA.warning || ''), '离线保存新登录写入本地缓存');
+      assert(offA.ok && offA.changed && offA.created && offA.syncing === true, '离线保存新登录立即返回（后台同步排队）');
+      const bgA = await sendToSw({ type: 'pv:sync' });
+      assert(bgA.ok === false, '离线时后台同步失败（本地缓存保留）');
       davFailMode = 'none';
       const onB = await sendToSw({
         type: 'pv:save-login',
         payload: { origin: 'https://online-second.example.com', username: 'on2', password: 'on2-pw' },
       });
-      assert(onB.ok && onB.changed && onB.created, '恢复在线后 save-login 保存第二条登录成功');
+      assert(onB.ok && onB.changed && onB.created && onB.syncing === true, '恢复在线后 save-login 保存第二条登录成功');
+      const sB = await sendToSw({ type: 'pv:sync' });
+      assert(sB.ok === true, '后台同步完成（队列排空）：' + JSON.stringify(sB));
       const curF = await dav.getKdbx();
       const rvF = await kdbx.decode(toArrayBuffer(curF.bytes), PASSWORD);
       const keepA = rvF.items.find((i) => (i.fields || {}).url === 'https://offline-keep.example.com');
