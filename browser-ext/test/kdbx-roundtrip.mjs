@@ -794,6 +794,7 @@ async function main() {
   await step18_shared_pvdata_vector();
   await step19_shared_ismarkdown_vector();
   await step20_shared_decode_meta_vector();
+  await step21_shared_id_vector();
   console.log('\n全部交叉验证通过 ✅');
 }
 
@@ -812,6 +813,56 @@ async function step20_shared_decode_meta_vector() {
     assert(it.createdAt === e.createdAt, 'decode meta createdAt ' + e.id + ' => ' + it.createdAt);
     assert(it.updatedAt === e.updatedAt, 'decode meta updatedAt ' + e.id + ' => ' + it.updatedAt);
   }
+}
+
+async function step21_shared_id_vector() {
+  console.log('[21] 共享向量：外部 KDBX 条目 id 与 entry uuid 映射（Android KdbxVaultTest / CrossEndInteropTest 同读 interop/kdbx-id-*）');
+  const fs = await import('node:fs');
+  const dir = [
+    path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop'),
+    path.resolve('android/app/src/test/resources/interop'),
+  ].find((p) => fs.existsSync(path.join(p, 'kdbx-id-expected.json')));
+  assert(!!dir, '找到共享向量目录');
+  const hexUuid = (ab) => {
+    const b = new Uint8Array(ab);
+    const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  };
+  // 1) item.id → entry uuid（Java UUID.fromString 严格/宽松 + nameUUIDFromBytes）
+  const uuidCases = JSON.parse(fs.readFileSync(path.join(dir, 'kdbx-id-uuid-cases.json'), 'utf8')).cases;
+  assert(uuidCases.length >= 20, 'uuid 映射向量条数：' + uuidCases.length);
+  for (const c of uuidCases) {
+    const actual = hexUuid(kdbx.uuidForItemId(c.id));
+    const expected = c.uuid.replace(/^MD5:/, '');
+    assert(actual === expected, 'uuidForItemId(' + JSON.stringify(c.id) + ') 期望 ' + expected + ' 实际 ' + actual);
+  }
+  // 2) decode id 规则（空白 PV_Id 回退 uuid hex、带空格 PV_Id 原样保留）
+  const exp = JSON.parse(fs.readFileSync(path.join(dir, 'kdbx-id-expected.json'), 'utf8'));
+  const kb = fs.readFileSync(path.join(dir, exp.kdbx));
+  const vault = await kdbx.decode(kb.buffer.slice(kb.byteOffset, kb.byteOffset + kb.byteLength), exp.password);
+  assert(vault.items.length === exp.cases.length, 'decode 条目数 ' + vault.items.length);
+  for (const c of exp.cases) {
+    const it = vault.items.find((i) => i.title === c.title);
+    assert(!!it && it.id === c.id, 'decode id 规则 ' + c.title + ' 期望 ' + JSON.stringify(c.id) + ' 实际 ' + JSON.stringify(it && it.id));
+  }
+  // 3) 无 PV_Id 外部 note 条目：二进制映射按 item.id 命中、重编码保留
+  const binExp = JSON.parse(fs.readFileSync(path.join(dir, 'kdbx-id-bin-expected.json'), 'utf8'));
+  const binRaw = fs.readFileSync(path.join(dir, binExp.kdbx));
+  const binAb = binRaw.buffer.slice(binRaw.byteOffset, binRaw.byteOffset + binRaw.byteLength);
+  const binVault = await kdbx.decode(binAb, binExp.password);
+  const note = binVault.items.find((i) => i.id === binExp.itemId);
+  assert(!!note && note.type === 'note', '外部 note 条目 id 为 hex UUID: ' + (note && note.id));
+  const rb = await kdbx.readBinaries(binAb, binExp.password);
+  assert(!!rb[note.id], 'readBinaries 按 item.id 命中二进制映射');
+  for (const name of binExp.binaries) assert(!!rb[note.id][name], 'readBinaries 含 ' + name);
+  assert(rb[note.id]['img-img1'] === kdbx.bytesToBase64(new Uint8Array(binExp.imgBytes)), 'readBinaries img-img1 字节一致');
+  const out = await kdbx.encode(binVault, binExp.password, binAb);
+  const outDb = await kdbxweb.Kdbx.load(out, new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(binExp.password)));
+  let outEntry = null;
+  const walk = (g) => { for (const en of g.entries || []) if (String(en.fields.get('Title')) === note.title) outEntry = en; for (const c of g.groups || []) walk(c); };
+  walk(outDb.groups[0]);
+  assert(!!outEntry, '输出 KDBX 仍含外部 note 条目');
+  for (const name of binExp.binaries) assert(!!outEntry.binaries.get(name), '重编码保留无 PV_Id 条目二进制 ' + name);
 }
 
 async function step19_shared_ismarkdown_vector() {

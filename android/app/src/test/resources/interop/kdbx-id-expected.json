@@ -1,0 +1,22 @@
+{
+  "comment": "外部 KDBX 条目 id 规则共享向量（扩展 kdbx.decode 与 Android KdbxVault.decodeResult 同读）：PV_Id 非空白用 PV_Id，否则小写 hex UUID",
+  "password": "kdbx-compat-pw-2026",
+  "kdbx": "kdbx-id-cases.kdbx",
+  "cases": [
+    {
+      "title": "空白PV_Id",
+      "id": "437c45bb-6edf-23e9-4abd-591a8bd573df",
+      "rule": "PV_Id 纯空白（Kotlin isBlank）→ 回退小写 hex UUID"
+    },
+    {
+      "title": "正常PV_Id",
+      "id": "kdbx-id-normal",
+      "rule": "PV_Id 原样保留"
+    },
+    {
+      "title": "无PV_Id外部条目",
+      "id": "90663a4a-7984-5612-eceb-d6c842493f03",
+      "rule": "无 PV_Id → 小写 hex UUID（与 Android UUID.toString 一致）"
+    }
+  ]
+}

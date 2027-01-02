@@ -92,17 +92,104 @@
 
   /**
    * item.id → KDBX 条目 UUID（16 字节 ArrayBuffer）。
-   * 与 Android 端一致：合法 UUID 直接用，否则用 MD5（UUID v3，等价 Java UUID.nameUUIDFromBytes）。
+   * 对齐 Android KdbxVault.entryUuid：先按 java.util.UUID.fromString 解析（Android 14+ targetSdk>=34 的
+   * fromStringCurrentJava：36 字符标准 8-4-4-4-12，否则 len<=36 且恰 4 个 '-' 的宽松分段解析，见 javaUuidBytes），
+   * 失败才用 MD5（UUID v3，等价 Java UUID.nameUUIDFromBytes(item.id.toByteArray())，UTF-8 孤立代理为 '?'）。
    */
   function uuidForItemId(itemId) {
-    const raw = String(itemId || '').trim();
-    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (uuidRe.test(raw)) return uuidTextToBytes(raw.toLowerCase());
+    const raw = itemId == null ? '' : String(itemId);
+    const parsed = javaUuidBytes(raw);
+    if (parsed) return parsed;
     // Java 的 UUID.nameUUIDFromBytes 是 MD5（v3），这里用 MD5 复刻保证跨端同一 id 映射到同一 uuid
-    const digest = md5(new TextEncoder().encode(raw));
+    const digest = md5(javaUtf8Bytes(raw));
     digest[6] = (digest[6] & 0x0f) | 0x30; // version 3
     digest[8] = (digest[8] & 0x3f) | 0x80; // IETF variant
     return digest.buffer;
+  }
+
+  /** 对齐 Java String.getBytes(UTF_8)：未配对代理字符替换为 '?'（JS TextEncoder 会替换成 U+FFFD） */
+  function javaUtf8Bytes(s) {
+    const out = [];
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c >= 0xd800 && c <= 0xdbff) {
+        const next = i + 1 < s.length ? s.charCodeAt(i + 1) : 0;
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          const cp = 0x10000 + ((c - 0xd800) << 10) + (next - 0xdc00);
+          out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+          i++;
+        } else {
+          out.push(0x3f);
+        }
+      } else if (c >= 0xdc00 && c <= 0xdfff) {
+        out.push(0x3f);
+      } else if (c < 0x80) {
+        out.push(c);
+      } else if (c < 0x800) {
+        out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+      } else {
+        out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  /** 对齐 Java Long.parseLong(s, start, end, 16)（可带 +/- 符号；空段/非 hex/超出 long 范围抛异常 → null） */
+  function javaParseHexLong(s, start, end) {
+    if (end <= start) return null;
+    let i = start;
+    let sign = 1n;
+    const first = s.charCodeAt(i);
+    if (first === 0x2b) {
+      i++;
+    } else if (first === 0x2d) {
+      sign = -1n;
+      i++;
+    }
+    if (i >= end) return null;
+    let v = 0n;
+    const limit = sign > 0n ? 0x7fffffffffffffffn : 0x8000000000000000n;
+    for (; i < end; i++) {
+      const c = s.charCodeAt(i);
+      let d;
+      if (c >= 48 && c <= 57) d = c - 48;
+      else if (c >= 97 && c <= 102) d = c - 97 + 10;
+      else if (c >= 65 && c <= 70) d = c - 65 + 10;
+      else return null;
+      v = (v << 4n) | BigInt(d);
+      if (v > limit) return null;
+    }
+    return sign * v;
+  }
+
+  /** 对齐 Android 14+（targetSdk>=34）java.util.UUID.fromString：返回 16 字节 ArrayBuffer，解析失败返回 null */
+  function javaUuidBytes(name) {
+    const s = String(name);
+    if (s.length === 36 && s[8] === '-' && s[13] === '-' && s[18] === '-' && s[23] === '-') {
+      const hex = s.slice(0, 8) + s.slice(9, 13) + s.slice(14, 18) + s.slice(19, 23) + s.slice(24);
+      if (/^[0-9a-fA-F]{32}$/.test(hex)) return uuidTextToBytes(hex.toLowerCase());
+    }
+    if (s.length > 36) return null;
+    const d1 = s.indexOf('-');
+    const d2 = d1 < 0 ? -1 : s.indexOf('-', d1 + 1);
+    const d3 = d2 < 0 ? -1 : s.indexOf('-', d2 + 1);
+    const d4 = d3 < 0 ? -1 : s.indexOf('-', d3 + 1);
+    const d5 = d4 < 0 ? -1 : s.indexOf('-', d4 + 1);
+    if (d4 < 0 || d5 >= 0) return null;
+    const p0 = javaParseHexLong(s, 0, d1);
+    const p1 = javaParseHexLong(s, d1 + 1, d2);
+    const p2 = javaParseHexLong(s, d2 + 1, d3);
+    const p3 = javaParseHexLong(s, d3 + 1, d4);
+    const p4 = javaParseHexLong(s, d4 + 1, s.length);
+    if (p0 == null || p1 == null || p2 == null || p3 == null || p4 == null) return null;
+    const most = ((p0 & 0xffffffffn) << 32n) | ((p1 & 0xffffn) << 16n) | (p2 & 0xffffn);
+    const least = ((p3 & 0xffffn) << 48n) | (p4 & 0xffffffffffffn);
+    const out = new Uint8Array(16);
+    for (let i = 0; i < 8; i++) {
+      out[i] = Number((most >> BigInt(56 - i * 8)) & 0xffn);
+      out[8 + i] = Number((least >> BigInt(56 - i * 8)) & 0xffn);
+    }
+    return out.buffer;
   }
 
   // 精简 MD5（RFC 1321），仅用于 UUID v3 派生
@@ -204,7 +291,7 @@
     if (!root) return map;
     const walk = (group) => {
       for (const entry of group.entries || []) {
-        const id = customData(entry, FIELD_ID) || String(entry.uuid);
+        const id = entryId(entry);
         const bins = new Map();
         for (const [name, bin] of entry.binaries || []) {
           const val = bin && typeof bin === 'object' && 'hash' in bin && 'value' in bin ? bin.value : bin;
@@ -672,7 +759,7 @@
       : (entry.times && entry.times.creationTime ? entry.times.creationTime.getTime() : Date.now());
 
     const item = {
-      id: customData(entry, FIELD_ID) || entryUuidHex(entry),
+      id: entryId(entry),
       type,
       title: title || '未命名',
       favorite: customData(entry, FIELD_FAVORITE) === '1',
@@ -703,6 +790,17 @@
     const id = base + '#' + n;
     used.add(id);
     return id;
+  }
+
+  /**
+   * 外部 KDBX 条目 id：PV_Id 非空白用 PV_Id，否则用小写 hex UUID。
+   * 对齐 Android KdbxVault.entryToItem：`pv(FIELD_ID).ifBlank { entry.uuid.toString() }`（Kotlin isBlank，不含 BOM）。
+   * decode 与二进制映射（collectBinariesFromDb）必须共用这一规则，否则无 PV_Id 条目的图片/附件取不到、重编码丢失。
+   */
+  function entryId(entry) {
+    const raw = customData(entry, FIELD_ID);
+    if (raw && !kotlinBlank(raw)) return raw;
+    return entryUuidHex(entry);
   }
 
   /** 外部 KDBX 条目 UUID → 小写 hex 文本，与 Android 端 UUID.toString() 一致（旧版用 base64 导致跨端 id 不一致） */

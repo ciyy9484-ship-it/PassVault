@@ -1,3 +1,32 @@
+# PassVault v1.17.95
+
+第 102 轮：旧配置类型异常不再导致 App 启动闪退（Android 修复）＋ 外部 KDBX 条目 id 跨端对齐（扩展 0.4.71 修复，新增共享向量回归）。
+
+## 修复
+
+- **旧配置/损坏配置类型不匹配导致 App 启动闪退（第 102 轮，B 类别 6 存储与权限异常 + E 旧配置字段缺失默认值）**：真机 16384 v1.17.94 复现（两次）：`pv_prefs.xml` 中 `theme_color` 存成 int 时 `App.init` → `Prefs.themeColor` 的 `getString` 抛 `ClassCastException: Integer cannot be cast to String`，`MainActivity.onCreate` 直接 FATAL 闪退、无法进入 App（logcat：`Prefs.themeColor(Prefs.kt:268) ← App.init(App.kt:208) ← MainActivity.onCreate(MainActivity.kt:40)`）。`Prefs` 读取层新增 `sStr`/`sStrOrNull`/`sBool`/`sInt`/`sLong` 统一捕获 `ClassCastException` 回退默认值，31 处 `getXxx` 读取全部收口（含 `clipSensitiveTagFrom`）。
+
+## 测试
+
+- 新增共享向量 `interop/kdbx-id-uuid-cases.json`（21 条，期望来自 JDK 21 实测）、`interop/kdbx-id-cases.kdbx` + `kdbx-id-expected.json`、`interop/kdbx-id-bin.kdbx` + `kdbx-id-bin-expected.json`；扩展 `kdbx-roundtrip` [21] 与 Android `CrossEndKdbxIdTest`（2 项）同读。
+- 新增 `PrefsTypeSafeTest`（2 项）：类型不匹配全部回退默认值、正常类型仍正确读取；Android 全量 532 → 536 项 0 失败；扩展 `kdbx-roundtrip` 303 → 338、全量 1882 → 1917 项 0 失败。
+- 反向验证：回退 `Prefs.kt` → `PrefsTypeSafeTest` 抛 `ClassCastException: Integer cannot be cast to String`；恢复后全绿。
+
+# PassVault v0.4.71
+
+第 102 轮：外部 KDBX 条目 id 跨端对齐（无 PV_Id 外部条目二进制映射、空白 PV_Id、item.id→uuid 映射）。
+
+## 修复
+
+- **无 PV_Id 外部条目的二进制映射 key 仍为 base64（第 102 轮，A 跨端对比 E 外部 KeePass 库 id 对齐）**：`collectBinariesFromDb` 的 `customData(entry, FIELD_ID) || String(entry.uuid)` 在无 PV_Id 时得到 kdbxweb 的 base64 UUID，与 decode 的 `item.id`（小写 hex UUID）不一致 → `readBinaries` 取不到（popup 显示图片未找到二进制）、`encode(baseKdbx)` 重编码时 `sourceBinaries.get(item.id)` 不命中，外部库笔记的图片/附件二进制全部丢失（Android 端保留）；现 decode 与二进制映射共用 `entryId(entry)`。
+- **空白 PV_Id 回退与 Android 对齐（同子项）**：`entryId` 用 `kotlinBlank` 判定，纯空白 PV_Id 回退小写 hex UUID（与 Android `pv(FIELD_ID).ifBlank { entry.uuid.toString() }` 一致）。
+- **item.id → entry uuid 复刻 Android `UUID.fromString`（同子项）**：`uuidForItemId` 去掉 `trim()`，按 Android 15 targetSdk≥34 的 `fromStringCurrentJava` 解析（严格 36 字符 / 宽松 len≤36 恰 4 个 `-` 分段，如 `1-1-1-1-1` → `00000001-0001-0001-0001-000000000001`），失败才 MD5（`javaUtf8Bytes` 对齐 Java UTF-8 孤立代理 → `?`）。
+
+## 测试
+
+- `kdbx-roundtrip` 新增 [21] 共享向量（读 `interop/kdbx-id-*`）：uuid 映射 21 条 + decode id 3 条 + 无 PV_Id note 二进制（readBinaries 按 item.id 命中、重编码保留 `img-img1`/`att-att1:file.txt`）；303 → 338 项、全量 1882 → 1917 项 0 失败。
+- 反向验证：临时回退 `src/lib/kdbx.js` → `uuidForItemId("1-1-1-1-1")` 断言失败（实际 `cabc94a3-…` ≠ `00000001-0001-0001-0001-000000000001`）；恢复后全绿。
+
 # PassVault v1.17.94
 
 第 101 轮：清空本机数据与在途同步/偏好写入并发两端对齐 —— 清空后不再被在途同步/导入/改同步密码写回同步库密码，清空同步落盘且不残留剪贴板记录（Android 修复；扩展清空时取消剪贴板清除 alarm，行为对齐）。

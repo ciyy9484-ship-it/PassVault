@@ -1,0 +1,31 @@
+{
+  "comment": "无 PV_Id 外部 note 条目带 img-/att- 二进制：decode item.id 必须是 hex UUID，readBinaries/encode(baseKdbx) 按 item.id 命中并保留二进制",
+  "password": "kdbx-compat-pw-2026",
+  "kdbx": "kdbx-id-bin.kdbx",
+  "itemId": "d36d2f9f-3a12-f3ae-c99f-6ed47d7bac17",
+  "binaries": [
+    "img-img1",
+    "att-att1:file.txt"
+  ],
+  "imgBytes": [
+    137,
+    80,
+    78,
+    71,
+    13,
+    10,
+    26,
+    10,
+    1,
+    2,
+    3,
+    4
+  ],
+  "attBytes": [
+    65,
+    66,
+    67,
+    68,
+    69
+  ]
+}

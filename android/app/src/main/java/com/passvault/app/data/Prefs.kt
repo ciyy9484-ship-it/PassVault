@@ -46,23 +46,40 @@ object Prefs {
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
-    fun davUrl(ctx: Context) = sp(ctx).getString(K_DAV_URL, "") ?: ""
-    fun davUser(ctx: Context) = sp(ctx).getString(K_DAV_USER, "") ?: ""
-    fun davDir(ctx: Context) = sp(ctx).getString(K_DAV_DIR, "passvault") ?: "passvault"
-    fun autosync(ctx: Context) = sp(ctx).getBoolean(K_AUTOSYNC, true)
-    fun blockCapture(ctx: Context) = sp(ctx).getBoolean(K_BLOCK_CAPTURE, true)
-    fun biometric(ctx: Context) = sp(ctx).getBoolean(K_BIOMETRIC, false)
-    fun bioBlob(ctx: Context): String? = sp(ctx).getString(K_BIO_BLOB, null)
-    fun lockMin(ctx: Context) = sp(ctx).getInt(K_LOCK_MIN, 5)
+    // 旧配置/损坏/迁移残留可能让同一个 key 存成别的类型：SharedPreferences.getXxx 会抛 ClassCastException
+    // （v1.17.94 真机复现：theme_color 为 int 时 App.init 启动闪退）。读取层统一捕获并回退默认值。
+    private fun sStr(sp: SharedPreferences, key: String, def: String): String =
+        try { sp.getString(key, def) ?: def } catch (_: ClassCastException) { def }
+
+    private fun sStrOrNull(sp: SharedPreferences, key: String): String? =
+        try { sp.getString(key, null) } catch (_: ClassCastException) { null }
+
+    private fun sBool(sp: SharedPreferences, key: String, def: Boolean): Boolean =
+        try { sp.getBoolean(key, def) } catch (_: ClassCastException) { def }
+
+    private fun sInt(sp: SharedPreferences, key: String, def: Int): Int =
+        try { sp.getInt(key, def) } catch (_: ClassCastException) { def }
+
+    private fun sLong(sp: SharedPreferences, key: String, def: Long): Long =
+        try { sp.getLong(key, def) } catch (_: ClassCastException) { def }
+
+    fun davUrl(ctx: Context) = sStr(sp(ctx), K_DAV_URL, "")
+    fun davUser(ctx: Context) = sStr(sp(ctx), K_DAV_USER, "")
+    fun davDir(ctx: Context) = sStr(sp(ctx), K_DAV_DIR, "passvault")
+    fun autosync(ctx: Context) = sBool(sp(ctx), K_AUTOSYNC, true)
+    fun blockCapture(ctx: Context) = sBool(sp(ctx), K_BLOCK_CAPTURE, true)
+    fun biometric(ctx: Context) = sBool(sp(ctx), K_BIOMETRIC, false)
+    fun bioBlob(ctx: Context): String? = sStrOrNull(sp(ctx), K_BIO_BLOB)
+    fun lockMin(ctx: Context) = sInt(sp(ctx), K_LOCK_MIN, 5)
 
     internal fun noteSort(ctx: Context): NoteSort =
-        NoteSort.entries.firstOrNull { it.name == sp(ctx).getString("note_sort", null) } ?: NoteSort.Manual
+        NoteSort.entries.firstOrNull { it.name == sStrOrNull(sp(ctx), "note_sort") } ?: NoteSort.Manual
 
     internal fun setNoteSort(ctx: Context, sort: NoteSort) =
         sp(ctx).edit().putString("note_sort", sort.name).apply()
 
     internal fun passwordSort(ctx: Context): PasswordSort =
-        PasswordSort.entries.firstOrNull { it.name == sp(ctx).getString(K_PASSWORD_SORT, null) } ?: PasswordSort.Title
+        PasswordSort.entries.firstOrNull { it.name == sStrOrNull(sp(ctx), K_PASSWORD_SORT) } ?: PasswordSort.Title
 
     internal fun setPasswordSort(ctx: Context, sort: PasswordSort) =
         sp(ctx).edit().putString(K_PASSWORD_SORT, sort.name).apply()
@@ -72,7 +89,7 @@ object Prefs {
 
     /** 左侧标签栏的自定义顺序（标签名 JSON 数组）；没保存过或解析失败返回空 */
     fun tagOrder(ctx: Context): List<String> {
-        val raw = sp(ctx).getString(K_TAG_ORDER, null) ?: return emptyList()
+        val raw = sStrOrNull(sp(ctx), K_TAG_ORDER) ?: return emptyList()
         return runCatching { Json.decodeFromString(ListSerializer(String.serializer()), raw) }
             .getOrDefault(emptyList())
             .let { cleanTagOrder(it) }
@@ -85,7 +102,7 @@ object Prefs {
 
     /** 剪贴板里敏感内容的自动清除秒数（可选 15 / 30 / 45 / 90，默认 45） */
     fun clipClearSec(ctx: Context): Int =
-        ClipClear.clearSec(sp(ctx).getInt(K_CLIP_CLEAR_SEC, ClipClear.DEFAULT_SEC))
+        ClipClear.clearSec(sInt(sp(ctx), K_CLIP_CLEAR_SEC, ClipClear.DEFAULT_SEC))
 
     fun setClipClearSec(ctx: Context, sec: Int) =
         sp(ctx).edit().putInt(K_CLIP_CLEAR_SEC, ClipClear.clearSec(sec)).apply()
@@ -98,13 +115,13 @@ object Prefs {
 
     fun setClipSensitiveTag(ctx: Context, on: Boolean) = setClipSensitiveTagTo(sp(ctx), on)
 
-    internal fun clipSensitiveTagFrom(sp: SharedPreferences): Boolean = sp.getBoolean(K_CLIP_SENSITIVE, false)
+    internal fun clipSensitiveTagFrom(sp: SharedPreferences): Boolean = sBool(sp, K_CLIP_SENSITIVE, false)
 
     internal fun setClipSensitiveTagTo(sp: SharedPreferences, on: Boolean) =
         sp.edit().putBoolean(K_CLIP_SENSITIVE, on).apply()
 
     /** 待清除的敏感剪贴板触发时刻（SystemClock.elapsedRealtime 毫秒，0=无记录） */
-    fun clipPendingUntil(ctx: Context): Long = sp(ctx).getLong(K_CLIP_PENDING, 0L)
+    fun clipPendingUntil(ctx: Context): Long = sLong(sp(ctx), K_CLIP_PENDING, 0L)
 
     fun setClipPendingUntil(ctx: Context, v: Long) = sp(ctx).edit().putLong(K_CLIP_PENDING, v).apply()
 
@@ -144,7 +161,7 @@ object Prefs {
     fun hasDavPass(ctx: Context): Boolean = sp(ctx).contains(K_DAV_PASS)
 
     fun davPass(ctx: Context): String? {
-        val b64 = sp(ctx).getString(K_DAV_PASS, null) ?: return null
+        val b64 = sStrOrNull(sp(ctx), K_DAV_PASS) ?: return null
         return try {
             String(KeystoreBox.unwrap(Base64.decode(b64, Base64.DEFAULT)), Charsets.UTF_8)
         } catch (e: Exception) {
@@ -165,7 +182,7 @@ object Prefs {
 
     /** 同步库密码：所有设备共用，用来加解密 WebDAV 上的 KDBX；与本地主密码分开 */
     fun syncPass(ctx: Context): String? {
-        val b64 = sp(ctx).getString(K_SYNC_PASS, null) ?: return null
+        val b64 = sStrOrNull(sp(ctx), K_SYNC_PASS) ?: return null
         return try {
             String(KeystoreBox.unwrap(Base64.decode(b64, Base64.DEFAULT)), Charsets.UTF_8)
         } catch (e: Exception) {
@@ -198,7 +215,7 @@ object Prefs {
     fun setLockMin(ctx: Context, v: Int) = sp(ctx).edit().putInt(K_LOCK_MIN, v).apply()
 
     /** 主密码失败计数与冷却截止时间（单调时钟毫秒），用于阻挡在线暴力尝试 */
-    fun unlockFails(ctx: Context) = sp(ctx).getInt(K_UNLOCK_FAILS, 0)
+    fun unlockFails(ctx: Context) = sInt(sp(ctx), K_UNLOCK_FAILS, 0)
     fun setUnlockFails(ctx: Context, v: Int) = sp(ctx).edit().putInt(K_UNLOCK_FAILS, v).apply()
 
     /**
@@ -206,7 +223,7 @@ object Prefs {
      * 旧版存墙钟截止时间（~1.7e12，远大于单调时钟值）：读取时迁移为单调时钟（只接受剩余 ≤60s），其余丢弃。
      */
     fun unlockUntil(ctx: Context): Long {
-        val raw = sp(ctx).getLong(K_UNLOCK_UNTIL, 0L)
+        val raw = sLong(sp(ctx), K_UNLOCK_UNTIL, 0L)
         if (raw <= 0L) return 0L
         val monoNow = android.os.SystemClock.elapsedRealtime()
         if (raw > monoNow + UnlockCooldown.MAX_MS) {
@@ -220,23 +237,23 @@ object Prefs {
     fun setUnlockUntil(ctx: Context, v: Long) = sp(ctx).edit().putLong(K_UNLOCK_UNTIL, v).apply()
 
     /** 是否允许向第三方图标服务查询条目域名（默认关闭，避免泄露资产清单） */
-    fun onlineIcons(ctx: Context) = sp(ctx).getBoolean(K_ONLINE_ICONS, false)
+    fun onlineIcons(ctx: Context) = sBool(sp(ctx), K_ONLINE_ICONS, false)
     fun setOnlineIcons(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_ONLINE_ICONS, v).apply()
 
     // ---------- 自动填充与输入法内联建议 ----------
 
     /** 是否响应系统自动填充请求（默认开启） */
-    fun autofillEnabled(ctx: Context) = sp(ctx).getBoolean(K_AUTOFILL_ENABLED, true)
+    fun autofillEnabled(ctx: Context) = sBool(sp(ctx), K_AUTOFILL_ENABLED, true)
     fun setAutofillEnabled(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_AUTOFILL_ENABLED, v).apply()
 
     /** 是否向支持内联建议的输入法（Android 11+，如 CJIME）返回候选栏内联建议（默认开启） */
-    fun autofillInline(ctx: Context) = sp(ctx).getBoolean(K_AUTOFILL_INLINE, true)
+    fun autofillInline(ctx: Context) = sBool(sp(ctx), K_AUTOFILL_INLINE, true)
     fun setAutofillInline(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_AUTOFILL_INLINE, v).apply()
 
     // 网页保存需要单独授权，升级后不改变原有自动填充行为。
-    fun browserSave(ctx: Context) = sp(ctx).getBoolean(K_BROWSER_SAVE, false)
+    fun browserSave(ctx: Context) = sBool(sp(ctx), K_BROWSER_SAVE, false)
     fun setBrowserSave(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_BROWSER_SAVE, v).apply()
-    fun browserUpdate(ctx: Context) = sp(ctx).getBoolean(K_BROWSER_UPDATE, false)
+    fun browserUpdate(ctx: Context) = sBool(sp(ctx), K_BROWSER_UPDATE, false)
     fun setBrowserUpdate(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean(K_BROWSER_UPDATE, v).apply()
 
     /**
@@ -245,7 +262,7 @@ object Prefs {
      * 是否仍一致由 BrowserTrust 负责（fail closed）。
      */
     fun trustedBrowsers(ctx: Context): Map<String, Set<String>> {
-        val raw = sp(ctx).getString(K_TRUSTED_BROWSERS, null) ?: return emptyMap()
+        val raw = sStrOrNull(sp(ctx), K_TRUSTED_BROWSERS) ?: return emptyMap()
         return runCatching {
             Json.decodeFromString(
                 MapSerializer(String.serializer(), ListSerializer(String.serializer())),
@@ -265,29 +282,29 @@ object Prefs {
     // ---------- 外观 ----------
 
     /** 颜色主题 id（取值见 ui.AppThemes）；空/未知时由 AppThemes.of 回退到默认主题 */
-    fun themeColor(ctx: Context) = sp(ctx).getString(K_THEME_COLOR, "") ?: ""
+    fun themeColor(ctx: Context) = sStr(sp(ctx), K_THEME_COLOR, "")
 
     fun setThemeColor(ctx: Context, id: String) = sp(ctx).edit().putString(K_THEME_COLOR, id).apply()
 
     /** 深浅模式：system / light / dark（取值见 ui.ThemeMode） */
-    fun themeMode(ctx: Context) = sp(ctx).getString(K_THEME_MODE, "") ?: ""
+    fun themeMode(ctx: Context) = sStr(sp(ctx), K_THEME_MODE, "")
 
     fun setThemeMode(ctx: Context, mode: String) = sp(ctx).edit().putString(K_THEME_MODE, mode).apply()
 
     /** 应用图标 id（取值见 LauncherIcons）；空/未知时回退默认图标 */
-    fun appIcon(ctx: Context) = sp(ctx).getString(K_APP_ICON, "") ?: ""
+    fun appIcon(ctx: Context) = sStr(sp(ctx), K_APP_ICON, "")
 
     fun setAppIcon(ctx: Context, id: String) = sp(ctx).edit().putString(K_APP_ICON, id).apply()
 
     // ---------- Bitwarden 会话 ----------
     // 只保存服务器/邮箱/设备号与经 Keystore 包裹的会话材料；主密码永不落盘。
 
-    fun bwServer(ctx: Context) = sp(ctx).getString(K_BW_SERVER, "") ?: ""
-    fun bwEmail(ctx: Context) = sp(ctx).getString(K_BW_EMAIL, "") ?: ""
+    fun bwServer(ctx: Context) = sStr(sp(ctx), K_BW_SERVER, "")
+    fun bwEmail(ctx: Context) = sStr(sp(ctx), K_BW_EMAIL, "")
 
     /** 设备号：首次读取时生成并持久化，用于 Bitwarden 识别同一设备 */
     fun bwDevice(ctx: Context): String {
-        val existing = sp(ctx).getString(K_BW_DEVICE, null)
+        val existing = sStrOrNull(sp(ctx), K_BW_DEVICE)
         if (!existing.isNullOrBlank()) return existing
         val id = java.util.UUID.randomUUID().toString()
         sp(ctx).edit().putString(K_BW_DEVICE, id).apply()
@@ -303,7 +320,7 @@ object Prefs {
 
     /** 用户密钥（64B：enc32+mac32），Keystore 包裹保存；保存后可免主密码重新拉取 */
     fun bwUserKey(ctx: Context): ByteArray? {
-        val b64 = sp(ctx).getString(K_BW_USERKEY, null) ?: return null
+        val b64 = sStrOrNull(sp(ctx), K_BW_USERKEY) ?: return null
         return try {
             KeystoreBox.unwrap(Base64.decode(b64, Base64.DEFAULT))
         } catch (_: Exception) {
@@ -319,7 +336,7 @@ object Prefs {
     }
 
     fun bwRefresh(ctx: Context): String? {
-        val b64 = sp(ctx).getString(K_BW_REFRESH, null) ?: return null
+        val b64 = sStrOrNull(sp(ctx), K_BW_REFRESH) ?: return null
         return try {
             String(KeystoreBox.unwrap(Base64.decode(b64, Base64.DEFAULT)), Charsets.UTF_8)
         } catch (_: Exception) {
