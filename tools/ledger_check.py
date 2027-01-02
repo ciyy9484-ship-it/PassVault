@@ -554,15 +554,22 @@ def check_realistic_scale(text):
     if CUR < 104:  # 从第 104 轮开始要求（题库换库是第 103 轮之后）
         return problems
 
-    # 找最近一次「真实规模」记录：覆盖记录或已排查无问题里出现规模关键词
-    scale_kw = re.compile(r"1339|2000 条|真实规模|大库")
+    # 找最近一次「真实规模」记录。
+    # 注意：不能只匹配「2000 条」——历史上第 48/68 轮的「扩展 2000 条库复测」是扩展侧的
+    # 窄口径基准，不是设备上的真实规模库，用它会让校验永远通过。必须匹配明确的规模标记。
+    # 只认「性能基线」表里的记录 —— 这是大库实测的固定落点。
+    # 不认覆盖记录/已排查无问题里的顺带提及：那些只是「用大库跑了个小测试」，
+    # 不等于做了完整的六项性能检查（冷启动/内存/滚动/搜索/文件夹/同步）。
+    scale_kw = re.compile(r"1339 项|真实规模库|rv2000|2000 条导入")
     last = 0
-    for sec in ("覆盖记录", "已排查无问题", "性能基线"):
-        for line, cells in section_rows(text, sec):
-            if scale_kw.search(line):
-                m = re.search(r"第\s*(\d+)\s*轮", line)
-                if m:
-                    last = max(last, int(m.group(1)))
+    for line, cells in section_rows(text, "性能基线"):
+        if not scale_kw.search(line):
+            continue
+        m = re.search(r"第\s*(\d+)\s*轮", line)
+        # 性能基线行可能写「第 104 轮后」或「（第 104 轮…）」；取所有轮次号里最大的
+        nums = [int(x) for x in re.findall(r"第\s*(\d+)\s*轮", line)]
+        if nums:
+            last = max(last, max(nums))
     if last == 0:
         problems.append("从未做过「真实规模测试」（1339 项大库 / 2000 条），"
                         "或做了但没写进台账——请按提示词「三之二」节执行并记录")
