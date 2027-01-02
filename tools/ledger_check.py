@@ -186,7 +186,10 @@ def build_backlog(text):
         #   20+age ✅ 已验（正常）
         #   +200  近 3 轮刚做过（压后，防同项连续回炉）
         if state == "⬜":
-            score, label, pri = 0, "⬜未覆盖", 0
+            if blocked:
+                score, label, pri = 300, "⬜未覆盖(blocked)", 0
+            else:
+                score, label, pri = 0, "⬜未覆盖", 0
         elif hang and not blocked:
             score, label, pri = 2, "◐悬挂待收口", 1
         elif state == "◐":
