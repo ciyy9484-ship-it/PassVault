@@ -273,9 +273,11 @@ internal object AutofillMatcher {
     )
 
     internal fun normalizeDomain(raw: String?): String? {
-        // 与浏览器 URL 解析口径一致：解析前去掉 ASCII 制表符与换行（WHATWG 同款预处理）
+        // 与浏览器 URL 解析口径一致：解析前去掉 ASCII 制表符与换行（WHATWG 同款预处理），
+        // 并剥离末尾 C0 控制符/空格（WHATWG：strip leading/trailing C0 control or space；开头已由 jsTrim 处理）
         val text = raw?.let { jsTrim(it) }
             ?.filterNot { it == '\t' || it == '\n' || it == '\r' }
+            ?.trimEnd { it <= ' ' }
             ?.takeIf { it.isNotEmpty() } ?: return null
         if (text.startsWith("androidapp://", ignoreCase = true)) return null
         // 与浏览器 URL 解析口径一致：只取主机部分，忽略 scheme/路径/查询/片段/端口；
@@ -284,14 +286,12 @@ internal object AutofillMatcher {
         val scheme = rawScheme.lowercase(Locale.ROOT).takeIf { s ->
             s.isNotEmpty() && s[0] in 'a'..'z' && s.all { it in 'a'..'z' || it in '0'..'9' || it == '+' || it == '-' || it == '.' }
         }
-        val body = when {
-            scheme != null -> text.substringAfter("://")
-            text.startsWith("//") -> text.trimStart('/')
-            else -> text
-        }
-        // 特殊 scheme 下浏览器把反斜杠当路径分隔符（与正斜杠同义）
-        var authority = body.substringBefore('#').substringBefore('?').substringBefore('/')
-        if (scheme == null || scheme in SPECIAL_SCHEMES) authority = authority.substringBefore('\\')
+        // 无 scheme 时浏览器补 https（特殊 scheme）；特殊 scheme 下反斜杠与正斜杠同为路径分隔符，开头的连续分隔符跳过
+        val special = scheme == null || scheme in SPECIAL_SCHEMES
+        val body = if (scheme != null) text.substringAfter("://") else text
+        val authoritySource = if (special) body.trimStart('/', '\\') else body
+        var authority = authoritySource.substringBefore('#').substringBefore('?').substringBefore('/')
+        if (special) authority = authority.substringBefore('\\')
         val at = authority.lastIndexOf('@')
         // user@example.com 这类邮箱 / 带 userinfo 的地址不是域名，不能把 @ 后面的部分当站点；
         // https://@example.com 空 userinfo 仍按站点处理
@@ -308,12 +308,88 @@ internal object AutofillMatcher {
         }
         val host = percentDecodeHost(if (colon >= 0) hostPort.substring(0, colon) else hostPort) ?: return null
         if (host.isEmpty()) return null
+        // 主机名里的控制字符（C0/C1/DEL）浏览器会百分号编码后由 UTS46 拒绝
+        if (host.any { it < ' ' || it == '\u007f' || it in '\u0080'..'\u009f' }) return null
+        // WHATWG：以数字结尾的主机名走 IPv4 解析（127.1 → 127.0.0.1；256.1 等非法数字串视为无效）
+        if (endsInANumber(host)) return parseIpv4(host) ?: return null
         // 非 ASCII 域名（如 例子.测试 / 全角句号 例子。测试）统一转 punycode，与浏览器上报的 webDomain 及扩展端保存值对齐；
         // 非法主机名（下划线等）保持原文
         val ascii = runCatching { IDN.toASCII(host) }.getOrDefault(host)
+        // WHATWG forbidden domain code point：控制符/空格/% 等（IDN 映射可能引入，如 NBSP → 空格）
+        if (ascii.any { it in FORBIDDEN_HOST_CHARS || it < ' ' || it == '\u007f' || it == '%' }) return null
+        // 全角数字经 IDN 映射成 ASCII 后也可能变成 IPv4 字面量（１２７.１ → 127.0.0.1）
+        if (endsInANumber(ascii)) return parseIpv4(ascii) ?: return null
         val clean = ascii.trimEnd('.').lowercase(Locale.ROOT).removePrefix("www.").trimEnd('.')
         if (clean.isEmpty() || !clean.contains('.')) return null
         return clean
+    }
+
+    // WHATWG "ends in a number"：最后一段是纯 ASCII 数字，或 0x/0X 后跟纯十六进制数字
+    private fun endsInANumber(host: String): Boolean {
+        val parts = host.split('.').toMutableList()
+        if (parts.last().isEmpty()) {
+            if (parts.size == 1) return false
+            parts.removeAt(parts.size - 1)
+        }
+        val last = parts.last()
+        if (last.isNotEmpty() && last.all { it in '0'..'9' }) return true
+        if (last.length >= 2 && last[0] == '0' && (last[1] == 'x' || last[1] == 'X')) {
+            return last.substring(2).all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+        }
+        return false
+    }
+
+    // WHATWG IPv4 parser：支持十进制/八进制（前导 0）/十六进制（0x）简写，最后一段可覆盖剩余字节
+    private fun parseIpv4(host: String): String? {
+        val parts = host.split('.').toMutableList()
+        if (parts.last().isEmpty()) {
+            if (parts.size == 1) return null
+            parts.removeAt(parts.size - 1)
+        }
+        if (parts.size > 4) return null
+        val numbers = ArrayList<Long>()
+        for (rawPart in parts) {
+            if (rawPart.isEmpty()) return null
+            var part = rawPart
+            var radix = 10
+            if (part.length >= 2 && part[0] == '0' && (part[1] == 'x' || part[1] == 'X')) {
+                radix = 16
+                part = part.substring(2)
+            } else if (part.length >= 2 && part[0] == '0') {
+                radix = 8
+                part = part.substring(1)
+            }
+            if (part.isEmpty()) {
+                numbers.add(0)
+                continue
+            }
+            var value = 0L
+            for (ch in part) {
+                val digit = when (ch) {
+                    in '0'..'9' -> ch - '0'
+                    in 'a'..'f' -> ch - 'a' + 10
+                    in 'A'..'F' -> ch - 'A' + 10
+                    else -> -1
+                }
+                if (digit < 0 || digit >= radix) return null
+                value = value * radix + digit
+                if (value > 0xFFFFFFFFL) return null
+            }
+            numbers.add(value)
+        }
+        if (numbers.size > 1 && numbers.subList(0, numbers.size - 1).any { it > 255 }) return null
+        val maxLast = when (numbers.size) {
+            1 -> 0x100000000L
+            2 -> 0x1000000L
+            3 -> 0x10000L
+            else -> 0x100L
+        }
+        if (numbers.last() >= maxLast) return null
+        var ipv4 = numbers.last()
+        for (i in 0 until numbers.size - 1) {
+            ipv4 += numbers[i] shl (8 * (3 - i))
+        }
+        return "${(ipv4 shr 24) and 0xFF}.${(ipv4 shr 16) and 0xFF}.${(ipv4 shr 8) and 0xFF}.${ipv4 and 0xFF}"
     }
 
     /** 按 WHATWG URL 口径解码主机名里的百分号编码；解码后含禁用字符或编码非法时视为解析失败 */

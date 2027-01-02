@@ -1,3 +1,15 @@
+# PassVault v1.17.103
+
+第 124 轮：自动填充域名匹配对齐浏览器 WHATWG URL 解析（IPv4 简写 / 反斜杠前导 / 控制字符，共享向量 78 → 114）。
+
+## 修复
+
+- **Android normalizeDomain 与浏览器/扩展不一致（第 124 轮，跨端对比发现）**：`AutofillMatcher.normalizeDomain` 未按 WHATWG URL 解析处理主机名——① IPv4 简写（`127.1`、`0x7f.1`、`2130706433`、`0177.0.0.1`、`127.000.000.001`）扩展/浏览器解析为 `127.0.0.1`，Android 原样保留（`2130706433` 直接丢弃），保存 URL 为简写的条目在 Chromium（webDomain 上报 `127.0.0.1`）匹配不到；② 无 scheme/特殊 scheme 下开头反斜杠（`\example.com`）扩展解析为 `example.com`，Android 丢弃；③ 主机名中 C0/C1 控制字符扩展按解析失败返回 null，Android 原样保留（`exa\u0001mple.com`）。修复：复刻 WHATWG IPv4 parser（十进制/八进制/0x 十六进制、末尾段覆盖剩余字节、`ends in a number` 非法数字串判无效）与两次 ends-in-a-number 检查（IDN 映射前后）；解析前剥离末尾 C0 控制符/空格；特殊 scheme 下开头的 `/` 与 `\` 都当分隔符跳过；主机名控制符（C0/C1/DEL）与 IDN 后 forbidden domain code point（含 `%`）判无效。IDN 差异（`faß.de` → 扩展 `xn--fa-hia.de` vs Android `fass.de`、emoji 域名）需 UTS46 映射，仍记未修候选。
+
+## 测试
+
+- 共享向量 `interop/match-cases.json` normalize 78 → 114 条（新增 36 条：IPv4 简写/进制/越界、反斜杠前导、控制字符、NBSP 等），两端同读；修前红：`normalizeDomain("127.1") expected:<127.[0.0.]1> but was:<127.[]1>`（AutofillLogicTest 失败）；反向验证回退修复再红；修后 Android 全量 549 项 0 失败、扩展 edge-cases 347 项 0 失败。
+
 # PassVault v0.4.79
 
 第 122 轮：扩展解锁失败冷却对齐 Android（连续 5 次主密码错误冷却 30 秒，解锁成功清零）。
