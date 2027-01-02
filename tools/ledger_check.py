@@ -539,6 +539,81 @@ def check_commits(text):
     return problems
 
 
+def check_reverse_acceptance(text):
+    """反向验收（R1–R8）：每轮至少 3 项，且要能看出是哪几项。
+
+    背景：100+ 轮所有验收都是正向的（证明「做的能用」），没有任何机制证明
+    「没做到的会被发现」。时间伪造、坏行、证据路径不存在全是事后被外部查出。
+    这里要求覆盖记录的结果列写明做了哪几项 R（如 `R1,R4,R5`）。
+    """
+    problems = []
+    CUR = 0
+    for line, cells in section_rows(text, "覆盖记录"):
+        m = re.match(r"第\s*(\d+)\s*轮", cells[1] if len(cells) > 1 else "")
+        if m:
+            CUR = max(CUR, int(m.group(1)))
+    if CUR < 109:  # 从第 109 轮起要求（规则新增于第 108 轮后）
+        return problems
+
+    missing = []
+    for line, cells in section_rows(text, "覆盖记录"):
+        m = re.match(r"第\s*(\d+)\s*轮", cells[1] if len(cells) > 1 else "")
+        if not m:
+            continue
+        rnd = int(m.group(1))
+        if rnd < 109:
+            continue
+        result = cells[-1]
+        found = set(re.findall(r"\bR([1-8])\b", result))
+        if len(found) < 3:
+            missing.append("第 %d 轮只记录了 %d 项反向验收（%s），要求 ≥3"
+                           % (rnd, len(found), ",".join(sorted("R" + x for x in found)) or "无"))
+    if missing:
+        problems.extend(missing[:5])
+        if len(missing) > 5:
+            problems.append("…还有 %d 轮缺反向验收记录" % (len(missing) - 5))
+    return problems
+
+
+def check_user_perspective(text):
+    """用户视角交付标准（U1–U6）：每轮至少 1 项，一个季度内 6 项全覆盖。
+
+    正文字段（U1 数据不丢 / U2 升级不坏 / U3 操作步骤 / U4 错误提示 / U5 多设备 / U6 隐私）。
+    """
+    problems = []
+    CUR = 0
+    for line, cells in section_rows(text, "覆盖记录"):
+        m = re.match(r"第\s*(\d+)\s*轮", cells[1] if len(cells) > 1 else "")
+        if m:
+            CUR = max(CUR, int(m.group(1)))
+    if CUR < 109:
+        return problems
+
+    covered = set()
+    recent_missing = []
+    for line, cells in section_rows(text, "覆盖记录"):
+        m = re.match(r"第\s*(\d+)\s*轮", cells[1] if len(cells) > 1 else "")
+        if not m:
+            continue
+        rnd = int(m.group(1))
+        if rnd < 109:
+            continue
+        result = cells[-1]
+        found = set(re.findall(r"\bU([1-6])\b", result))
+        covered.update(found)
+        if not found:
+            recent_missing.append(rnd)
+    if recent_missing:
+        problems.append("第 %s 轮没有记录用户视角验证（U1–U6 至少 1 项）"
+                        % ",".join(str(x) for x in recent_missing[:5]))
+    # 自然月（按当前月内已跑轮次）覆盖度：粗略用最近 30 轮代替
+    if CUR >= 139:  # 规则生效 30 轮后开始查全覆盖
+        miss = [str(i) for i in range(1, 7) if str(i) not in covered]
+        if miss:
+            problems.append("用户视角 U1–U6 最近 30 轮未覆盖：U%s" % ",U".join(miss))
+    return problems
+
+
 def check_realistic_scale(text):
     """真实规模测试：每 5 轮至少做 1 次，且要留性能基线证据。
 
@@ -750,6 +825,10 @@ def main():
         problems.extend(check_fix_count(text))
         # 12b. 真实规模测试时效
         problems.extend(check_realistic_scale(text))
+        # 12c. 反向验收（R1–R8）
+        problems.extend(check_reverse_acceptance(text))
+        # 12d. 用户视角交付（U1–U6）
+        problems.extend(check_user_perspective(text))
 
     # 13. 轮次记录 vs git tag
     m = re.search(r"## 轮次记录[^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)
