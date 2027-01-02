@@ -884,6 +884,36 @@ class WebDavClientTest {
     }
 
     @Test
+    fun `a connection drop on a non-retryable temporary put is not retried`() {
+        val tmpPuts = java.util.concurrent.atomic.AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.method) {
+                "MKCOL", "COPY", "MOVE" -> MockResponse().setResponseCode(201)
+                "PROPFIND" -> multiStatus("\"v1\"")
+                "PUT" -> if (request.path.orEmpty().contains(".upload-")) {
+                    if (tmpPuts.incrementAndGet() == 1) {
+                        MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                    } else {
+                        MockResponse().setResponseCode(201)
+                    }
+                } else {
+                    MockResponse().setResponseCode(201)
+                }
+                "GET" -> stub(request)
+                "DELETE" -> MockResponse().setResponseCode(204)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        try {
+            client().putKdbx(kdbxStub(), ifMatch = "\"v1\"")
+            fail("临时文件 PUT 连接中断应直接抛出，不重试（对齐扩展 retry=false）")
+        } catch (e: Exception) {
+            assertTrue("消息应含网络错误：${e.message}", (e.message ?: "").contains("网络错误"))
+        }
+        assertEquals("临时文件 PUT 连接中断不重试", 1, tmpPuts.get())
+    }
+
+    @Test
     fun `friendly error messages match shared vectors`() {
         val raw = javaClass.classLoader!!.getResourceAsStream("interop/dav-error-cases.json")
             ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/dav-error-cases.json")

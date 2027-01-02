@@ -251,7 +251,7 @@ class WebDavClient(rawCfg: DavConfig) {
         return "/" + clean.take(80) + if (clean.length > 80) "…" else ""
     }
 
-    /** 执行请求；网络异常或 5xx 重试一次，并记录耗时与状态码 */
+    /** 执行请求；retry=true 时网络异常或 5xx 重试一次，retry=false 不重试任何错误（对齐扩展 webdav.js request） */
     private fun execute(request: Request, action: String, retry: Boolean = true): Response {
         var lastError: Exception? = null
         repeat(2) { attempt ->
@@ -270,7 +270,7 @@ class WebDavClient(rawCfg: DavConfig) {
                 val cost = System.currentTimeMillis() - start
                 AppLog.log("dav", "$action ${request.method} ${shortUrl(request.url.toString())} 网络异常 (${cost}ms)", e)
                 lastError = Exception("网络错误：${e.message ?: e.javaClass.simpleName}", e)
-                if (attempt == 1) throw lastError
+                if (attempt == 1 || !retry) throw lastError
             }
         }
         throw lastError ?: Exception("$action 失败")

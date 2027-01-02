@@ -1,3 +1,16 @@
+# PassVault v1.17.99
+
+第 114 轮：WebDAV retry=false 调用点网络异常不再重试（与扩展对齐）。
+
+## 修复
+
+- **WebDAV retry=false 调用点连接中断仍重试一次（第 114 轮，跨端不一致）**：`WebDavClient.execute` 的 `retry=false` 只跳过 5xx 重试，`IOException` 仍走 `repeat(2)` 重试一次；扩展 `webdav.js request` 在 `opts.retry === false` 时 `attempts = 1` 不重试任何错误。临时文件 PUT / MOVE / COPY / DELETE / 新建 PUT 等非幂等或一次性调用在弱网瞬断时两端行为不一致（Android 重试、扩展直接失败）。改为 `if (attempt == 1 || !retry) throw lastError`。
+
+## 测试
+
+- 新增 `WebDavClientTest` 1 项：临时文件 PUT 首次连接中断（DISCONNECT_AFTER_REQUEST）不重试、抛「网络错误」且请求 1 次；Android 全量 544 → 545 项 0 失败。
+- 反向验证：临时去掉 `|| !retry` → 该项 FAILED（`AssertionError`），恢复后全绿。
+
 # PassVault v1.17.98
 
 第 110 轮：WebDAV 连接配置变化/清除时同步基线未失效导致 P0 数据丢失修复（Android；扩展 0.4.73 同轮对齐）。
