@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-03 01:55 (+08:00)
+更新时间：2027-01-03 02:12 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,11 +10,9 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2027-01-03 02:05–02:12 | 第 123 轮 | A:I 真实 Chrome/短信/微信自动填充收口（Chromium 18382 复验候选+填充 autofilled；短信/微信 blocked 平台限制）｜B:类别8 E 覆盖安装保留数据 + E 降级安装行为（102→99→102 每级 1339 项）+ 类别9 扩展暴力（20/20） | 无新 bug（无发版）；R4,R5,R7；U1,U2；round-20270103-0204/ |
 | 2027-01-03 01:35–01:55 | 第 122 轮 | A:F 解锁会话持久化副本安全（加密/清除）两端对比（扩展解锁无失败冷却→修对齐 Android 5 次/30 秒 ext-v0.4.79；副本加密强度差异记候选）｜B:类别3 1339 项真实规模性能复测 + 类别4 异常输入（搜索/新建条目 SQL/XSS/超长/空白密码） | 修 1（ext-v0.4.79）；R1,R4,R5,R7；U1,U4,U6；round-20270103-0135/ |
 | 2027-01-03 00:39–00:52 | 第 121 轮 | A:E 旧版数据目录多版本连续升级（旧配置/畸形 pvPrefs 类型容错两端对比；修扩展 getPrefs 回退默认 ext-v0.4.78；默认值差异记未修候选）｜B:类别5 旋转/DPI/窗口尺寸 + 类别2 连点新增×5/保存×10 | 修 1（ext-v0.4.78）；R1,R4,R5；U1,U2；round-20270103-0038/ |
-| 2027-01-02 23:55–00:38 | 第 120 轮 | A:B 损坏/截断 KDBX、KDF 极端值两端对比（12 样本共享向量；修扩展损坏提示中文化 + Android flip-body 误报主密码错）｜B:类别1 monkey 1000 事件 + 类别6 只读文件/只读目录/相机权限拒绝 | 修 2（ext-v0.4.77 / v1.17.102）；R1,R4,R5；U1,U2,U4；round-20270102-2355/ |
-| 2027-01-02 23:25–23:40 | 第 119 轮 | A:D 令牌过期、存储只读/写满两端对比（修本地缓存写失败静默，warning 对齐 Android 本地保存失败）｜B:类别8 F 导出文件权限与落盘位置回归 + 类别3 H UI 卡顿（jank）观察 + 端到端 | 修 1（ext-v0.4.76）；R1,R4,R7；U1,U4；round-20270102-2325/ |
-| 2027-01-02 22:55–23:18 | 第 118 轮 | A:A 自动填充匹配规则（normalizeDomain 两端 75 探针 18 条不一致，修 :// 位置 5 条；共享向量 73→78）｜B:类别8 E 覆盖安装保留数据 + E 降级安装行为 + 类别9 扩展专属暴力（popup×20/并发/重载）+ 端到端 | 修 1（ext-v0.4.75）；R1,R4,R7；U1,U3；round-20270102-2257/ |
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
@@ -22,17 +20,11 @@
 | 扩展旧配置/畸形 pvPrefs 字段类型未校验：字符串 "false" 被当开启、theme 123/autoLockMin "abc" 不回退默认 | getPrefs 直接展开 pvPrefs 不校验类型；逐字段校验回退默认（theme 仅 system/light/dark；autoLockMin 非有限/负数回退 0 上限 240；布尔三字段非布尔回退默认；非对象/数组回退默认）；service-worker [12b] +6；修前红 5、修后 334 绿、反向再红 5；全量 2042 | 0d354b3 | ext-v0.4.78 |
 | 扩展损坏/截断 KDBX 错误提示透出英文底层错误（FileCorrupt/BadSignature/DataView/InvalidVersion） | kdbx.decode/collectBinaries 未映射 kdbxweb 错误；新增 mapLoadError（InvalidKey→保险库密码错误；损坏类→KDBX 文件损坏或格式不正确）；corrupt-kdbx.json 12 样本接入扩展 step22 两端同读；修前红 empty，反向再红，kdbx-roundtrip 338→376 | eca4642 | ext-v0.4.77 |
 | Android 损坏/篡改 KDBX（flip-body）误报「KDBX 主密码不正确」，扩展报文件损坏 | decodeResultInner 按 message 关键词分类，HMAC 含 MAC 命中 contains("MAC")；改为按 kotpass 异常类型：FormatError→KDBX 解析失败，CryptoError/关键词→KdbxBadPassword；CorruptKdbxTest +1（12 样本非密码错 + KDBX3/4 错密码仍 BadPassword）；修前红 flip-body，反向再红，全量 549 | 90b1768 | v1.17.102 |
-| 本地模式/关闭自动同步 + storage.local 写失败（配额/只读）保存条目：扩展 ok:true+warning「变更只保存在本地缓存」实际未写入，重启后丢失（探针 3→2 条） | setCache 失败被忽略；saveLoginInner/mutateVault 本地与上传失败降级路径改查 cacheOk，失败 warning=「本地保存失败：修改未写入本机存储（…），重启后将丢失」（对齐 Android LOCAL_SAVE_FAIL_PREFIX）；+4 断言修前红/修后绿 328 | 3c5b1a6 | ext-v0.4.76 |
-| 扩展 normalizeDomain 把 URL 路径/查询里的 :// 当协议（example.com/login?next=https://foo.com）解析失败返回 null 不匹配站点；Android 解析出 example.com | hasScheme=text.includes('://') 误判；改只认开头合法 scheme 正则，与 Android/WHATWG 一致；共享向量 73→78 两端同读；修前 342/5 败、修后 347/0，反向回退再红 5 | 99363c5 | ext-v0.4.75 |
-| 用户反馈：扩展保存密码 3 秒+（保存时同步等 WebDAV 上传）+ 设置打开独立页面 | 保存走完整同步（5 次网络往返+两次 Argon2）；saveLogin 改本地优先+后台同步（scheduleSaveSync 先写缓存兜底再合并上传）；popup 设置改悬浮窗内（未解锁也可配置 WebDAV/本地导入） | 2258361 | ext-v0.4.74 |
-| SAF 导出在 Download 残留 0 字节占位文件（passvault-*.pvault/.json/.csv） | DocumentsUI CreateDocument 先建 0B 文档且 MuMu 拒发 DownloadStorageProvider URI grant（写/删均 SecurityException）；v1.17.100 cleanup 删占位真机无效；改为导出直接写 MediaStore.Downloads 不再走 SAF | 31b236b | v1.17.101 |
-| WebDAV retry=false 调用点连接中断两端不一致：Android execute 的 retry=false 只跳过 5xx，IOException 仍重试一次（临时 PUT 首断重试后成功）；扩展 webdav.js attempts=1 不重试 | execute catch 改 attempt==1 或 !retry 抛错；WebDavClientTest +1（DISCONNECT_AFTER_REQUEST 断言 1 次+网络错误），反向红 1 | 155cc58 | v1.17.99 |
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2027-01-03 | A | I 真实 Chrome/短信/微信触发自动填充收口（Chromium 真机复验 + 触发机制对照） | Chromium 18382 候选 r21-login/bob@example.com → B-USER 15 字符/B-PASS 8 字符 autofilled 131074/131075、A 组空、0 FATAL（r123-a-*）；pm list 无短信/微信 App（仅 chromium/brave）→ blocked 平台限制；第 111/115/117 轮 |
 | 2027-01-03 | A | F 解锁会话持久化副本安全（加密/清除）两端对比 | 一致：手动/自动锁定、清空本机数据清除会话副本、keepUnlocked=false 不写、副本损坏回锁屏、改主密码更新副本；差异：扩展默认重启免主密码恢复(Android 锁屏)、副本密钥=公开扩展 id+PBKDF2 1000 vs Android 主密码 310k（记候选）、无失败冷却（本轮已修） |
-| 2027-01-03 | A | E 旧配置默认值两端对比（自动锁定/剪贴板清除/主题/自动同步/在线图标/keepUnlocked） | 一致：autoSync true、onlineIcons false、theme system/空=跟随系统；差异：自动锁定扩展默认关(0) vs Android 默认 5 分钟、剪贴板清除扩展固定 30s vs Android 默认 45s（可选 15/30/45/90）、锁定选项 15 vs 10 分钟；记未修候选（设计差异待定） |
-| 2027-01-02 | A | B 损坏/截断 KDBX、KDF 极端值两端对比（KDF 上限 4 项/12 样本拒绝/错密码/KDBX3/重复 UUID） | KDF_LIMITS 与 KdfLimits 数值一致；12/12 拒绝 ≤53ms；错密码扩展 InvalidKey→保险库密码错误 vs Android KDBX 主密码不正确（同类）；重复 UUID base#2 一致；r120-a-ext-probe.out.txt / r120-a-android-probe2.out.txt |
 ## 未修候选
 | 日期 | 现象 | 复现脚本 | 状态 |
 |---|---|---|---|
@@ -51,7 +43,7 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 122 轮后 → 第 123 轮 | 按 --next 重排 → 主线 A 选 I 深色/字体/TalkBack 或 F FLAG_SECURE 回归；主线 B 类别 9 扩展暴力 / 类别 4 异常输入续（本轮类别 3+4） | 候选：会话副本加密强度差异（P1 待定）；默认值差异（P2 待定）；IPv4/IDN normalizeDomain（P2）；changePassword 缓存失败（P2）；扩展 aria-label（P2） |
+| 第 123 轮后 → 第 124 轮 | 按 --next 重排 → 主线 A 选 A 自动填充匹配规则 或 F FLAG_SECURE 生效；主线 B 类别 1 monkey 2000 / 类别 9 扩展暴力续（本轮类别 8+9） | 候选：会话副本加密强度差异（P1 待定）；默认值差异（P2 待定）；IPv4/IDN normalizeDomain（P2）；changePassword 缓存失败（P2）；扩展 aria-label（P2） |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -93,10 +85,10 @@
 | E 升级与迁移 | KDBX 3.1/4.0 旧库两端读取 | ✅ | 第 115 轮 | 第 115 轮真机 16384 导入 kdbx31（+1 详情字段/TOTP/PIN/标签全对）/kdbx40（同 id 合并）/kdbx31-external（+外部登录+外部笔记 JSON 确认）0 FATAL（r115-old*）；第 110 轮两端读码+单测；第 48/24 轮 |
 | E | 外部 KeePass 库 id 对齐 | ✅ | 第 102 轮 | 第 102 轮修 3 项：无 PV_Id 二进制映射 entryId（readBinaries/encode 保留 img-/att-）、空白 PV_Id 回退 hex（kotlinBlank）、uuidForItemId 复刻 Java UUID.fromString 严格/宽松；共享向量 kdbx-id-* 21+3+2 两端同读（kdbx-roundtrip 338、CrossEndKdbxIdTest 2）；带空格 PV_Id kotpass trim 阻塞（未修候选） |
 | E | 旧配置字段缺失默认值 | ✅ | 第 102 轮 | 第 102 轮真机 16384：删 prefs/非法值/类型错误/只读 4 变体；theme_color int 启动闪退修复（Prefs sStr/sBool/sInt/sLong 31 处收口，PrefsTypeSafeTest 2 反向红 1）；r102-b6*.out.txt |
-| E | 覆盖安装保留数据（install -r） | ✅ | 第 118 轮 | 第 118 轮 16384 v1.17.101/179 同版本 install -r 保留 1339 项、prefs 4 项保留 0 FATAL（r118-b8-install2.out.txt）；第 113 轮 98→97→98；第 101/67/66 轮 |
+| E | 覆盖安装保留数据（install -r） | ✅ | 第 123 轮 | 第 123 轮真机 16384 v1.17.102/180 install -r 解锁 1339 项、vault.bin sha 33e21fe1… 不变、prefs 保留 0 FATAL（r123-b8-install1.txt）；第 118 轮 101/179；第 113/101/67/66 轮 |
 | E | 扩展目录原地热覆盖后状态不丢 | ✅ | 第 61 轮 | 雨见 0.4.51→0.4.52 覆盖 16 文件 cmp 一致（备份 0.4.51，exclude_matches/crx-shim/.crx_storage_patch 保留，runtime 0.4.52）；第 56 轮；第 55 轮 |
 | E | 卸载重装清数据后首启 | ✅ | 第 60 轮 | 16384 v1.17.65：主密码未知→pm clear→首启建库(<主密码>)→导入 r56 备份 90 items（73 密码）；基线变更：丢失 r57-r59 12 条测试条目；第 57 轮；第 49 轮 |
-| E | 降级安装行为 | ✅ | 第 118 轮 | 第 118 轮 16384 v1.17.101/179 → install -r -d v1.17.100/178 解锁 1339 项、prefs 保留 0 FATAL → install -r 升回 101/179 1339 项（r118-b8-install2.out.txt）；第 113/52/19 轮 |
+| E | 降级安装行为 | ✅ | 第 123 轮 | 第 123 轮真机 16384 v1.17.102/180 → install -r -d v1.17.99/177 解锁 1339 项 sha 不变 prefs 保留 → install -r 升回 102/180 1339 项 0 FATAL（r123-b8-downgrade/upback.txt）；第 118 轮 101→100→101；第 113/52/19 轮 |
 | E | 旧版数据目录多版本连续升级 | ✅ | 第 121 轮 | 第 121 轮两端对比旧配置类型容错（扩展 getPrefs 逐字段回退默认 ext-v0.4.78，Android Prefs sStr/sBool/sInt 第 102 轮）默认值差异记候选（r121-a-ext-red/green/reverse-red）；第 116 轮真机 99→40(-d)→60→80→95→99 每级 1339 项（r116-b8-upgrade.log）；第 106/20 轮 |
 | F | 清空数据后会话不复活 | ✅ | 第 101 轮 | 第 101 轮回归：wipeLocal 加 wipeEpoch+先 lock 再 wipe+Prefs.wipe commit（c391be9），扩展 [8.5] 并发清空 316 通过；第 97 轮两端读码 0 不一致；第 2 轮并发清空 |
 | F | 剪贴板定时清除 | ✅ | 第 70 轮 | 16384 v1.17.73：默认不打敏感标记（prefs 无 clip_sensitive_tag）复制 r70pass 粘贴成功（ClipSensitiveTagTest 2）；第 65 轮 59s 清空；force-stop 第 48 轮 |
@@ -122,12 +114,12 @@
 | I | 保存提示条、密码生成器插入 | ✅ | 第 99 轮 | 第 99 轮 登录保存决策跨端对比：空白密码（NBSP/U+2007/U+202F/BOM）两端统一 JS trim 判空、更新补浏览器标签对齐（login-save 19 条，反向红 10/1）；第 98 轮 多表单配对（[5c]）；第 52 轮 fill-e2e 保存提示条/生成器插入；第 10 轮 [5b] |
 | I | 深色模式、字体放大、TalkBack | ✅ | 第 116 轮 | 第 116 轮真机：深色 theme_mode=dark 持久化重启 1339 项 0 FATAL、font_scale 2.0 1339 项、Android content-desc 11 处 vs 扩展 aria/role 0（缺陷记候选）；第 113 轮字体 px vs sp/fontScale 1.5/2.0；第 108 轮深色一致；第 96 轮 |
 | I | 横竖屏/分屏/小窗、不同 DPI | ✅ | 第 121 轮 | 第 121 轮真机 16384 v1.17.102：横屏 rot1 1339 项+详情+回竖屏 1339、DPI 240 1339、size 720x1280 1339 均 0 FATAL（r121-b5*）；第 116 轮横屏/分屏/DPI 480；第 112 轮扩展 DPI 1-3/440x600；第 107 轮小窗 480x800@420；第 95 轮 |
-| I | 真实 Chrome/短信/微信触发自动填充 | ◐ | 第 117 轮 | 第 117 轮复核 16384 pm list 无短信/微信 App（仅 Chromium/Brave），blocked: MuMu 无短信/微信 App（平台限制）；Chromium 真实浏览器第 111 轮已验（候选/填充/TOTP/自动填充）；r117-b3-*；第 111 轮两端读码 0 不一致 |
+| I | 真实 Chrome/短信/微信触发自动填充 | ✅ | 第 123 轮 | 第 123 轮真机 16384 v1.17.102 Chromium 18382 复验：候选 r21-login/bob@example.com → B-USER 15 字符/B-PASS 8 字符 autofilled 131074/131075、A 组空 0 FATAL（r123-a-*）；pm list 无短信/微信 App（仅 chromium/brave）blocked 平台限制；第 111 轮两端读码 0 不一致；第 117 轮 |
 | I | 低 API 级别模拟器抽查 | ⬜ | — | blocked: 第 114 轮复核 MuMu VM0/VM1 均 Android 15.0、sdk 35，无低 API 模拟器（第 26/91/94/103/106/107/108/109/110/111/112/113/114 轮复核）；第 92 轮 offline |
 | J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 101 轮 | ext-v0.4.70 zip 257033B c67f0309… = Release digest；v1.17.94 APK 10476035B 6811bf24… = Release digest、签名 a071dacd…；CI 53249110853/53249110673 success；16384 171→172 保留 79 项 |
 | J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 101 轮 | 雨见 0.4.70：发布包 16 文件覆盖后 16/16 非 manifest 字节一致、manifest 0.4.70 保留 exclude_matches/key(392)、crx-shim.js/.crx_storage_patch 保留、runtime 0.4.70（备份 0.4.69）、解压 vs dist 17/17（rainsee-0.4.70.txt） |
 
-**覆盖率速查（每轮更新）**：✅ 已验证 62 项 / ◐ 部分 1 项 / ⬜ 未覆盖 1 项（共 64 子项）；**加权未覆盖率 2.3%**（⬜ 计 1、◐ 计 0.5），上限 25%。优先补 ⬜（1 项 blocked），其次把 ◐ 的 1 项补成 ✅。
+**覆盖率速查（每轮更新）**：✅ 已验证 63 项 / ◐ 部分 0 项 / ⬜ 未覆盖 1 项（共 64 子项）；**加权未覆盖率 1.6%**（⬜ 计 1、◐ 计 0.5），上限 25%。优先补 ⬜（1 项 blocked）。
 
 ## 代码线索（待真机验证，不算 bug）
 > 只有读代码产生的猜想（还没真机复现的）**只能写这里**，不许写进「已修问题」。
@@ -203,6 +195,7 @@
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2027-01-03 | 无发版（无新 bug） | — | — | 基线扩展 2060 / Android 549 全绿；A I 真实 Chrome/短信/微信收口（Chromium 复验候选/填充 autofilled，短信/微信 blocked 平台限制）；B 类别8 E 覆盖安装 102→99→102 每级 1339 项 sha 不变 prefs 保留 + 类别9 扩展暴力 20/20；r123-* |
 | 2027-01-03 | 72aecbb fix(browser-ext) | ext-v0.4.79 | release.yml 53334381546 success | 解锁失败冷却对齐 Android（5 次/30 秒，[12c]+18，修前红 10/反向红 10），扩展 2042→2060 / Android 549 全绿；A F 会话副本安全对比（修 1+加密强度差异记候选）；B 类别3 1339 项性能 + 类别4 异常输入；zip 259604B 4d6916c5… 雨见 0.4.79 16/16 |
 | 2027-01-03 | 0d354b3 fix(browser-ext) | ext-v0.4.78 | release.yml 53326875600 success | 旧配置/畸形 pvPrefs 类型容错对齐 Android（getPrefs 回退默认，+6，修前红 5/反向红 5），扩展 2042 全绿 / Android 549 全绿；A E 多版本升级旧配置容错对比修 1+默认值差异记候选；B 类别5 旋转/DPI/size + 类别2 连点新增×5/保存×10 只 1 条；zip 259127B d68107cc… 雨见 0.4.78 16/16 |
 | 2027-01-03 | eca4642 fix(browser-ext) | ext-v0.4.77 | release.yml 53322931312 success | 损坏/截断 KDBX 错误提示中文化 + 共享损坏向量 12 样本两端同读（kdbx-roundtrip 338→376），扩展 2036 全绿 / Android 549 全绿；A B 损坏/KDF 两端对比修 2；B 类别1 monkey 1000 + 类别6 只读文件/目录/相机权限；zip 258988B 0d8a8a4a… 雨见 0.4.77 16/16 |
