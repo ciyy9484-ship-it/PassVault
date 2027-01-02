@@ -64,7 +64,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
@@ -203,69 +202,24 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
 
     /**
      * 导出通用流程：内容在主线程从 vault 取（vault 只在主线程改，IO 线程直接遍历会撞上并发修改），
-     * 只有写文件在 IO。SAF 目标写失败或只落下 0 字节文件（部分 ROM 拒绝 URI grant）时回退到系统下载目录。
+     * 只有写文件在 IO。直接写系统下载目录（MediaStore.Downloads，API 29+ 无需存储权限）：
+     * 部分 ROM（如 MuMu Android 15）的 DocumentsUI 创建的 SAF 文档 URI 拒绝发 grant，
+     * App 既写不进也删不掉，会在下载目录留下 0 字节占位文件，因此不再走 SAF 选择器。
      */
-    fun runExport(uri: android.net.Uri?, fail: String, done: String, kind: ExportSink.Kind, prepare: suspend () -> ByteArray) {
-        if (uri == null) return
+    fun exportDirect(fail: String, done: String, kind: ExportSink.Kind, prepare: suspend () -> ByteArray) {
         App.scope.launch {
             try {
                 val bytes = prepare()
                 val name = ExportSink.fallbackName(kind)
-                val wrotePrimary = withContext(Dispatchers.IO) {
-                    ExportSink.write(
-                        bytes,
-                        primary = {
-                            val out = ctx.contentResolver.openOutputStream(uri, "wt") ?: throw Exception("无法写入所选位置")
-                            out.use { it.write(bytes); it.flush() }
-                            // 落盘后核对大小：有的 ROM 不抛异常但只留下 0 字节文件
-                            ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { it >= 0 }?.toInt() ?: bytes.size
-                        },
-                        fallback = {
-                            if (!writeToDownloads(ctx, kind, name, bytes)) throw Exception("所选位置不可写，回退下载目录也失败")
-                        },
-                        cleanup = {
-                            // 部分 ROM 的 DocumentsUI 先创建 0 字节文档再拒绝写入：回退下载目录后删掉这个占位文件
-                            ctx.contentResolver.delete(uri, null, null)
-                        },
-                    )
-                }
-                if (wrotePrimary) App.toast(done) else App.toast("$done（所选位置不可写，已改存到下载目录：$name）")
+                val ok = withContext(Dispatchers.IO) { writeToDownloads(ctx, kind, name, bytes) }
+                if (ok) App.toast("$done：$name（下载目录）") else App.toast("$fail：无法写入下载目录")
             } catch (e: Exception) {
                 App.toast("$fail：${e.message}")
             }
         }
     }
 
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri ->
-        // .pvault 是本机缓存原文件：导出的是最近一次落盘的快照
-        runExport(uri, fail = "导出失败", done = "已导出", kind = ExportSink.Kind.PVAULT) {
-            withContext(Dispatchers.IO) { App.cacheBytes() } ?: throw Exception("本地缓存不可用，请先解锁并等待保存完成")
-        }
-    }
-    val exportKdbxLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/x-kdbx")
-    ) { uri ->
-        // exportKdbxBytes 在主线程冻结快照、去 IO 线程编码：期间的编辑不会让导出读到半截数据
-        runExport(uri, fail = "导出失败", done = "KDBX 已导出（KeePass 可直接打开）", kind = ExportSink.Kind.KDBX) {
-            App.exportKdbxBytes() ?: throw Exception("请先解锁保险库")
-        }
-    }
-    val exportJsonLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        runExport(uri, fail = "导出失败", done = "Bitwarden JSON 已导出", kind = ExportSink.Kind.JSON) {
-            (App.exportJsonText() ?: throw Exception("没有数据")).toByteArray(Charsets.UTF_8)
-        }
-    }
-    val exportCsvLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/csv")
-    ) { uri ->
-        runExport(uri, fail = "导出失败", done = "CSV 已导出", kind = ExportSink.Kind.CSV) {
-            (App.exportCsvText() ?: throw Exception("没有数据")).toByteArray(Charsets.UTF_8)
-        }
-    }
+
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -986,9 +940,10 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     title = "导出 KDBX（KeePass）",
                                     summary = "通用加密格式，KeePass / Monica / Strongbox 可直接打开",
                                     onClick = {
-                                        val name = "passvault-" +
-                                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".kdbx"
-                                        exportKdbxLauncher.launch(name)
+                                        // exportKdbxBytes 在主线程冻结快照、去 IO 线程编码：期间的编辑不会让导出读到半截数据
+                                        exportDirect(fail = "导出失败", done = "KDBX 已导出（KeePass 可直接打开）", kind = ExportSink.Kind.KDBX) {
+                                            App.exportKdbxBytes() ?: throw Exception("请先解锁保险库")
+                                        }
                                     }
                                 )
                                 VaultDivider()
@@ -1011,9 +966,10 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                                     title = "导出 .pvault 文件",
                                     summary = "PassVault 加密备份，可导入本应用",
                                     onClick = {
-                                        val name = "passvault-" +
-                                            SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()) + ".pvault"
-                                        exportLauncher.launch(name)
+                                        // .pvault 是本机缓存原文件：导出的是最近一次落盘的快照
+                                        exportDirect(fail = "导出失败", done = "已导出", kind = ExportSink.Kind.PVAULT) {
+                                            withContext(Dispatchers.IO) { App.cacheBytes() } ?: throw Exception("本地缓存不可用，请先解锁并等待保存完成")
+                                        }
                                     }
                                 )
                             }
@@ -1431,9 +1387,15 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                     onClick = {
                         val kind = pendingPlainExport
                         pendingPlainExport = null
-                        val stamp = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
-                        if (kind == "json") exportJsonLauncher.launch("passvault-$stamp.json")
-                        else exportCsvLauncher.launch("passvault-$stamp.csv")
+                        if (kind == "json") {
+                            exportDirect(fail = "导出失败", done = "Bitwarden JSON 已导出", kind = ExportSink.Kind.JSON) {
+                                (App.exportJsonText() ?: throw Exception("没有数据")).toByteArray(Charsets.UTF_8)
+                            }
+                        } else {
+                            exportDirect(fail = "导出失败", done = "CSV 已导出", kind = ExportSink.Kind.CSV) {
+                                (App.exportCsvText() ?: throw Exception("没有数据")).toByteArray(Charsets.UTF_8)
+                            }
+                        }
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(color = vaultPalette().accent, contentColor = vaultPalette().onAccent),

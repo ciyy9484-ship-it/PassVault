@@ -1,3 +1,16 @@
+# PassVault v1.17.101
+
+第 117 轮：导出改为直接写系统下载目录（修复 SAF 0 字节占位文件；v1.17.100 的清理方案真机复测无效）。
+
+## 修复
+
+- **SAF 导出在 Download 目录残留 0 字节占位文件（第 117 轮，替代 v1.17.100 的 cleanup 方案）**：真机复测 v1.17.100 发现 MuMu Android 15 的 DocumentsUI 创建的是 DownloadStorageProvider 文档（`content://com.android.providers.downloads.documents/document/N`），系统 UriGrantsManagerService 拒绝给该 URI 发 grant（`For security reasons, the system cannot issue a Uri permission grant`），App 打开输出流与 `contentResolver.delete(uri)` 都抛 SecurityException（需要 `MANAGE_DOCUMENTS` 或 `grantUriPermission()`），因此 cleanup 删不掉占位文件。改为导出不再走 SAF `CreateDocument` 选择器：`exportDirect` 直接写 `MediaStore.Downloads`（`passvault-<时间戳>.<ext>`），toast 提示文件名与下载目录；JSON/CSV 的明文确认对话框保留。`ExportSink.write` 的 cleanup 参数保留（无调用方）。
+
+## 测试
+
+- 真机 16384：v1.17.100 导出 JSON 新增 `(14).json` 0B 占位 + `passvault-20270102-221539.json` 1089077B；v1.17.101 导出 JSON 只新增 `passvault-20270102-<ts>.json`（无 0B 文件）。
+- Android 全量 548 项 0 失败。
+
 # PassVault v1.17.100
 
 第 117 轮：SAF 导出回退下载目录后删除 0 字节占位文档。
