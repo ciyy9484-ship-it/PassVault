@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Base64
@@ -30,9 +31,14 @@ class CorruptKdbxTest {
             val bytes = Base64.getDecoder().decode(o["b64"]!!.jsonPrimitive.content)
             val t0 = System.nanoTime()
             var rejected = false
+            var badPw = false
             var msg = ""
             try {
                 KdbxVault.decodeResult(bytes, password)
+            } catch (e: KdbxVault.KdbxBadPassword) {
+                rejected = true
+                badPw = true
+                msg = e.message ?: e.javaClass.simpleName
             } catch (e: Exception) {
                 rejected = true
                 msg = e.message ?: e.javaClass.simpleName
@@ -40,9 +46,31 @@ class CorruptKdbxTest {
             val ms = (System.nanoTime() - t0) / 1_000_000
             assertTrue("$name 必须被拒绝（未抛异常）", rejected)
             assertTrue("$name 应快速拒绝（实际 ${ms}ms）", ms < 2000)
+            assertFalse("$name 是损坏/格式错误，不应提示主密码不正确：$msg", badPw)
             if (name.startsWith("kdf-")) {
                 assertTrue("$name 应给出 KDF 上限提示：$msg", msg.contains("KDF 参数超出安全上限"))
+            } else {
+                assertTrue("$name 应给出解析失败提示：$msg", msg.contains("KDBX 解析失败"))
             }
+        }
+    }
+
+    @Test
+    fun `wrong password maps to KdbxBadPassword for kdbx4 and kdbx3`() {
+        val v4 = KdbxVault.encode(
+            Vault(items = mutableListOf(VaultItem(id = "dddd0001-0000-4000-8000-000000000001", title = "pw", fields = mutableMapOf("password" to "p")))),
+            "right-pw"
+        )
+        val v3 = javaClass.classLoader!!.getResourceAsStream("interop/kdbx31.kdbx")!!.use { it.readBytes() }
+        for ((label, bytes, right) in listOf(Triple("kdbx4", v4, "right-pw"), Triple("kdbx3", v3, "kdbx-compat-pw-2026"))) {
+            var bad = false
+            try {
+                KdbxVault.decodeResult(bytes, right + "-wrong")
+            } catch (e: KdbxVault.KdbxBadPassword) {
+                bad = true
+            } catch (_: Exception) {
+            }
+            assertTrue("$label 错密码应报主密码不正确", bad)
         }
     }
 }

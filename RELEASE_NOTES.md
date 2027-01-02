@@ -1,3 +1,16 @@
+# PassVault v1.17.102
+
+第 120 轮：KDBX 正文损坏/篡改不再误报「主密码不正确」，改为解析失败提示（对齐扩展）。
+
+## 修复
+
+- **损坏/篡改 KDBX 被误报为主密码不正确（第 120 轮，跨端对比发现）**：`KdbxVault.decodeResultInner` 用 message 关键词分类异常，`FormatError$InvalidContent: HMAC for block 0 does not match.` 含子串 `MAC` 命中 `contains("MAC")` → 抛 `KdbxBadPassword`（「KDBX 主密码不正确」）。同一份正文翻转样本（interop/corrupt-kdbx.json flip-body）扩展报文件损坏，Android 却提示密码错误——用户输对密码也被提示主密码不正确（连续 5 次触发冷却锁定）。修复：按 kotpass 异常类型分类——`FormatError`（格式/内容损坏）一律「KDBX 解析失败：…」；`CryptoError`（InvalidKey 等密钥错误）与关键词兜底仍归「KDBX 主密码不正确」。错密码（KDBX4/KDBX3）仍报主密码不正确。
+
+## 测试
+
+- CorruptKdbxTest +1 用例：12 损坏/KDF 样本全部不得归类为主密码不正确（损坏类须「KDBX 解析失败」、KDF 类保留上限提示）+ KDBX4/KDBX3 错密码仍 KdbxBadPassword；修前红：`flip-body 是损坏/格式错误，不应提示主密码不正确：KDBX 主密码不正确`；反向验证回退 FormatError 分支再红；修后绿。
+- Android 单测 548 → 549 项 0 失败。
+
 # PassVault v0.4.77
 
 第 120 轮：损坏/截断 KDBX 打开失败给出中文损坏提示（对齐 Android 解析失败分类），共享损坏向量接入扩展测试。

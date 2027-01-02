@@ -401,7 +401,14 @@ object KdbxVault {
             KeePassDatabase.decode(ByteArrayInputStream(bytes), Credentials.from(EncryptedValue.fromString(password)))
         } catch (e: Exception) {
             val msg = e.message ?: e.javaClass.simpleName
-            if (msg.contains("password", true) || msg.contains("credentials", true) ||
+            val cls = e.javaClass.name
+            // 按 kotpass 异常类型分类：FormatError=文件格式/内容损坏（如正文篡改 HMAC 校验失败），
+            // 不能只靠 message 关键词——"HMAC for block 0 does not match" 含 "MAC" 会被误判为主密码错误
+            if (cls.startsWith("app.keemobile.kotpass.errors.FormatError")) {
+                throw KdbxException("KDBX 解析失败：$msg", e)
+            }
+            if (cls.startsWith("app.keemobile.kotpass.errors.CryptoError") ||
+                msg.contains("password", true) || msg.contains("credentials", true) ||
                 msg.contains("MAC", true) || msg.contains("cipher", true) ||
                 msg.contains("integrity", true) || msg.contains("padding", true) || msg.contains("key", true)
             ) {
