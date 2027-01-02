@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-02 23:18 (+08:00)
+更新时间：2027-01-02 23:40 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,16 +10,16 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2027-01-02 23:25–23:40 | 第 119 轮 | A:D 令牌过期、存储只读/写满两端对比（修本地缓存写失败静默，warning 对齐 Android 本地保存失败）｜B:类别8 F 导出文件权限与落盘位置回归 + 类别3 H UI 卡顿（jank）观察 + 端到端 | 修 1（ext-v0.4.76）；R1,R4,R7；U1,U4；round-20270102-2325/ |
 | 2027-01-02 22:55–23:18 | 第 118 轮 | A:A 自动填充匹配规则（normalizeDomain 两端 75 探针 18 条不一致，修 :// 位置 5 条；共享向量 73→78）｜B:类别8 E 覆盖安装保留数据 + E 降级安装行为 + 类别9 扩展专属暴力（popup×20/并发/重载）+ 端到端 | 修 1（ext-v0.4.75）；R1,R4,R7；U1,U3；round-20270102-2257/ |
 | 2027-01-02 21:39–22:38 | 第 117 轮 | A:I 真实 Chrome/短信/微信自动填充收口（blocked: MuMu 无短信/微信 App）+ H 2000 条库两端性能基准｜B:类别3 1339 项真实规模 + 类别8 F 解锁会话副本安全回归 + 修 SAF 0B 占位（按 --next 前 4 项，偏离上轮类别9/2 建议） | 修 1（v1.17.101；v1.17.100 cleanup 真机无效）；R1,R4,R5；U1,U4；round-20270102-2140/ |
 | 2027-01-02 21:10–21:21 | 第 116 轮 | A:I 深色/字体/TalkBack + 横竖屏/分屏视口/DPI 两端读码+真机（两 ◐ 收口；扩展 aria/role 0 记候选）｜B:类别8 E 多版本降级+连升 99→40→60→80→95→99 + F FLAG_SECURE 截图全黑 + 类别1 monkey 2000（按 --next 第 3–4 项） | 无新 bug（无发版）；R4,R5,R7；U2,U6；round-20270102-2110/ |
 | 2027-01-02 20:39–21:04 | 第 115 轮 | A:I 真实自动填充 iframe/多表单/动态渲染 两端读码+真机 Chromium（只填配对组 0 不一致）｜B:类别8 E KDBX 3.1/4.0 旧库真机导入 3 样本 + 类别4 损坏/KDF 极端 6 样本（偏离上轮建议类别1 monkey：按 --next 第 3–4 项 E 旧库+B 损坏） | 无新 bug（无发版）；R4,R5,R7；U1,U4；round-20270102-2040/ |
 | 2027-01-02 20:09–20:37 | 第 114 轮 | A:D 断网/弱网/超时/5xx 两端读码（5xx 重试/超时/上限/文案；修 retry=false 连接中断不一致）｜B:类别6 files 555 只读保存失败横幅不崩+恢复 1341｜类别8 回归 vault.bin 000/theme_color int/sync_base 损坏 + F 三格式导出落盘 777（偏离上轮建议：按 --next 前 4 项） | 修 1（v1.17.99）；R1,R5,R8；U1；round-20270102-2009/ |
-| 2027-01-02 19:39–20:00 | 第 113 轮 | A:I 深色模式/字体放大/TalkBack（字体单位 px vs sp、fontScale 1.5/2.0 真机 1339 项、Edge 字号/缩放/TalkBack aria 0/emoji 7）｜B:类别4 异常 URL/300 字符密码自动填充匹配（EVIL/JS 不匹配、LONGPW 300 字符填充）+ 类别5/6 输入法切换/软键盘（按 --next #2/#3/#4，上轮建议 E 外部库未做） | 无新 bug（无发版）；R4,R6,R8；U2；round-20270102-1940/ |
-| 2027-01-02 19:09–19:24 | 第 112 轮 | A:H UI 卡顿（jank）观察两端读码+测量（Android 524 帧 janky 1.34%/搜索 2.71s/冷启动/PSS 113.9MB；扩展 1206 项渲染 787ms/开关 ×15/搜索 151ms）｜B:类别9 扩展专属暴力（popup×15/主题×4/DPI 1-3/搜索边界 7 种）+ 类别5/6 D 500/502/slow8/slow20/恢复/清除配置 | 无新 bug（无发版）；R4,R6,R7；U1,U4；round-20270102-1910/ |
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| 本地模式/关闭自动同步 + storage.local 写失败（配额/只读）保存条目：扩展 ok:true+warning「变更只保存在本地缓存」实际未写入，重启后丢失（探针 3→2 条） | setCache 失败被忽略；saveLoginInner/mutateVault 本地与上传失败降级路径改查 cacheOk，失败 warning=「本地保存失败：修改未写入本机存储（…），重启后将丢失」（对齐 Android LOCAL_SAVE_FAIL_PREFIX）；+4 断言修前红/修后绿 328 | 3c5b1a6 | ext-v0.4.76 |
 | 扩展 normalizeDomain 把 URL 路径/查询里的 :// 当协议（example.com/login?next=https://foo.com）解析失败返回 null 不匹配站点；Android 解析出 example.com | hasScheme=text.includes('://') 误判；改只认开头合法 scheme 正则，与 Android/WHATWG 一致；共享向量 73→78 两端同读；修前 342/5 败、修后 347/0，反向回退再红 5 | 99363c5 | ext-v0.4.75 |
 | 用户反馈：扩展保存密码 3 秒+（保存时同步等 WebDAV 上传）+ 设置打开独立页面 | 保存走完整同步（5 次网络往返+两次 Argon2）；saveLogin 改本地优先+后台同步（scheduleSaveSync 先写缓存兜底再合并上传）；popup 设置改悬浮窗内（未解锁也可配置 WebDAV/本地导入） | 2258361 | ext-v0.4.74 |
 | SAF 导出在 Download 残留 0 字节占位文件（passvault-*.pvault/.json/.csv） | DocumentsUI CreateDocument 先建 0B 文档且 MuMu 拒发 DownloadStorageProvider URI grant（写/删均 SecurityException）；v1.17.100 cleanup 删占位真机无效；改为导出直接写 MediaStore.Downloads 不再走 SAF | 31b236b | v1.17.101 |
@@ -31,26 +31,26 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2027-01-02 | A | D 令牌过期/存储只读写满两端对比（WebDAV 401/403/解锁/本地保存失败） | 401/403 文案共享向量 12 条一致；有缓存+401/403 解锁扩展报错 vs Android 本地缓存解锁=设计差异（远端优先/本地优先，均有明确提示）；本地缓存写失败扩展静默已修 ext-v0.4.76；r119-ext-probe.out.txt/r119-a-red/green-sw.log |
 | 2027-01-02 | A | A 自动填充匹配规则两端对比（normalizeDomain 75 条 + baseDomain 13 条探针） | 18 条不一致：:// 位置 5 条已修 ext-v0.4.75；IPv4 简写 6 条、IDN faß.de/emoji 3 条、控制字符 3 条、反斜杠开头 2 条记未修候选；baseDomain 13/13 一致；probe-ext/probe-android.json |
 | 2027-01-02 | A | I 真实 Chrome/短信/微信触发自动填充收口（blocked） | 16384 pm list 无短信/微信/MMS 包（仅 Chromium/Brave/测试浏览器+contacts provider）；Chromium 自动填充第 111 轮已验（候选/填充/TOTP）；索引标 blocked 豁免置顶；r117-b3-* |
 | 2027-01-02 | B | 类别3 1339 项真实规模 + 类别8 F 解锁会话副本安全回归（16384） | 冷启动 919/633/856ms、PSS 93.2MB、滚动 456 帧 janky 11(2.41%)、搜索 github 2.63s→30 项、标签 163-06 40/二级-01 39/全部 1339；vault.bin 945764B 熵 8.00 PVLT 01 0 明文、prefs 无敏感、logs 0 命中、force-stop 重启锁屏；r117-b3-perf.out.txt/r117-b8-scan.out.txt |
-| 2027-01-02 | A | I 深色/字体/TalkBack 两端读码+真机（收口 ✅） | 深色：设置深色→theme_mode=dark 持久化→重启解锁 1339 0 FATAL→恢复 system；font_scale 2.0 主页 1339 0 FATAL；TalkBack：MuMu 无 TalkBack 包（blocked 真机播报），Android 主页 content-desc 11 处 vs 扩展 27 button aria/role 0（缺陷记候选）；r116-a-* |
-| 2027-01-02 | A | I 横竖屏/分屏/小窗/DPI 两端（收口 ✅） | 真机 16384：横屏 1600x900 1339 项 0 FATAL、分屏视口 wm size 900x800 compact 1339 项、DPI 480 1339 项（MuMu 无真多窗口，视口模拟）；恢复 900x1600@320；第 107 轮小窗 480x800@420；第 112 轮扩展 DPI 1-3；r116-a-18..20 |
 ## 未修候选
 | 日期 | 现象 | 复现脚本 | 状态 |
 |---|---|---|---|
 | 2027-01-02 | P0 数据丢失：清除 WebDAV 配置不清 sync_base.json，重配 WebDAV（远端 id 与旧基线有交集）保存同步库密码时 mergeVaults 判远端删除删本地 1339→1（App.kt:1418/1465/1885） | b109-dav.py | 已修 v1.17.98/0.4.73（5b43e21）：清除/改目标清基线，两端同改；真机 16384 复测清除后 sync_base 删除、重配同 id 远端 1340 项不删本地（r110-b-*.out.txt） |
 | 2027-01-02 | KDBX 外部库字段值前后空白 Android 被裁剪：kotpass 0.13.0 解析 XML 对字段值 Kotlin trim（Title/Notes/UserName/自定义/明文密码/PV_Id customData）；扩展 kdbxweb 保留（第 102 轮带空格 PV_Id Android 丢空格） | r87-probe-kdbx.mjs；r102 CrossEndKdbxIdTest | P2，阻塞：上游 kotpass 0.13.0 无修复、换解析器超单轮（第 89–108 轮评估仍不可修）；最早可修轮次：待上游发版 |
 | 2027-01-02 | SAF 导出在 Download 留 0B 占位文件（passvault-*.pvault/.json/.csv，真机 114 轮三格式复现） | r114-export-*.xml | 已修 v1.17.101（31b236b）：导出直接写 MediaStore 去 SAF；真机 16384 复测只新增 passvault-20270102-223456.json 1089077B 无 0B（r117-export-test2.out.txt） |
-| 2027-01-02 | 扩展 popup/options 图标按钮无 aria-label/role（27 button aria/role 0），屏幕阅读器读不出；Android 主页 content-desc 11 处 | 第 113 轮 + r116-a-21-home-desc | P2 无障碍，最早 117 轮；第 117 轮修 SAF 0B、第 118 轮修 normalizeDomain，顺延第 119 轮 |
+| 2027-01-02 | 扩展 popup/options 图标按钮无 aria-label/role（27 button aria/role 0），屏幕阅读器读不出；Android 主页 content-desc 11 处 | 第 113 轮 + r116-a-21-home-desc | P2 无障碍，最早 117 轮；第 117 轮修 SAF 0B、第 118 轮修 normalizeDomain、第 119 轮修本地保存失败，顺延第 120 轮 |
 | 2027-01-02 | P2 两端 normalizeDomain 不一致：IPv4 简写 6 条（127.1/0x7f.1/2130706433 等 扩展→127.0.0.1 vs Android 原样/null）；IDN faß.de（xn--fa-hia.de vs fass.de）/emoji；控制字符 \x01/\x0b；反斜杠开头（扩展 example.com vs Android null） | r118-match-probe（probe-*.json） | P2 边界，最早 119 轮；需 Android 复刻 WHATWG IPv4/UTS46 |
+| 2027-01-02 | P2 扩展 changePassword 本地缓存写失败未检查（setCache 返回值忽略：新主密码仅在内存，重启后旧密码才解得开旧缓存） | 读码 service-worker.js:1795 + r119-ext-probe 同款 quotaFail | P2 边界，最早 120 轮；需与改主密码回滚一并设计 |
 
 ## 下轮建议（每轮开场必看，最新在最上面）
 > 每轮结束把「下轮建议主攻维度 + 具体候选」写在这里，并删掉上一轮那行（只保留最近 1~2 条建议，避免堆积）。
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 118 轮后 → 第 119 轮 | 按 --next 重排 → 主线 A 选 B 压缩炸弹/重复 UUID/超长字符串 或 B emoji/零宽/RTL/组合字符；主线 B 类别 1/4/6/9 轮换（上轮类别9，下轮可选类别1 monkey 或类别4） | 候选：IPv4/IDN normalizeDomain 两端不一致（P2，成本高）；扩展 aria-label（P2 顺延第 119 轮） |
+| 第 119 轮后 → 第 120 轮 | 按 --next 重排 → 主线 A 选 B 压缩炸弹/重复 UUID/超长字符串 或 B emoji/零宽/RTL/组合字符；主线 B 类别 1/4/6/9 轮换（上轮类别8+3，下轮可选类别1 monkey 或类别4/6） | 候选：IPv4/IDN normalizeDomain（P2）；changePassword 缓存失败（P2）；扩展 aria-label（P2 顺延 120 轮） |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -86,7 +86,7 @@
 | D | 未配置 WebDAV 点同步 | ✅ | 第 100 轮 | 第 100 轮 16384 v1.17.92 本地模式点同步横幅「同步失败：未配置 WebDAV」不崩（r100-d3-sync.xml）；第 1 轮 toast 不崩溃 |
 | D | SAF 导出权限（0 字节） | ✅ | 第 102 轮 | 第 102 轮 16384 v1.17.94：SAF 占位 0B（passvault-20270102 (10).json）→回退 MediaStore 40162B 96 items 可解析 0 FATAL（r102-b6e-export.json、r102-b6e2.out.txt）；第 5 轮 MediaStore 兜底 |
 | D | 断网/弱网/超时/远端 5xx | ✅ | 第 114 轮 | 第 114 轮两端读码对照（5xx 重试/超时/上限/文案）+修 retry=false 连接中断不一致 v1.17.99（r114-a-red/green-webdav-test.xml）；第 112 轮 mock 500/502/slow8/slow20 真机；第 110/108/99/96/93 轮 |
-| D | 令牌过期、存储只读/写满 | ✅ | 第 114 轮 | 第 114 轮 16384 files 555 只读新建保存失败横幅 EACCES 不崩→恢复 755 保存 1341→重启 1341 0 FATAL（r114-b6-*）；第 111 轮 vault.bin 000；第 109 轮 401/403；第 90/91 轮写满；第 98/94 轮只读 |
+| D | 令牌过期、存储只读/写满 | ✅ | 第 119 轮 | 第 119 轮两端对比：401/403 文案共享向量 12 条一致；有缓存+401/403 解锁扩展报错 vs Android 本地缓存=设计差异；本地缓存写失败扩展静默已修 ext-v0.4.76（service-worker +4，探针 r119-ext-probe）；第 114 轮真机 files 555；第 109 轮 401/403 |
 | D | 系统时间跳变、跨时区 | ✅ | 第 51 轮 | 回归 16384 v1.17.57：输错 5 次冷却→改时间 +1h 仍「请 18 秒后再试」→auto_time 恢复后到期解锁 63 项（r51-40..42）；第 41 轮 ±1h 不绕过/不延长 |
 | D | 输入法遮挡、软键盘切换 | ✅ | 第 113 轮 | 第 113 轮 16384 v1.17.98：搜狗锁屏回车不解锁→按钮解锁 1339、ime set xime 回车解锁 1339、切回搜狗编辑页键盘输入 R113-IME 保存可达→back 退出 1339 0 FATAL（r113-b56.out.txt）；xime 下主页搜索输入未进搜索框（疑似全屏键盘/脚本交互，观察）；第 107 轮 xime 回车/搜狗键盘×3；第 42/32/16 轮 |
 | E 升级与迁移 | KDBX 3.1/4.0 旧库两端读取 | ✅ | 第 115 轮 | 第 115 轮真机 16384 导入 kdbx31（+1 详情字段/TOTP/PIN/标签全对）/kdbx40（同 id 合并）/kdbx31-external（+外部登录+外部笔记 JSON 确认）0 FATAL（r115-old*）；第 110 轮两端读码+单测；第 48/24 轮 |
@@ -102,7 +102,7 @@
 | F | 切后台/锁屏自动锁定 | ✅ | 第 68 轮 | 回归 16384 v1.17.72：注入 lock_min=1→HOME 后台 81s（13:32:34→13:33:55）→回前台锁屏 4 文本（r68-relock.xml）；第 49 轮 |
 | F | 锁定后自动填充立即失效 | ✅ | 第 67 轮 | 回归 16384 v1.17.72：force-stop 后 Chromium 点密码框仅「解锁 PassVault/点击解锁」→ 点击进解锁页（r67-autofill-locked/unlock-auth.xml）；第 50 轮 |
 | F | 日志/崩溃不吐明文密钥 | ✅ | 第 103 轮 | 第 103 轮两端读码+真机：扩展 src 无 console/log、Edge 探针 4 步敏感操作 0 事件 0 命中；Android 57 处 AppLog 仅计数/域名/id/错误，16384 敏感操作后 logcat 416KB/app.log 160KB/crash.log 780B 0 命中（r103-a*.txt、r103-ext-console.out.json）；第 5 轮 AppLog 扫描 |
-| F | 导出文件权限与落盘位置 | ✅ | 第 114 轮 | 第 114 轮 16384 三格式导出落 /sdcard/Download 777 root:root：.pvault 944743B PVLT v1、JSON 1088722B、CSV 470283B 9789 行、0 FATAL（r114-export-*）；0B SAF 占位记未修候选；第 108/111 轮；第 98/94/77 轮 |
+| F | 导出文件权限与落盘位置 | ✅ | 第 119 轮 | 第 119 轮 16384 v1.17.101 三格式导出落 Download 777 root:root：.pvault 946393B PVLT v1、JSON 1089077B 2086 items、CSV 470336B 9790 行、无新增 0B 占位 0 FATAL（r119-b-export.out.txt）；第 114/108/111 轮 |
 | F | FLAG_SECURE 生效 | ✅ | 第 116 轮 | 第 116 轮真机回归：关 截图 236251B→开开关 11661B 全黑→重启 11974B 全黑（r116-b-fs*）；第 104 轮两端对比+开关 300ms 生效+重启保持；第 5 轮 |
 | F | 内存残留密钥、TOTP 窗口容错 | ✅ | 第 90 轮 | 第 90 轮 TOTP 两端对比：code/remaining/normalize 共享向量 162+15+13 一致；hasTotp 空白口径两端对齐（totp-blank-cases 14 条，反向红 2/1）；OTP 聚焦过滤/徽标映射对齐（browser-e2e [6b]，反向红 7）；16384 动态码 830580→939907；内存残留密钥：JS/JVM 字符串不可清零（第 33 轮已知限制） |
 | F | 解锁会话持久化副本安全（加密/清除） | ✅ | 第 117 轮 | 第 117 轮回归 16384：vault.bin 945764B 熵 8.00 头 PVLT 01 0 明文、sync_base 不存在、prefs 641B 无敏感、logs 0 命中、force-stop 重启锁屏（unlock_until=0）；第 104 轮全扫；r117-b8-scan.out.txt |
@@ -115,7 +115,7 @@
 | H 规模与性能 | 2000 条库两端性能基准 | ✅ | 第 117 轮 | 第 117 轮 @900x1600：Android 1339 项冷启动 919/633/856ms/PSS 93.2MB/滚动 456 帧 janky 2.41%/搜索 2.63s；扩展 1206 项渲染 778ms/搜索 154ms/开关 ×15 avg 289（r117-ext-perf2.out.txt）；第 112 轮 1.34%/2.71s/787ms；第 68 轮 bench-ext |
 | H | 批量导入 500 条、大附件 | ✅ | 第 86 轮 | 第 86 轮 1000 条批量导入 252335B 约 4.05s→1079 项、搜索/体检/滚动正常、PSS 129MB(1.6×)、无 FATAL（round-20270102-0043/）；第 82 轮 1MB 备注导入 80 项成功；详情渲染 ANR 已修 detailDisplay 截断（Native 546MB→10.4MB，v1.17.84）；12MB 附件跨端往返 sha256 704821f4 第 19 轮；500 条批量导入第 13 轮 |
 | H | APK 冷启动、常驻内存峰值 | ✅ | 第 117 轮 | 第 117 轮 @900x1600 1339 项 v1.17.99：冷启动 919/633/856ms、PSS 93.2MB（Java 9.7/Native 21.1）；第 112 轮 1060/1042/401ms/113.9MB；第 110 轮 559ms/92.4MB；第 50 轮 729ms |
-| H | UI 卡顿（jank）观察 | ✅ | 第 112 轮 | 第 112 轮 16384 v1.17.98 @900x1600：滚动 15 次 524 帧 janky 7(1.34%)、50th 19/90th 24/95th 29/99th 40ms（r112-a-perf3.out.txt）；扩展 1206 项 popup 渲染 787ms/开关 ×15 253–421ms（r112-ext-popup.out.txt）；第 50 轮 121 帧 4.13%；第 19 轮 6(4.38%) |
+| H | UI 卡顿（jank）观察 | ✅ | 第 119 轮 | 第 119 轮 16384 v1.17.101 @900x1600 1339 项：滚动 15 次 698 帧 janky 1(0.14%) 95th 19ms；搜索 github 2.73s→30 项；冷启动 666/359/400ms；PSS 92.7MB（r119-b-jank.out.txt）；第 112 轮 1.34%/第 117 轮 2.41% |
 | I 兼容性与手工 | Android 自动填充服务识别 | ✅ | 第 100 轮 | 第 100 轮 dumpsys autofill defaultService=com.passvault.app/.autofill.PassVaultAutofillService、Service Label=PassVault 自动填充；第 1 轮 dumpsys autofill |
 | I | 真实 Edge/Chrome/雨见自动填充（iframe/多表单/动态渲染） | ✅ | 第 115 轮 | 第 115 轮两端读码+真机 16384 Chromium 18382：无form多表单 B-PASS 填 65538/65539、动态渲染 D-PASS 填 131076/131077、iframe F-PASS 填 196608/196609 均只填配对组 0 不一致（r115-a-*）；第 109 轮预填值覆盖+事件；第 98 轮；雨见 hidden/无会话 blocked |
 | I | 保存提示条、密码生成器插入 | ✅ | 第 99 轮 | 第 99 轮 登录保存决策跨端对比：空白密码（NBSP/U+2007/U+202F/BOM）两端统一 JS trim 判空、更新补浏览器标签对齐（login-save 19 条，反向红 10/1）；第 98 轮 多表单配对（[5c]）；第 52 轮 fill-e2e 保存提示条/生成器插入；第 10 轮 [5b] |
@@ -166,10 +166,12 @@
 | 第 115 轮 | 无 flaky（扩展 1981 首跑全绿、Android 545 全绿） | — |
 | 第 116 轮 | 无 flaky（扩展 1981 首跑全绿、Android 545 全绿） | — |
 | 第 118 轮 | 无 flaky（扩展全量 1994 首跑即绿、Android 548 全绿） | — |
+| 第 119 轮 | 无 flaky（扩展全量 1998 首跑即绿、Android 548 全绿） | — |
 
 ## 性能基线
 | 指标 | 值 | 设备/版本 | 日期 |
 |---|---|---|---|
+| **第 119 轮 · 1339 项 UI 卡顿/冷启动/PSS 复测 @900x1600** | 滚动 15 次 698 帧 janky 1(0.14%) 95th 19ms；搜索 github 2.73s→30 项；冷启动 666/359/400ms；TOTAL PSS 92.7MB（Java 12.4/Native 12.1）；无退化 | v1.17.101 / 16384 | 2027-01-02 |
 | **第 118 轮 · 扩展类别9 暴力 @1339 项库** | popup 渲染 1206 项开关 ×20 avg 355ms（first 247/last 393）；搜索 github 180ms；多标签并发 3/3；扩展重载 ×2 后仍可用 1206 项；0 错误 | ext 0.4.75 / 16384 | 2027-01-02 |
 | **第 117 轮 · 1339 项真实规模库复测 @900x1600** | 冷启动 919/633/856ms；PSS 93.2MB（Java 9.7/Native 21.1）；滚动 456 帧 janky 11(2.41%) 95th 27ms；搜索 github 2.63s→30 项；标签 163-06 40/二级-01 39/全部 1339 项；扩展 1206 项渲染 778ms/搜索 154ms/开关 avg 289；无退化 | v1.17.99→101/ext 0.4.73/16384 | 2027-01-02 |
 | **第 112 轮 · UI 卡顿复测 @900x1600** | Android 1339 项：滚动 524 帧 janky 7(1.34%) 95th 29ms；搜索 github 2.71s→30 项；冷启动 1060/1042/401ms；PSS 113.9MB；扩展 1206 项渲染 787ms/DOM 7497/搜索 151ms/开关 ×15 253–421ms；分辨率第 111 轮重启回默认 900x1600@320（第 110 轮 @1080x2400 不可直比） | v1.17.98/ext 0.4.73/16384 | 2027-01-02 |
@@ -191,12 +193,13 @@
 
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 548 | 2027-01-02 | v1.17.101 / versionCode 179（共享向量 normalize 73→78 同读；548 全绿） |
-| 浏览器扩展 | 1994（9 套件：fields 196/vault-ops 415/favicon 66/update 32/kdbx-roundtrip 338/webdav 157/edge-cases 347/service-worker 324/browser-e2e 119） | 2027-01-02 | ext-v0.4.75（1994 全绿） |
+| Android 单测 | 548 | 2027-01-02 | v1.17.101 / versionCode 179（548 全绿） |
+| 浏览器扩展 | 1998（9 套件：fields 196/vault-ops 415/favicon 66/update 32/kdbx-roundtrip 338/webdav 157/edge-cases 347/service-worker 328/browser-e2e 119） | 2027-01-02 | ext-v0.4.76（1998 全绿） |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2027-01-02 | 3c5b1a6 fix(browser-ext) | ext-v0.4.76 | release.yml 53318505058 success | 基线扩展 1989 / Android 548 全绿；A D 令牌过期/存储只读写满两端对比（修本地缓存写失败静默，service-worker +4）；B 类别8 F 导出三格式 777 无 0B 占位 + 类别3 H jank 0.14%/搜索 2.73s/冷启动 666/359/400ms/PSS 92.7MB；zip 258830B 466bc546… 雨见 0.4.76 一致 |
 | 2027-01-02 | 99363c5 fix(browser-ext) | ext-v0.4.75 | release.yml 53315871995 success | 基线扩展 1989 / Android 548 全绿；A 自动填充匹配规则（normalizeDomain 18 条不一致，修 :// 位置，共享向量 73→78）；B 类别8 E 覆盖安装/降级/升回 101 每级 1339 项 + 类别9 扩展暴力 20/20 + 端到端；zip 258675B a909bfac… 雨见 0.4.75 16/16 一致 |
 | 2027-01-02 | 2258361 fix(browser-ext) | ext-v0.4.74 | release.yml 53313079004 success | 用户反馈修复：保存密码本地优先+后台同步（立即反馈）；设置改 popup 悬浮窗内（锁定态可配 WebDAV/本地导入）；全量 1981→1989 全绿（service-worker 324/browser-e2e 119）；zip 258649B digest c398f6c3… 雨见 0.4.74 覆盖字节一致 |
 | 2027-01-02 | 31b236b fix(android) | v1.17.101 | release.yml 53309892564 success | 基线扩展 1981 全绿 / Android 548 全绿；A I 真实 Chrome/短信/微信收口（blocked 无短信/微信 App）+ H 2000 条库两端性能基准；B 类别3 1339 项真实规模 + 类别8 F 解锁会话副本安全回归；修 1 SAF 0B 占位（导出直接 MediaStore）；16384 v1.17.101 保留 1339 项 0 FATAL |
