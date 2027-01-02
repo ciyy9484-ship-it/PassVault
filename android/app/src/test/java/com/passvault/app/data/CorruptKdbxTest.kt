@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -71,6 +72,39 @@ class CorruptKdbxTest {
             } catch (_: Exception) {
             }
             assertTrue("$label 错密码应报主密码不正确", bad)
+        }
+    }
+
+    @Test
+    fun `kdbx3 transform rounds over limit rejected quickly`() {
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/corrupt-kdbx3.json")!!.use { it.readBytes().decodeToString() }
+        val root = json.parseToJsonElement(raw).jsonObject
+        val password = root["password"]!!.jsonPrimitive.content
+        val samples = root["samples"]!!.jsonArray
+        assertTrue("KDBX3 样本数应 >= 4，实际 ${samples.size}", samples.size >= 4)
+        for (el in samples) {
+            val o = el.jsonObject
+            val name = o["name"]!!.jsonPrimitive.content
+            val expect = o["expect"]!!.jsonPrimitive.content
+            val bytes = Base64.getDecoder().decode(o["b64"]!!.jsonPrimitive.content)
+            val t0 = System.nanoTime()
+            var msg = ""
+            var okItems = -1
+            try {
+                okItems = KdbxVault.decodeResult(bytes, password).vault.items.size
+            } catch (e: Exception) {
+                msg = e.message ?: e.javaClass.simpleName
+            }
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            if (expect == "ok") {
+                assertEquals("$name 正常 KDBX3.1 应成功", 1, okItems)
+            } else {
+                assertTrue("$name 必须被拒绝（未抛异常）", msg.isNotEmpty())
+                assertTrue("$name 应快速拒绝（实际 ${ms}ms）", ms < 2000)
+                if (expect == "kdf-limit") {
+                    assertTrue("$name 应给出 KDF 上限提示：$msg", msg.contains("KDF 参数超出安全上限"))
+                }
+            }
         }
     }
 }

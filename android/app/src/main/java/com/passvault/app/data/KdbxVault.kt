@@ -323,7 +323,11 @@ object KdbxVault {
             }
             return
         }
-        if ((sig2 == 0xb54bfb66.toInt() || sig2 == 0xb54bfb65.toInt()) && major >= 2) {
+        // KDBX 3.x（含 3.1：与 KDBX4 同签名 0xb54bfb67 但 major=3）：头部字段 6 = TransformRounds（8 字节），
+        // 字段 5 是 32 字节 TransformSeed——旧检查按字段 5 且只匹配 fb66/fb65 会漏掉 KDBX3.1 的 rounds 上限
+        val isKdbx3 = sig2 == 0xb54bfb66.toInt() || sig2 == 0xb54bfb65.toInt() ||
+            (sig2 == 0xb54bfb67.toInt() && major in 2..3)
+        if (isKdbx3 && major >= 2) {
             var pos = 12
             while (pos + 3 <= bytes.size) {
                 val id = bytes[pos].toInt() and 0xff
@@ -331,7 +335,7 @@ object KdbxVault {
                 val start = pos + 3
                 val end = start + size
                 if (end > bytes.size) return
-                if (id == 5 && size >= 8) {
+                if (id == 6 && size >= 8) {
                     val rounds = bb.getLong(start)
                     if (rounds < 0 || rounds > KdfLimits.ROUNDS) {
                         throw KdbxException("KDBX 的 KDF 参数超出安全上限（TransformRounds=$rounds），已拒绝打开")

@@ -1,3 +1,17 @@
+# PassVault v1.17.104
+
+第 125 轮：KDBX 3.1 的 TransformRounds 安全上限检查修复（与扩展 0.4.80 同改）。
+
+## 修复
+
+- **KDBX 3.1 的 TransformRounds 无安全上限检查（第 125 轮，跨端对比 + 共享向量发现，两端同修）**：`KdbxVault.assertSafeKdf` 的 KDBX 3.x 分支只匹配旧签名 `0xb54bfb66/0xb54bfb65` 且按头部字段 5 读取 rounds——但 KDBX 3.1 与 KDBX4 同签名 `0xb54bfb67`（major=3）走不到 KDBX4 分支（要求 major>=4），且字段 5 是 32 字节 TransformSeed（字段 6 才是 8 字节 TransformRounds）。恶意 KDBX 3.1 设 TransformRounds=10,000,001 不被拒绝而实际迭代（Android 777ms 后报「KDBX 主密码不正确」），10^15 级别会卡死打开/导入/同步。修复：KDBX 3.x 分支匹配 `0xb54bfb67 && major in 2..3`（及旧签名 fb66/fb65），改按字段 6 读取 TransformRounds 并与 10,000,000 上限比较。
+- 共享向量新增 `interop/corrupt-kdbx3.json`（4 样本：正常 KDBX3.1 成功、rounds=10,000,001 / 高位负数拒绝且 KDF 上限提示、rounds=0 拒绝），两端同读。
+
+## 测试
+
+- CorruptKdbxTest +1 用例：`kdbx3 transform rounds over limit rejected quickly`；修前红 `kdbx31-rounds-10000001 应给出 KDF 上限提示：KDBX 主密码不正确`；反向验证回退再红；修后 Android 全量 549 → 550 项 0 失败。
+- 扩展 kdbx-roundtrip 376 → 386 项（step23 同读共享向量）；修前红 `kdbx31-rounds-10000001 应给出 KDF 上限提示：保险库密码错误`；扩展全量 2106 项 0 失败（ext-v0.4.80）。
+
 # PassVault v0.4.80
 
 第 125 轮：KDBX 3.1 的 TransformRounds 安全上限检查修复（两端同改，恶意 KDBX3.1 不再绕过 KDF 上限）。

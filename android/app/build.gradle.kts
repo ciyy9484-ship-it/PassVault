@@ -20,8 +20,8 @@ android {
         applicationId = "com.passvault.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 181
-        versionName = "1.17.103"
+        versionCode = 182
+        versionName = "1.17.104"
     }
 
     signingConfigs {
