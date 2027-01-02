@@ -73,6 +73,21 @@ if (classifyVec) {
   }
 }
 
+// ---------- 共享向量：聚焦字段配对（Android AutofillLogicTest 同读 interop/autofill-pairing-cases.json） ----------
+
+const pairingVec = [
+  path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/autofill-pairing-cases.json'),
+  path.resolve('android/app/src/test/resources/interop/autofill-pairing-cases.json'),
+].find((p) => fs.existsSync(p));
+ok(!!pairingVec, '共享向量 autofill-pairing-cases.json 存在');
+if (pairingVec) {
+  const vec = JSON.parse(fs.readFileSync(pairingVec, 'utf8'));
+  for (const c of vec.cases) {
+    const got = fields.planFillFields(c.fields, c.active);
+    eq(JSON.stringify(got), JSON.stringify(c.expect), `共享向量 ${c.name}`);
+  }
+}
+
 // ---------- passwordRole ----------
 
 eq(fields.passwordRole(['password']), 'password', 'role password');

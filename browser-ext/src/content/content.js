@@ -143,12 +143,13 @@ import '../lib/pwgen.js';
   }
 
   function findFields(scope) {
-    const out = { usernames: [], passwords: [], otps: [] };
+    const out = { usernames: [], passwords: [], otps: [], all: [] };
     const inputs = (scope || document).querySelectorAll('input');
     for (const input of inputs) {
       const info = classifyInput(input);
       if (!info) continue;
       const entry = { el: input, kind: info.kind, role: info.role };
+      out.all.push(entry);
       if (info.kind === 'username') out.usernames.push(entry);
       else if (info.kind === 'password') out.passwords.push(entry);
       else if (info.kind === 'otp') out.otps.push(entry);
@@ -183,14 +184,15 @@ import '../lib/pwgen.js';
     return preferBefore ? before || after : after || before;
   }
 
-  // 已存密码只填「普通密码 / 当前密码」框（对齐 Android passwordIds：new / confirm 不参与已存密码填充）
-  function pickFillPassword(found, active) {
-    const fillable = found.passwords.filter((f) => f.role === 'password' || f.role === 'current');
-    return nearestField(fillable, active, false);
-  }
-
-  function pickFillUsername(found, active) {
-    return nearestField(found.usernames, active, true);
+  // 配对规则统一走 PV.fields.planFillFields（与 Android AutofillFieldPairing.select 共用 interop/autofill-pairing-cases.json）
+  function planFillForFound(found, active) {
+    const idx = active ? found.all.findIndex((f) => f.el === active) : -1;
+    const plan = F.planFillFields(found.all, idx);
+    return {
+      usernameEl: plan.username >= 0 ? found.all[plan.username].el : null,
+      passwordEl: plan.password >= 0 ? found.all[plan.password].el : null,
+      otpEl: plan.otp >= 0 ? found.all[plan.otp].el : null,
+    };
   }
 
   function setNativeValue(node, value) {
@@ -214,8 +216,9 @@ import '../lib/pwgen.js';
     const focused = document.activeElement;
     const active =
       focused && focused !== document.body && focused !== document.documentElement ? focused : focusEl || focused;
-    const userEl = pickFillUsername(found, active);
-    const passEl = pickFillPassword(found, active);
+    const picked = planFillForFound(found, active);
+    const userEl = picked.usernameEl;
+    const passEl = picked.passwordEl;
     if (!userEl && !passEl) {
       toast('当前页面没有可填充的登录框');
       return { ok: false };
@@ -238,7 +241,7 @@ import '../lib/pwgen.js';
     const focused = document.activeElement;
     const active =
       focused && focused !== document.body && focused !== document.documentElement ? focused : focusEl || focused;
-    const otpEl = nearestField(found.otps, active, false);
+    const otpEl = planFillForFound(found, active).otpEl;
     if (!otpEl) {
       toast('当前页面没有验证码输入框');
       return { ok: false };
@@ -795,8 +798,9 @@ import '../lib/pwgen.js';
       state.autoFilled.add(field);
       const scope = formScope(field);
       const found = findFields(scope);
-      const userEl = pickFillUsername(found, field);
-      const passEl = pickFillPassword(found, field);
+      const picked = planFillForFound(found, field);
+      const userEl = picked.usernameEl;
+      const passEl = picked.passwordEl;
       // 同表单里一起被填充的账号/密码框也记为已自动填充：之后再聚焦它们不再弹候选面板
       if (userEl) state.autoFilled.add(userEl);
       if (passEl) state.autoFilled.add(passEl);

@@ -1,0 +1,125 @@
+{
+  "source": "聚焦字段配对：扩展 fields.js planFillFields ↔ Android AutofillFieldPairing.select。fields 为聚焦字段所在作用域内按文档顺序排列的字段，active 为聚焦字段下标（未定位到聚焦字段为 -1），expect 为要填的字段下标（-1 表示不填）",
+  "cases": [
+    {
+      "name": "单表单-聚焦密码填账号与密码",
+      "fields": [{ "kind": "username" }, { "kind": "password", "role": "password" }],
+      "active": 1,
+      "expect": { "username": 0, "password": 1, "otp": -1 }
+    },
+    {
+      "name": "单表单-聚焦账号填账号与下方密码",
+      "fields": [{ "kind": "username" }, { "kind": "password", "role": "password" }],
+      "active": 0,
+      "expect": { "username": 0, "password": 1, "otp": -1 }
+    },
+    {
+      "name": "无form两组-聚焦第二组密码只填第二组",
+      "fields": [{ "kind": "username" }, { "kind": "password", "role": "password" }, { "kind": "username" }, { "kind": "password", "role": "password" }],
+      "active": 3,
+      "expect": { "username": 2, "password": 3, "otp": -1 }
+    },
+    {
+      "name": "无form两组-聚焦第二组账号只填第二组",
+      "fields": [{ "kind": "username" }, { "kind": "password", "role": "password" }, { "kind": "username" }, { "kind": "password", "role": "password" }],
+      "active": 2,
+      "expect": { "username": 2, "password": 3, "otp": -1 }
+    },
+    {
+      "name": "无form两组-聚焦第一组密码只填第一组",
+      "fields": [{ "kind": "username" }, { "kind": "password", "role": "password" }, { "kind": "username" }, { "kind": "password", "role": "password" }],
+      "active": 1,
+      "expect": { "username": 0, "password": 1, "otp": -1 }
+    },
+    {
+      "name": "两个账号一个密码-聚焦密码取上方最近账号",
+      "fields": [{ "kind": "username" }, { "kind": "username" }, { "kind": "password", "role": "password" }],
+      "active": 2,
+      "expect": { "username": 1, "password": 2, "otp": -1 }
+    },
+    {
+      "name": "账号聚焦-密码优先取下方最近",
+      "fields": [{ "kind": "username" }, { "kind": "password", "role": "password" }, { "kind": "password", "role": "password" }],
+      "active": 0,
+      "expect": { "username": 0, "password": 1, "otp": -1 }
+    },
+    {
+      "name": "账号下方无密码-取上方最近密码",
+      "fields": [{ "kind": "password", "role": "password" }, { "kind": "username" }],
+      "active": 1,
+      "expect": { "username": 1, "password": 0, "otp": -1 }
+    },
+    {
+      "name": "改密表单-聚焦新密码填当前密码与账号",
+      "fields": [{ "kind": "username" }, { "kind": "password", "role": "current" }, { "kind": "password", "role": "new" }, { "kind": "password", "role": "confirm" }],
+      "active": 2,
+      "expect": { "username": 0, "password": 1, "otp": -1 }
+    },
+    {
+      "name": "改密表单-聚焦确认框填当前密码与账号",
+      "fields": [{ "kind": "username" }, { "kind": "password", "role": "current" }, { "kind": "password", "role": "new" }, { "kind": "password", "role": "confirm" }],
+      "active": 3,
+      "expect": { "username": 0, "password": 1, "otp": -1 }
+    },
+    {
+      "name": "只有新密码与确认框-无可填字段",
+      "fields": [{ "kind": "password", "role": "new" }, { "kind": "password", "role": "confirm" }],
+      "active": 0,
+      "expect": { "username": -1, "password": -1, "otp": -1 }
+    },
+    {
+      "name": "验证码聚焦-只填验证码",
+      "fields": [{ "kind": "username" }, { "kind": "password", "role": "password" }, { "kind": "otp" }],
+      "active": 2,
+      "expect": { "username": -1, "password": -1, "otp": 2 }
+    },
+    {
+      "name": "密码聚焦-同页验证码不填",
+      "fields": [{ "kind": "username" }, { "kind": "password", "role": "password" }, { "kind": "otp" }],
+      "active": 1,
+      "expect": { "username": 0, "password": 1, "otp": -1 }
+    },
+    {
+      "name": "验证码在前密码在后-聚焦密码不填验证码",
+      "fields": [{ "kind": "otp" }, { "kind": "password", "role": "password" }],
+      "active": 1,
+      "expect": { "username": -1, "password": 1, "otp": -1 }
+    },
+    {
+      "name": "无聚焦-各取第一个",
+      "fields": [{ "kind": "username" }, { "kind": "password", "role": "password" }, { "kind": "username" }, { "kind": "password", "role": "password" }],
+      "active": -1,
+      "expect": { "username": 0, "password": 1, "otp": -1 }
+    },
+    {
+      "name": "无聚焦-无密码框不填验证码",
+      "fields": [{ "kind": "username" }, { "kind": "otp" }],
+      "active": -1,
+      "expect": { "username": 0, "password": -1, "otp": -1 }
+    },
+    {
+      "name": "混合作用域无聚焦-账号与密码各取第一个",
+      "fields": [{ "kind": "username" }, { "kind": "otp" }, { "kind": "password", "role": "password" }],
+      "active": -1,
+      "expect": { "username": 0, "password": 2, "otp": -1 }
+    },
+    {
+      "name": "空字段列表",
+      "fields": [],
+      "active": -1,
+      "expect": { "username": -1, "password": -1, "otp": -1 }
+    },
+    {
+      "name": "密码角色缺省视为普通密码",
+      "fields": [{ "kind": "password" }],
+      "active": 0,
+      "expect": { "username": -1, "password": 0, "otp": -1 }
+    },
+    {
+      "name": "当前密码与普通密码混排-聚焦当前密码只填自身与账号",
+      "fields": [{ "kind": "username" }, { "kind": "password", "role": "current" }, { "kind": "password", "role": "password" }],
+      "active": 1,
+      "expect": { "username": 0, "password": 1, "otp": -1 }
+    }
+  ]
+}

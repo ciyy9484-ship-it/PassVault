@@ -1,3 +1,16 @@
+# PassVault v0.4.67
+
+第 98 轮：自动填充字段配对抽成共享契约（`fields.js planFillFields`），与 Android 端同读 `interop/autofill-pairing-cases.json`；扩展行为不变，修复 Android 同页多组登录表单把凭据填进另一组。
+
+## 修复
+
+- **同页无 `<form>` 多组登录表单：Android 把账号密码填进页面所有登录框（第 98 轮，A 跨端对比 + 16384 真机 Chromium 复现）**：扩展只填与当前聚焦字段配对的那一组（`formScope` + `nearestField`，browser-e2e [5c] 已锁），Android `CredentialFieldPlan.build` 把解析出的全部 `usernameIds` / `passwordIds` / `otpIds` 都写入 dataset —— 真机 multi-noform.html 聚焦第二组密码后 4 个输入框全被填（logcat `probe ... user=2 pw=2`）。扩展侧把配对规则收拢为 `fields.js planFillFields`（`content.js` 的 `fillFromItem` / `fillTotp` / 自动填充改用同一函数，行为不变），供两端共享向量验证；Android 按同规则修复。
+
+## 测试
+
+- 共享向量 `interop/autofill-pairing-cases.json` 20 条：扩展 `fields` 套件与 Android `AutofillLogicTest` 同读；扩展 `fields` 175 → 196 项、全量 1826 → 1847 项 0 失败。
+- 反向验证：`planFillFields` 回退为不取聚焦框自身 → `fields` 12 失败；恢复后 196 通过。
+
 # PassVault v1.17.90
 
 第 96 轮：换库同步保护 —— WebDAV 换成与同步基线无交集的新库时，不再把本地未改条目当「远端删除」清掉。

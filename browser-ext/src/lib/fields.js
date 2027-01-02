@@ -225,6 +225,42 @@
     return selected.length >= 1 && selected.length <= 2 ? selected : [];
   }
 
+  /**
+   * 聚焦字段后要填哪几个框（对齐 Android AutofillFieldPairing.select，共享向量 interop/autofill-pairing-cases.json）。
+   * fields 为同一作用域内按文档顺序排列的字段 [{kind:'username'|'password'|'otp', role}]；
+   * activeIndex 为聚焦字段在 fields 中的下标（未定位到聚焦字段传 -1）。
+   * 规则同 nearestField：聚焦框自身可填就用自身，账号优先取上方最近、密码/验证码优先取下方最近；
+   * 验证码聚焦只填验证码，其他聚焦只填账号/密码（与 fillTotp / fillFromItem 一致）。
+   */
+  function planFillFields(fields, activeIndex) {
+    const list = Array.isArray(fields) ? fields : [];
+    const fillablePassword = (f) =>
+      !!f && f.kind === 'password' && (f.role == null || f.role === 'password' || f.role === 'current');
+    const indices = (pred) => {
+      const out = [];
+      for (let i = 0; i < list.length; i++) if (pred(list[i])) out.push(i);
+      return out;
+    };
+    const nearest = (arr, preferBefore) => {
+      if (arr.length === 0) return -1;
+      if (activeIndex < 0 || activeIndex >= list.length) return arr[0];
+      let before = -1;
+      let after = -1;
+      for (const i of arr) {
+        if (i < activeIndex) before = i;
+        else if (i > activeIndex && after < 0) after = i;
+      }
+      return preferBefore ? (before >= 0 ? before : after) : (after >= 0 ? after : before);
+    };
+    const active = activeIndex >= 0 && activeIndex < list.length ? list[activeIndex] : null;
+    if (active && active.kind === 'otp') return { username: -1, password: -1, otp: activeIndex };
+    return {
+      username: active && active.kind === 'username' ? activeIndex : nearest(indices((f) => f && f.kind === 'username'), true),
+      password: active && fillablePassword(active) ? activeIndex : nearest(indices(fillablePassword), false),
+      otp: -1,
+    };
+  }
+
   const api = {
     PASSWORD_HINTS,
     USERNAME_HINTS,
@@ -239,6 +275,7 @@
     classifyField,
     loginOrigin,
     selectPasswordFields,
+    planFillFields,
     isLoopback,
   };
 
