@@ -146,9 +146,9 @@ internal class BrowserLogin private constructor(
             origin: String, username: CharSequence?, passwords: List<CharSequence?>, browser: String? = null,
         ): BrowserLogin? {
             val first = passwords.firstOrNull() ?: return null
-            // 密码与扩展 decideLogin 同口径：sanitizeText 剥非法控制字符后保存，剥完为空视为空密码
+            // 密码与扩展 decideLogin 同口径：sanitizeText 剥非法控制字符后保存，剥完为空或纯空白（JS trim 空白集，含 NBSP/BOM）视为空密码
             val secret = sanitizeXmlText(first.toString())
-            if (passwords.size > 2 || secret.length !in 1..4096 || secret.isBlank()) return null
+            if (passwords.size > 2 || secret.length !in 1..4096 || JsText.isBlank(secret)) return null
             if (passwords.any { it == null || !first.contentEquals(it) }) return null
             val account = loginAccount(username)
             return BrowserLogin(

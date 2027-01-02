@@ -455,4 +455,63 @@ class BrowserLoginTest {
             assertEquals("loginOrigin($name)", expected, actual)
         }
     }
+
+    @Test
+    fun loginSave_sharedVectorsMatchExtension() {
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/login-save-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/login-save-cases.json")
+        val root = Json.parseToJsonElement(raw).jsonObject
+        fun text(el: JsonElement?): String? = if (el == null || el is JsonNull) null else el.jsonPrimitive.content
+        for (entry in root.getValue("cases").jsonArray) {
+            val obj = entry.jsonObject
+            val name = obj.getValue("name").jsonPrimitive.content
+            val origin = obj.getValue("origin").jsonPrimitive.content
+            val username = obj.getValue("username").jsonPrimitive.content
+            val password = obj.getValue("password").jsonPrimitive.content
+            val browser = text(obj["browser"])
+            val items = obj.getValue("items").jsonArray.map { it.jsonObject }.map { o ->
+                VaultItem(
+                    id = o.getValue("id").jsonPrimitive.content,
+                    type = "password",
+                    title = o.getValue("title").jsonPrimitive.content,
+                    tags = o["tags"]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList(),
+                    fields = mutableMapOf(
+                        "url" to o.getValue("url").jsonPrimitive.content,
+                        "username" to o.getValue("username").jsonPrimitive.content,
+                        "password" to o.getValue("password").jsonPrimitive.content,
+                    ),
+                )
+            }
+            val exp = obj.getValue("expect").jsonObject
+            val expectedDecision = exp.getValue("decision").jsonPrimitive.content
+            val login = BrowserLogin.from(origin, username, listOf(password), browser)
+            if (login == null) {
+                assertEquals("$name decision", "blocked", expectedDecision)
+                continue
+            }
+            val decision = login.decide(items, login.username, both)
+            val actualDecision = when (decision) {
+                LoginDecision.Create -> "create"
+                is LoginDecision.Update -> "update"
+                LoginDecision.Unchanged -> "unchanged"
+                LoginDecision.Ambiguous -> "ambiguous"
+                else -> decision.toString()
+            }
+            assertEquals("$name decision", expectedDecision, actualDecision)
+            if (expectedDecision != "create" && expectedDecision != "update") continue
+            val saved = login.prepare(items, login.username, both, decision) { VaultItem(id = "new", type = "password") }
+            assertNotNull("$name saved", saved)
+            val item = saved!!
+            exp["itemId"]?.let { e -> assertEquals("$name itemId", e.jsonPrimitive.content, item.id) }
+            exp["title"]?.let { e -> assertEquals("$name title", e.jsonPrimitive.content, item.title) }
+            assertEquals("$name url", exp.getValue("url").jsonPrimitive.content, item.fields["url"])
+            assertEquals("$name username", exp.getValue("username").jsonPrimitive.content, item.fields["username"])
+            assertEquals("$name password", exp.getValue("password").jsonPrimitive.content, item.fields["password"])
+            assertEquals("$name tags", exp.getValue("tags").jsonArray.map { it.jsonPrimitive.content }, item.tags)
+            val history = History.parse(item.fields["history"])
+            assertEquals("$name historyCount", exp.getValue("historyCount").jsonPrimitive.content.toInt(), history.size)
+            exp["historyOld"]?.let { e -> assertEquals("$name historyOld", e.jsonPrimitive.content, history[0].old) }
+        }
+    }
+
 }
