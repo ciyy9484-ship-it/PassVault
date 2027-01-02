@@ -1,3 +1,16 @@
+# PassVault v0.4.77
+
+第 120 轮：损坏/截断 KDBX 打开失败给出中文损坏提示（对齐 Android 解析失败分类），共享损坏向量接入扩展测试。
+
+## 修复
+
+- **损坏/截断 KDBX 错误提示透出英文底层信息（第 120 轮，跨端对比发现）**：kdbxweb 对空文件/截断/坏魔数/正文篡改/坏版本抛英文内部错误（`Error FileCorrupt: not enough data`、`Offset is outside the bounds of the DataView`、`Error BadSignature`、`Error InvalidVersion` 等），offscreen `friendlyError` 仅把含 password/key/mac… 的映射为「保险库密码错误」，其余原样展示；Android `KdbxVault` 统一「KDBX 解析失败：…」。修复：`kdbx.decode`/`collectBinaries` 的 `Kdbx.load` 错误统一经 `mapLoadError` 映射——密码类（`InvalidKey`）→「保险库密码错误」，格式/损坏类 →「KDBX 文件损坏或格式不正确」，KDF 超限提示保持原样。
+
+## 测试
+
+- kdbx-roundtrip 338 → 376 项：新增 step22 读共享向量 `interop/corrupt-kdbx.json`（12 样本，此前仅 Android 读取）：12/12 拒绝且损坏类中文提示、KDF 3 样本保留上限提示、错密码仍提示「保险库密码错误」；修前红：`empty 损坏类应提示中文损坏文案：Error FileCorrupt: not enough data`；反向验证回退映射后再红；修后绿。
+- 全量 1998 → 2036 项 0 失败。
+
 # PassVault v0.4.76
 
 第 119 轮：本地缓存写入失败时明确提示「本地保存失败」（对齐 Android），不再谎称已保存到本地缓存。

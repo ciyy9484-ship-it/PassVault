@@ -795,6 +795,7 @@ async function main() {
   await step19_shared_ismarkdown_vector();
   await step20_shared_decode_meta_vector();
   await step21_shared_id_vector();
+  await step22_shared_corrupt_vector();
   console.log('\n全部交叉验证通过 ✅');
 }
 
@@ -938,6 +939,43 @@ async function step17_shared_type_vector() {
     assert(!!it, '找到条目 ' + e.title);
     assert(it.type === e.type, 'kdbx 类型共享 ' + e.title + ' => ' + JSON.stringify(it.type));
   }
+}
+
+async function step22_shared_corrupt_vector() {
+  console.log('\n[22] 共享向量：损坏/截断 KDBX + KDF 极端值（interop/corrupt-kdbx.json，12 样本两端同读）');
+  const fs = await import('node:fs');
+  const vec = JSON.parse(fs.readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/corrupt-kdbx.json', 'utf8'));
+  assert(vec.samples.length === 12, '共享样本 12 条');
+  for (const s of vec.samples) {
+    const bytes = Buffer.from(s.b64 || '', 'base64');
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    let rejected = false;
+    let msg = '';
+    const t0 = Date.now();
+    try {
+      await kdbx.decode(ab, vec.password);
+    } catch (e) {
+      rejected = true;
+      msg = (e && e.message) || String(e);
+    }
+    const ms = Date.now() - t0;
+    assert(rejected, s.name + ' 必须被拒绝');
+    assert(ms < 2000, s.name + ' 快速拒绝（' + ms + 'ms）');
+    if (s.name.startsWith('kdf-')) {
+      assert(msg.includes('KDF 参数超出安全上限'), s.name + ' 应给出 KDF 上限提示：' + msg.slice(0, 60));
+    } else {
+      assert(msg === 'KDBX 文件损坏或格式不正确', s.name + ' 损坏类应提示中文损坏文案：' + msg.slice(0, 60));
+    }
+  }
+  const vault = { items: [{ id: 'dddd0001-0000-4000-8000-000000000001', type: 'password', title: 'pw', favorite: false, tags: [], deleted: false, createdAt: 1, updatedAt: 2, fields: { username: 'u', password: 'p' }, entries: [] }] };
+  const good = Buffer.from(await kdbx.encode(vault, vec.password));
+  let pwMsg = '';
+  try {
+    await kdbx.decode(good.buffer.slice(good.byteOffset, good.byteOffset + good.byteLength), 'definitely-wrong-password');
+  } catch (e) {
+    pwMsg = (e && e.message) || String(e);
+  }
+  assert(pwMsg === '保险库密码错误', '错密码提示保险库密码错误：' + pwMsg);
 }
 
 main().catch((e) => {

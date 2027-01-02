@@ -277,10 +277,25 @@
    * Android 端把笔记图片与附件作为 entry.binaries 写入 KDBX；扩展重编码时必须原样保留，
    * 否则扩展保存一次登录就会把其他设备上的图片/附件二进制抹掉。
    */
+  /** kdbxweb 底层错误 → 用户可读中文（对齐 Android KdbxVault：密码类=主密码错误；格式/损坏类=解析失败） */
+  function mapLoadError(e) {
+    const msg = (e && e.message) || String(e) || '';
+    if (/InvalidKey|password|credential/i.test(msg)) return new Error('保险库密码错误');
+    if (/FileCorrupt|BadSignature|InvalidVersion|InvalidKdbx|Offset is outside|not enough data|DataView|Unexpected end/i.test(msg)) {
+      return new Error('KDBX 文件损坏或格式不正确');
+    }
+    return e;
+  }
+
   async function collectBinaries(bytes, password) {
     if (!bytes) return new Map();
     const srcCreds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(password));
-    const srcDb = await kdbxweb.Kdbx.load(bytes, srcCreds);
+    let srcDb;
+    try {
+      srcDb = await kdbxweb.Kdbx.load(bytes, srcCreds);
+    } catch (e) {
+      throw mapLoadError(e);
+    }
     return collectBinariesFromDb(srcDb);
   }
 
@@ -594,7 +609,12 @@
     assertSafeKdf(bytes);
     ensureArgon2();
     const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString(password));
-    const db = await kdbxweb.Kdbx.load(bytes, creds);
+    let db;
+    try {
+      db = await kdbxweb.Kdbx.load(bytes, creds);
+    } catch (e) {
+      throw mapLoadError(e);
+    }
     if (binariesOut instanceof Map) {
       try {
         for (const [id, bins] of collectBinariesFromDb(db)) binariesOut.set(id, bins);
