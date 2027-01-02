@@ -172,22 +172,32 @@ def build_backlog(text):
         m = re.search(r"第\s*(\d+)\s*轮", rnd or "")
         last = int(m.group(1)) if m else 0
         age = (CUR - last) if last else 999
-        # 统一用「紧迫度分数」排序，不再按状态分档——
-        # 旧写法把「◐ 部分」整体排在「✅ 超期 20-60 轮」前面，
-        # 结果 0 轮前刚做过的 ◐ 会压过 60 轮没碰的 ✅（2027-01-02 实测 62 项错位）。
-        # 分数越低越紧迫：状态权重 + 距上次验证的轮数。
+        # 「◐ 悬挂超时」判定：在索引证据里数它出现过几个不同的轮次。
+        # 一个 ◐ 被碰过 ≥2 次还停在 ◐，说明每次只做一点、永远补不完（2027-01-02 实测 7 个 ◐ 都这样）。
+        touches = sorted({int(x) for x in re.findall(r"第\s*(\d+)\s*轮", ev or "")})
+        hang = (state == "◐" and len(touches) >= 2)
+        # blocked：外部条件做不了（缺设备/缺 App），在证据备注写 `blocked:` 可豁免强制置顶
+        blocked = bool(re.search(r"blocked[:：]", ev or "", re.I))
+
+        # 统一「紧迫度分数」排序（越低越紧迫）：
+        #   0-1   ⬜ 未覆盖
+        #   2     悬挂 ◐（碰过 ≥2 次仍未完成）—— 强制置顶补完，否则永远停在 ◐
+        #   10+age ◐ 部分（正常）
+        #   20+age ✅ 已验（正常）
+        #   +200  近 3 轮刚做过（压后，防同项连续回炉）
         if state == "⬜":
-            score, label = 0, "⬜未覆盖"
+            score, label, pri = 0, "⬜未覆盖", 0
+        elif hang and not blocked:
+            score, label, pri = 2, "◐悬挂待收口", 1
         elif state == "◐":
-            # ◐ 比 ✅ 更需要补完，但"刚做过"的 ◐ 不该压过久未验证的 ✅。
-            # 另加「最近做过」门槛：age <=3 的项无论状态都排到后面，
-            # 避免同一子项被连续两三轮回炉（旧版实测 0 轮前的 ◐ 排到了第一屏）。
-            score, label = (10 + age) if age > 3 else (200 + age), "◐部分"
+            score = (10 + age) if age > 3 else (200 + age)
+            label, pri = "◐部分", (1 if score < 40 else 2)
         else:  # ✅
-            score, label = (20 + age) if age > 3 else (210 + age), "✅已验"
-        pri = 0 if state == "⬜" else (1 if score < 40 else (2 if score < 80 else 3))
+            score = (20 + age) if age > 3 else (210 + age)
+            label, pri = "✅已验", (1 if score < 40 else (2 if score < 80 else 3))
         rows.append({"dim": lastdim, "sub": sub, "state": state, "label": label,
-                     "last": last, "age": age, "pri": pri, "score": score, "evidence": ev})
+                     "last": last, "age": age, "pri": pri, "score": score,
+                     "hang": hang, "blocked": blocked, "touches": len(touches), "evidence": ev})
     rows.sort(key=lambda x: (x["score"], x["dim"]))
     return CUR, rows
 
@@ -200,14 +210,19 @@ def cmd_next(text, count=6):
         print("没有欠账。")
         return 0
 
-    groups = {0: "⬜ 未覆盖（从没做过）", 1: "◐ 长期搁置（>10 轮，最易藏 bug）",
-              2: "✅ 超期 >60 轮（可能已被后续改动破坏）", 3: "◐ 部分（≤10 轮）",
-              4: "✅ 超期 20–60 轮", 5: "✅ 近期（≤20 轮）"}
+    hang = [r for r in rows if r.get("hang") and not r.get("blocked")]
+    blocked_n = sum(1 for r in rows if r.get("blocked"))
     print("=== 欠账分层 ===")
-    for k in sorted(groups):
-        n = sum(1 for r in rows if r["pri"] == k)
-        if n:
-            print("  P%d %-34s %d 项" % (k, groups[k], n))
+    print("  P0 %-34s %d 项" % ("⬜ 未覆盖（从没做过）", sum(1 for r in rows if r["pri"] == 0)))
+    if hang:
+        print("  P1 %-34s %d 项  ← 强制收口，别再只做一半" % ("◐ 悬挂待收口（碰过≥2次仍未完成）", len(hang)))
+    other_p1 = sum(1 for r in rows if r["pri"] == 1) - len(hang)
+    if other_p1:
+        print("  P1 %-34s %d 项" % ("其他未完成", other_p1))
+    print("  P2 %-34s %d 项" % ("✅ 超期 >60 轮", sum(1 for r in rows if r["pri"] == 2)))
+    print("  P3 %-34s %d 项" % ("近期（≤20 轮）", sum(1 for r in rows if r["pri"] == 3)))
+    if blocked_n:
+        print("  （其中 %d 项标了 blocked，已豁免置顶）" % blocked_n)
 
     # 维度均衡：同一维度最多占 2 个名额，避免一个维度占满整轮。
     picked, per_dim = [], {}
@@ -597,6 +612,27 @@ def check_index_updated(text):
     return problems
 
 
+def check_partial_hang(text):
+    """◐ 部分覆盖不能无限悬挂：碰过 ≥2 次、且距最后一次已 >8 轮仍停在 ◐，必须解释。
+
+    2027-01-02 实测 7 个 ◐ 全都处于「每轮碰一点、永远补不完」状态——
+    因为 --next 只看「多久没碰」，每碰一次就刷新轮次，它永远排后面、永远收不了口。
+    现在 --next 会把悬挂项强制置顶；这条校验防止它被忽略到超时。
+    """
+    problems = []
+    CUR, rows = build_backlog(text)
+    if CUR < 109:
+        return problems
+    for r in rows:
+        if r.get("blocked") or r["state"] != "◐":
+            continue
+        if r.get("hang") and r["age"] > 8:
+            problems.append("◐ 悬挂超 8 轮未收口：%s | %s（碰过 %d 次，最后第 %d 轮）"
+                            "——要么本轮补成 ✅，要么在索引备注写 `blocked: 原因`"
+                            % (r["dim"], r["sub"][:30], r["touches"], r["last"]))
+    return problems[:5]
+
+
 def check_reverse_acceptance(text):
     """反向验收（R1–R8）：每轮至少 3 项，且要能看出是哪几项。
 
@@ -895,6 +931,8 @@ def main():
         # 12b2. 索引最后轮次是否跟得上覆盖记录（只提示不阻断：
         # 覆盖记录里的「顺带提及」和「专门做」机器分不清，硬 FAIL 会大量误报）
         warns.extend(check_index_updated(text))
+        # 12b3. ◐ 悬挂超时（碰过≥2次且 >8 轮未收口）
+        problems.extend(check_partial_hang(text))
         # 12c. 反向验收（R1–R8）
         problems.extend(check_reverse_acceptance(text))
         # 12d. 用户视角交付（U1–U6）
