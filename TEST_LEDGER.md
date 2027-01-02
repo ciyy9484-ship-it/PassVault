@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-02 22:38 (+08:00)
+更新时间：2027-01-02 22:57 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -23,6 +23,7 @@
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| 用户反馈：扩展保存密码 3 秒+（保存时同步等 WebDAV 上传）+ 设置打开独立页面 | 保存走完整同步（5 次网络往返+两次 Argon2）；saveLogin 改本地优先+后台同步（scheduleSaveSync 先写缓存兜底再合并上传）；popup 设置改悬浮窗内（未解锁也可配置 WebDAV/本地导入） | 2258361 | ext-v0.4.74 |
 | SAF 导出在 Download 残留 0 字节占位文件（passvault-*.pvault/.json/.csv） | DocumentsUI CreateDocument 先建 0B 文档且 MuMu 拒发 DownloadStorageProvider URI grant（写/删均 SecurityException）；v1.17.100 cleanup 删占位真机无效；改为导出直接写 MediaStore.Downloads 不再走 SAF | 31b236b | v1.17.101 |
 | WebDAV retry=false 调用点连接中断两端不一致：Android execute 的 retry=false 只跳过 5xx，IOException 仍重试一次（临时 PUT 首断重试后成功）；扩展 webdav.js attempts=1 不重试 | execute catch 改 attempt==1 或 !retry 抛错；WebDavClientTest +1（DISCONNECT_AFTER_REQUEST 断言 1 次+网络错误），反向红 1 | 155cc58 | v1.17.99 |
 | P0 数据丢失：清除/更换 WebDAV 配置后 sync_base.json 残留，重配指向同 id 远端库时 mergeVaults 判本地未改条目「远端删除」，真机 1339→1 项 | clearDavConfig/saveDav 不清基线；换库保护仅「无任何 id 交集」；扩展 saveConfig 同缺陷 | 5b43e21 | ext-v0.4.73 / v1.17.98 |
@@ -200,11 +201,12 @@
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
 | Android 单测 | 548 | 2027-01-02 | v1.17.101 / versionCode 179（新增 ExportSinkTest 3 项；548 全绿） |
-| 浏览器扩展 | 1981（9 套件：fields 196 / vault-ops 415 / favicon 66 / update 32 / kdbx-roundtrip 338 / webdav 157 / edge-cases 342 / service-worker 320 / browser-e2e 115） | 2027-01-02 | ext-v0.4.73（本轮未改扩展；1981 首跑全绿） |
+| 浏览器扩展 | 1989（9 套件：fields 196 / vault-ops 415 / favicon 66 / update 32 / kdbx-roundtrip 338 / webdav 157 / edge-cases 342 / service-worker 324 / browser-e2e 119） | 2027-01-02 | ext-v0.4.74（保存密码本地优先+后台同步；popup 内设置；1989 全绿） |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2027-01-02 | 2258361 fix(browser-ext) | ext-v0.4.74 | release.yml 53313079004 success | 用户反馈修复：保存密码本地优先+后台同步（立即反馈）；设置改 popup 悬浮窗内（锁定态可配 WebDAV/本地导入）；全量 1981→1989 全绿（service-worker 324/browser-e2e 119）；zip 258649B digest c398f6c3… 雨见 0.4.74 覆盖字节一致 |
 | 2027-01-02 | 31b236b fix(android) | v1.17.101 | release.yml 53309892564 success | 基线扩展 1981 全绿 / Android 548 全绿；A I 真实 Chrome/短信/微信收口（blocked 无短信/微信 App）+ H 2000 条库两端性能基准；B 类别3 1339 项真实规模 + 类别8 F 解锁会话副本安全回归；修 1 SAF 0B 占位（导出直接 MediaStore）；16384 v1.17.101 保留 1339 项 0 FATAL |
 | 2027-01-02 | de9ad20 fix(android) | v1.17.100 | release.yml 53307565529 success | 同轮第一版：ExportSink cleanup 回调删 SAF 占位；真机复测 16384 仍新增 (14).json 0B（MuMu 拒发 grant，delete SecurityException）→ 被 v1.17.101 替代 |
 | 2027-01-02 | 无（无代码改动） | 无发版 | — | 基线扩展 1981 全绿 / Android 545 全绿；A I 深色/字体/TalkBack + 横竖屏/分屏视口/DPI 收口（0 不一致）；B 类别8 多版本降级+连升 99→40→60→80→95→99 + FLAG_SECURE 截图全黑 + 类别1 monkey 2000；16384 1339 项 0 FATAL |
