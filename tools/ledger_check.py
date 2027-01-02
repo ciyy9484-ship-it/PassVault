@@ -138,29 +138,32 @@ def section_rows(text, section):
 
 
 def build_backlog(text):
-    """生成「欠账队列」：所有 ⬜ / ◐ / 超期 ✅ 子项，按紧迫度排序。
+    """生成「欠账队列」，按**实际紧迫度**排序（不是简单的状态优先级）。
 
-    排序规则（越靠前越该做）：
-      1. ⬜ 未覆盖 —— 永远是第一优先
-      2. ◐ 部分覆盖 —— 次优先，且按距今天数排
-      3. ✅ 但超期（>STALE_ROUNDS 轮没碰）—— 第三优先，按距今天数排
-    同一优先级内，「距今天数」越大越靠前（最久没碰的先做）。
+    背景：64 个子项、每轮只能推进 1–2 个 → 走完一圈要 30–60 轮。
+    所以「6 轮没碰就算超期」在数学上不可能全部满足，一刀切会把队列变成
+    永远清不完的噪音。这里改成按「距上次验证的轮数」分档：
+
+      P0  ⬜ 未覆盖                —— 从没做过，最高优先
+      P1  ◐ 部分 且 >10 轮没碰      —— 做了一半还长期搁置，最容易藏 bug
+      P2  ✅ 且 >60 轮没碰          —— 太久没回归，可能已被后续改动破坏
+      P3  ◐ 部分（≤10 轮）          —— 最近做过一半，不急
+      P4  ✅ 且 20–60 轮没碰        —— 中期回归
+      P5  ✅ 且 ≤20 轮没碰          —— 近期验证过，最低优先
+
+    同档内按 age 降序（越久没碰越靠前）。**刚做过的不许再排前面**。
     """
-    CUR = 999999
-    # 先找当前最大轮次
+    CUR = 0
     for line, cells in section_rows(text, "覆盖记录"):
         m = re.match(r"第\s*(\d+)\s*轮", cells[1] if len(cells) > 1 else "")
         if m:
-            CUR = max(CUR if CUR != 999999 else 0, int(m.group(1)))
-    if CUR == 999999:
-        CUR = 0
+            CUR = max(CUR, int(m.group(1)))
 
     rows = []
     lastdim = ""
     for line, cells in section_rows(text, "索引"):
         if len(cells) < 5:
             continue
-        # 索引里「维度」列经常留空表示继承上一行，需要向下填充
         if cells[0] and cells[0][0].isalpha():
             lastdim = cells[0][0]
         if not lastdim:
@@ -168,15 +171,19 @@ def build_backlog(text):
         sub, state, rnd, ev = cells[1], cells[2], cells[3], cells[4]
         m = re.search(r"第\s*(\d+)\s*轮", rnd or "")
         last = int(m.group(1)) if m else 0
-        age = CUR - last if last else 999
+        age = (CUR - last) if last else 999
         if state == "⬜":
             pri, label = 0, "⬜未覆盖"
+        elif state == "◐" and age > 10:
+            pri, label = 1, "◐长期搁置"
+        elif state == "✅" and age > 60:
+            pri, label = 2, "✅超期>60"
         elif state == "◐":
-            pri, label = 1, "◐部分"
-        elif state == "✅" and age > STALE_ROUNDS:
-            pri, label = 2, "✅超期"
+            pri, label = 3, "◐部分"
+        elif state == "✅" and age > 20:
+            pri, label = 4, "✅超期20-60"
         else:
-            continue
+            pri, label = 5, "✅近期"
         rows.append({"dim": lastdim, "sub": sub, "state": state, "label": label,
                      "last": last, "age": age, "pri": pri, "evidence": ev})
     rows.sort(key=lambda x: (x["pri"], -x["age"]))
@@ -188,14 +195,19 @@ def cmd_next(text, count=6):
     CUR, rows = build_backlog(text)
     print("当前轮次：第 %d 轮" % CUR)
     if not rows:
-        print("没有欠账：所有子项都在 %d 轮内验证过。" % STALE_ROUNDS)
+        print("没有欠账。")
         return 0
-    hard = [r for r in rows if r["pri"] == 0]
-    half = [r for r in rows if r["pri"] == 1]
-    stale = [r for r in rows if r["pri"] == 2]
-    print("欠账合计 %d 项（⬜%d / ◐%d / 超期✅%d）\n" % (len(rows), len(hard), len(half), len(stale)))
-    # 维度均衡：同一维度最多连续占 2 个名额，且一轮里至少覆盖 2 个不同维度。
-    # 否则会像之前那样「45 个超期里 I 维度一次占满」，仍然偏科。
+
+    groups = {0: "⬜ 未覆盖（从没做过）", 1: "◐ 长期搁置（>10 轮，最易藏 bug）",
+              2: "✅ 超期 >60 轮（可能已被后续改动破坏）", 3: "◐ 部分（≤10 轮）",
+              4: "✅ 超期 20–60 轮", 5: "✅ 近期（≤20 轮）"}
+    print("=== 欠账分层 ===")
+    for k in sorted(groups):
+        n = sum(1 for r in rows if r["pri"] == k)
+        if n:
+            print("  P%d %-34s %d 项" % (k, groups[k], n))
+
+    # 维度均衡：同一维度最多占 2 个名额，避免一个维度占满整轮。
     picked, per_dim = [], {}
     for r in rows:
         if len(picked) >= count:
@@ -204,24 +216,19 @@ def cmd_next(text, count=6):
             continue
         picked.append(r)
         per_dim[r["dim"]] = per_dim.get(r["dim"], 0) + 1
-    # 名额没填满就放宽限制补满
     for r in rows:
         if len(picked) >= count:
             break
         if r not in picked:
             picked.append(r)
 
-    print("=== 本轮必做：按顺序取前 %d 项（已做维度均衡，同一维度最多 2 项）===" % count)
+    print("\n=== 本轮必做（前 %d 项，同一维度最多 2 项）===" % count)
     for i, r in enumerate(picked, 1):
         age = "从未" if r["last"] == 0 else "%d 轮前" % r["age"]
-        print("  %d. [%s] %s | %s   (最后：%s)" % (i, r["label"], r["dim"], r["sub"], age))
-    print("\n=== 各维度欠账概览 ===")
-    from collections import Counter
-    for dim in "ABCDEFGHIJ":
-        c = Counter(r["label"] for r in rows if r["dim"] == dim)
-        if c:
-            print("  %s: %s" % (dim, " / ".join("%s %d" % (k, v) for k, v in sorted(c.items()))))
-    print("\n提示：把上面「本轮必做」的项分配进主线 A / 主线 B，做完在索引里更新对应行。")
+        print("  %d. [P%d %s] %s | %s   (最后：%s)"
+              % (i, r["pri"], r["label"], r["dim"], r["sub"], age))
+    print("\n分配：前 2 项 → 主线 A（跨端对比）；第 3–4 项 → 主线 B（真机暴力，按维度选类别）。")
+    print("做完务必更新 `## 索引` 对应行（状态+轮次+证据），否则下轮还会排在前面。")
     return 0
 
 
