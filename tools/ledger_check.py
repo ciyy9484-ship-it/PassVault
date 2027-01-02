@@ -172,21 +172,23 @@ def build_backlog(text):
         m = re.search(r"第\s*(\d+)\s*轮", rnd or "")
         last = int(m.group(1)) if m else 0
         age = (CUR - last) if last else 999
+        # 统一用「紧迫度分数」排序，不再按状态分档——
+        # 旧写法把「◐ 部分」整体排在「✅ 超期 20-60 轮」前面，
+        # 结果 0 轮前刚做过的 ◐ 会压过 60 轮没碰的 ✅（2027-01-02 实测 62 项错位）。
+        # 分数越低越紧迫：状态权重 + 距上次验证的轮数。
         if state == "⬜":
-            pri, label = 0, "⬜未覆盖"
-        elif state == "◐" and age > 10:
-            pri, label = 1, "◐长期搁置"
-        elif state == "✅" and age > 60:
-            pri, label = 2, "✅超期>60"
+            score, label = 0, "⬜未覆盖"
         elif state == "◐":
-            pri, label = 3, "◐部分"
-        elif state == "✅" and age > 20:
-            pri, label = 4, "✅超期20-60"
-        else:
-            pri, label = 5, "✅近期"
+            # ◐ 比 ✅ 更需要补完，但"刚做过"的 ◐ 不该压过久未验证的 ✅。
+            # 另加「最近做过」门槛：age <=3 的项无论状态都排到后面，
+            # 避免同一子项被连续两三轮回炉（旧版实测 0 轮前的 ◐ 排到了第一屏）。
+            score, label = (10 + age) if age > 3 else (200 + age), "◐部分"
+        else:  # ✅
+            score, label = (20 + age) if age > 3 else (210 + age), "✅已验"
+        pri = 0 if state == "⬜" else (1 if score < 40 else (2 if score < 80 else 3))
         rows.append({"dim": lastdim, "sub": sub, "state": state, "label": label,
-                     "last": last, "age": age, "pri": pri, "evidence": ev})
-    rows.sort(key=lambda x: (x["pri"], -x["age"]))
+                     "last": last, "age": age, "pri": pri, "score": score, "evidence": ev})
+    rows.sort(key=lambda x: (x["score"], x["dim"]))
     return CUR, rows
 
 
@@ -539,6 +541,62 @@ def check_commits(text):
     return problems
 
 
+def check_index_updated(text):
+    """索引「最后轮次」不能落后于覆盖记录里实际做的轮次。
+
+    2027-01-02 实测：Capy 会在覆盖记录里写「A:I 横竖屏…」，但索引里那一行
+    的「最后轮次」还停在旧值。结果 --next 会把它当成长期没做，反复排到最前面，
+    造成同一子项两三轮回炉，真正超期的项反而排不上。
+    """
+    problems = []
+    CUR = 0
+    for line, cells in section_rows(text, "覆盖记录"):
+        m = re.match(r"第\s*(\d+)\s*轮", cells[1] if len(cells) > 1 else "")
+        if m:
+            CUR = max(CUR, int(m.group(1)))
+    if CUR < 109:
+        return problems
+
+    # 收集覆盖记录里每轮点名到的子项关键词 -> 最大轮次
+    idx_rows = []
+    lastdim = ""
+    for line, cells in section_rows(text, "索引"):
+        if len(cells) < 5:
+            continue
+        if cells[0] and cells[0][0].isalpha():
+            lastdim = cells[0][0]
+        idx_rows.append((lastdim, cells[1], cells[3]))
+
+    def has_phrase(haystack, phrase):
+        """子项名要「成块」出现才算命中——避免 '低 API' 这种短词误伤别处的顺带提及。
+        规则：名称按分隔符切段，至少一段（≥4 字）完整出现在覆盖维度里。"""
+        for part in re.split(r"[、，,/／（）()×+ ]", phrase):
+            part = part.strip()
+            if len(part) >= 4 and part in haystack:
+                return True
+        return False
+
+    stale = []
+    for dim, sub, rnd in idx_rows:
+        m = re.search(r"第\s*(\d+)\s*轮", rnd or "")
+        rec = int(m.group(1)) if m else 0
+        newest = 0
+        for line, cells in section_rows(text, "覆盖记录"):
+            mm = re.match(r"第\s*(\d+)\s*轮", cells[1] if len(cells) > 1 else "")
+            if not mm or int(mm.group(1)) <= rec:
+                continue
+            if has_phrase(cells[2] if len(cells) > 2 else "", sub):
+                newest = max(newest, int(mm.group(1)))
+        if newest > rec:
+            stale.append("%s | %s：索引记第 %d 轮，但覆盖记录显示第 %d 轮做过"
+                         % (dim, sub[:22], rec, newest))
+    if stale:
+        problems.append("索引「最后轮次」未更新（会让 --next 反复排同一项）：" + "；".join(stale[:4]))
+        if len(stale) > 4:
+            problems.append("…另有 %d 个子项同样未更新" % (len(stale) - 4))
+    return problems
+
+
 def check_reverse_acceptance(text):
     """反向验收（R1–R8）：每轮至少 3 项，且要能看出是哪几项。
 
@@ -606,11 +664,20 @@ def check_user_perspective(text):
     if recent_missing:
         problems.append("第 %s 轮没有记录用户视角验证（U1–U6 至少 1 项）"
                         % ",".join(str(x) for x in recent_missing[:5]))
-    # 自然月（按当前月内已跑轮次）覆盖度：粗略用最近 30 轮代替
-    if CUR >= 139:  # 规则生效 30 轮后开始查全覆盖
+
+    # 防偏科：U1「数据不丢」最好做，会被反复挑；U2/U5/U6 更难但更重要。
+    # 从第 117 轮起（规则生效 8 轮后）要求至少碰过一项冷门项。
+    hard = {"2", "5", "6"}
+    hard_seen = covered & hard
+    if CUR >= 117 and not hard_seen:
+        problems.append("用户视角只做了好做的项（U1/U3/U4），U2 升级兼容 / U5 多设备 / "
+                        "U6 隐私安全 一项都没覆盖过——这三项最容易出「用户直接卸载」级别的问题")
+
+    # 全覆盖：规则生效 30 轮后要求 U1–U6 全碰过
+    if CUR >= 139:
         miss = [str(i) for i in range(1, 7) if str(i) not in covered]
         if miss:
-            problems.append("用户视角 U1–U6 最近 30 轮未覆盖：U%s" % ",U".join(miss))
+            problems.append("用户视角 U1–U6 从未覆盖：U%s" % ",U".join(miss))
     return problems
 
 
@@ -825,6 +892,9 @@ def main():
         problems.extend(check_fix_count(text))
         # 12b. 真实规模测试时效
         problems.extend(check_realistic_scale(text))
+        # 12b2. 索引最后轮次是否跟得上覆盖记录（只提示不阻断：
+        # 覆盖记录里的「顺带提及」和「专门做」机器分不清，硬 FAIL 会大量误报）
+        warns.extend(check_index_updated(text))
         # 12c. 反向验收（R1–R8）
         problems.extend(check_reverse_acceptance(text))
         # 12d. 用户视角交付（U1–U6）
