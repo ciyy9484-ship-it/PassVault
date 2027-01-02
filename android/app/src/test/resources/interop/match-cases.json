@@ -291,6 +291,26 @@
   {
    "input": "example.com:0/path",
    "expected": "example.com"
+  },
+  {
+   "input": "example.com/login?next=https://foo.com",
+   "expected": "example.com"
+  },
+  {
+   "input": "example.com/path://x",
+   "expected": "example.com"
+  },
+  {
+   "input": "example.com?x=://y",
+   "expected": "example.com"
+  },
+  {
+   "input": "example.com#://",
+   "expected": "example.com"
+  },
+  {
+   "input": "example.com/a://b",
+   "expected": "example.com"
   }
  ],
  "baseDomain": [

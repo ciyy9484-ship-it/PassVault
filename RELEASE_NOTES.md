@@ -1,3 +1,16 @@
+# PassVault v0.4.75
+
+第 118 轮：自动填充域名匹配对齐 Android（URL 路径/查询里带 `://` 不再解析失败）。
+
+## 修复
+
+- **条目 URL 的路径/查询里含 `://` 时扩展不匹配站点（第 118 轮，跨端对比发现）**：`normalizeDomain` 原来用 `text.includes('://')` 判断是否带协议，`example.com/login?next=https://foo.com` 这类裸地址会被整串交给 `new URL()` 解析失败返回 null，扩展不弹填充候选；Android `normalizeDomain` 只在开头是合法 scheme 时才按完整 URL 解析，同样输入解析出 `example.com`。改为只认开头的合法 scheme（`/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//`），与 Android 及浏览器地址栏口径一致。
+
+## 测试
+
+- 共享向量 `interop/match-cases.json` normalize 73 → 78 条（新增 `example.com/login?next=https://foo.com`、`example.com/path://x`、`example.com?x=://y`、`example.com#://`、`example.com/a://b`，两端同读）；修前 edge-cases 342 通过 5 失败，修后 347 通过 0 失败（反向回退再红 5）。
+- 全量 1989 → 1994 项 0 失败。
+
 # PassVault v0.4.74
 
 用户反馈修复：保存密码不再等云端同步（3 秒+ → 即时反馈）；设置全部在 popup 悬浮窗内完成。

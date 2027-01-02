@@ -53,7 +53,9 @@
 
     let host = null;
     // user@example.com 是邮箱，不能把 @ 后面当站点
-    const hasScheme = text.includes('://');
+    // 只有位于开头的合法 scheme 才按完整 URL 解析：路径/查询里带 :// 的裸地址
+    // （如 example.com/login?next=https://foo.com）按裸主机处理（与 Android normalizeDomain 一致）
+    const hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(text);
     try {
       const url = hasScheme ? new URL(text) : new URL('https://' + text);
       if (url.username || url.password) return null;
