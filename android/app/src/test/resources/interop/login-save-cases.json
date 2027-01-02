@@ -1,0 +1,367 @@
+{
+  "note": "浏览器登录保存决策共享向量：扩展 src/lib/login-save.js decideLogin/applyLogin（test/vault-ops.mjs 加载）与 Android BrowserLoginTest（BrowserLogin.from/decide/prepare）同读；options 固定允许新增+更新（扩展无开关）；items 为保存前保险库条目；expect 中 decision 为两端一致的决策，create/update 时检查保存后的目标条目字段",
+  "cases": [
+    {
+      "name": "create-new-site",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "new-pass",
+      "browser": "Chrome",
+      "items": [],
+      "expect": {
+        "decision": "create",
+        "title": "example.com",
+        "url": "https://example.com",
+        "username": "carol",
+        "password": "new-pass",
+        "tags": [
+          "Chrome"
+        ],
+        "historyCount": 0
+      }
+    },
+    {
+      "name": "create-without-browser",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "new-pass",
+      "browser": null,
+      "items": [],
+      "expect": {
+        "decision": "create",
+        "title": "example.com",
+        "url": "https://example.com",
+        "username": "carol",
+        "password": "new-pass",
+        "tags": [],
+        "historyCount": 0
+      }
+    },
+    {
+      "name": "create-sanitizes-username-and-password",
+      "origin": "https://example.com",
+      "username": "  car\u0000ol  ",
+      "password": "p\u0001w",
+      "browser": "Edge",
+      "items": [],
+      "expect": {
+        "decision": "create",
+        "title": "example.com",
+        "url": "https://example.com",
+        "username": "carol",
+        "password": "pw",
+        "tags": [
+          "Edge"
+        ],
+        "historyCount": 0
+      }
+    },
+    {
+      "name": "create-keeps-password-spaces",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "  pw  ",
+      "browser": "Chrome",
+      "items": [],
+      "expect": {
+        "decision": "create",
+        "title": "example.com",
+        "url": "https://example.com",
+        "username": "carol",
+        "password": "  pw  ",
+        "tags": [
+          "Chrome"
+        ],
+        "historyCount": 0
+      }
+    },
+    {
+      "name": "create-blank-password-space",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "   ",
+      "browser": "Chrome",
+      "items": [],
+      "expect": {
+        "decision": "blocked"
+      }
+    },
+    {
+      "name": "create-blank-password-tab-crlf",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "\t\r\n",
+      "browser": "Chrome",
+      "items": [],
+      "expect": {
+        "decision": "blocked"
+      }
+    },
+    {
+      "name": "create-blank-password-ideographic-space",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "　",
+      "browser": "Chrome",
+      "items": [],
+      "expect": {
+        "decision": "blocked"
+      }
+    },
+    {
+      "name": "create-blank-password-nbsp",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": " ",
+      "browser": "Chrome",
+      "items": [],
+      "expect": {
+        "decision": "blocked"
+      }
+    },
+    {
+      "name": "create-blank-password-bom",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "﻿",
+      "browser": "Chrome",
+      "items": [],
+      "expect": {
+        "decision": "blocked"
+      }
+    },
+    {
+      "name": "create-blank-password-figure-space",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": " ",
+      "browser": "Chrome",
+      "items": [],
+      "expect": {
+        "decision": "blocked"
+      }
+    },
+    {
+      "name": "create-blank-password-narrow-nbsp",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": " ",
+      "browser": "Chrome",
+      "items": [],
+      "expect": {
+        "decision": "blocked"
+      }
+    },
+    {
+      "name": "create-blank-password-only-controls",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "\u0001\u0007",
+      "browser": "Chrome",
+      "items": [],
+      "expect": {
+        "decision": "blocked"
+      }
+    },
+    {
+      "name": "update-password-records-history",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "new-secret",
+      "browser": "Chrome",
+      "items": [
+        {
+          "id": "id-1",
+          "title": "Site 1",
+          "url": "https://example.com/",
+          "username": "carol",
+          "password": "old-secret",
+          "tags": [
+            "Work"
+          ]
+        }
+      ],
+      "expect": {
+        "decision": "update",
+        "itemId": "id-1",
+        "title": "Site 1",
+        "url": "https://example.com/",
+        "username": "carol",
+        "password": "new-secret",
+        "tags": [
+          "Work",
+          "Chrome"
+        ],
+        "historyCount": 1,
+        "historyOld": "old-secret"
+      }
+    },
+    {
+      "name": "update-keeps-existing-browser-tag-without-dup",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "new-secret",
+      "browser": "Chrome",
+      "items": [
+        {
+          "id": "id-2",
+          "title": "Site 1",
+          "url": "https://example.com/",
+          "username": "carol",
+          "password": "old-secret",
+          "tags": [
+            "Chrome"
+          ]
+        }
+      ],
+      "expect": {
+        "decision": "update",
+        "itemId": "id-2",
+        "title": "Site 1",
+        "url": "https://example.com/",
+        "username": "carol",
+        "password": "new-secret",
+        "tags": [
+          "Chrome"
+        ],
+        "historyCount": 1,
+        "historyOld": "old-secret"
+      }
+    },
+    {
+      "name": "update-empty-old-password-no-history",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "new-secret",
+      "browser": "Chrome",
+      "items": [
+        {
+          "id": "id-3",
+          "title": "Site 1",
+          "url": "https://example.com/",
+          "username": "carol",
+          "password": "",
+          "tags": []
+        }
+      ],
+      "expect": {
+        "decision": "update",
+        "itemId": "id-3",
+        "title": "Site 1",
+        "url": "https://example.com/",
+        "username": "carol",
+        "password": "new-secret",
+        "tags": [
+          "Chrome"
+        ],
+        "historyCount": 0
+      }
+    },
+    {
+      "name": "update-unchanged-password",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "old-secret",
+      "browser": "Chrome",
+      "items": [
+        {
+          "id": "id-1",
+          "title": "Site 1",
+          "url": "https://example.com/",
+          "username": "carol",
+          "password": "old-secret",
+          "tags": []
+        }
+      ],
+      "expect": {
+        "decision": "unchanged"
+      }
+    },
+    {
+      "name": "ambiguous-same-origin-account",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "new-secret",
+      "browser": "Chrome",
+      "items": [
+        {
+          "id": "id-1",
+          "title": "Site 1",
+          "url": "https://example.com/",
+          "username": "carol",
+          "password": "old-secret",
+          "tags": []
+        },
+        {
+          "id": "id-2",
+          "title": "Site 1",
+          "url": "https://example.com/",
+          "username": "carol",
+          "password": "old-secret",
+          "tags": []
+        }
+      ],
+      "expect": {
+        "decision": "ambiguous"
+      }
+    },
+    {
+      "name": "create-when-account-differs",
+      "origin": "https://example.com",
+      "username": "alice",
+      "password": "new-secret",
+      "browser": "Chrome",
+      "items": [
+        {
+          "id": "id-1",
+          "title": "Site 1",
+          "url": "https://example.com/",
+          "username": "bob",
+          "password": "old-secret",
+          "tags": []
+        }
+      ],
+      "expect": {
+        "decision": "create",
+        "title": "example.com",
+        "url": "https://example.com",
+        "username": "alice",
+        "password": "new-secret",
+        "tags": [
+          "Chrome"
+        ],
+        "historyCount": 0
+      }
+    },
+    {
+      "name": "update-preserves-url-path",
+      "origin": "https://example.com",
+      "username": "carol",
+      "password": "new-secret",
+      "browser": "Chrome",
+      "items": [
+        {
+          "id": "id-4",
+          "title": "Site 1",
+          "url": "https://example.com/login",
+          "username": "carol",
+          "password": "old-secret",
+          "tags": []
+        }
+      ],
+      "expect": {
+        "decision": "update",
+        "itemId": "id-4",
+        "title": "Site 1",
+        "url": "https://example.com/login",
+        "username": "carol",
+        "password": "new-secret",
+        "tags": [
+          "Chrome"
+        ],
+        "historyCount": 1,
+        "historyOld": "old-secret"
+      }
+    }
+  ]
+}

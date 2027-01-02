@@ -17,6 +17,7 @@ import '../lib/audit.js';
 import '../lib/pwgen.js';
 import '../lib/interop.js';
 import '../lib/vaultops.js';
+import '../lib/login-save.js';
 import '../lib/favicon.js';
 import { callOffscreen, hasOffscreen, toBase64, fromBase64 } from './offscreen-client.js';
 
@@ -1085,90 +1086,10 @@ async function searchItems(query) {
   };
 }
 
-/**
- * 判断一次登录在保险库里的动作（对齐 Android 端 BrowserLogin.decide）：
- * - 只按精确 origin + 同账号匹配已有条目，不拿主域/子域猜更新对象
- * - 同 origin 同账号多个条目时返回 ambiguous，不擅自覆盖
- * - 返回 { action: 'create'|'update'|'unchanged'|'ambiguous'|'blocked', origin, username, itemId, title, error }
- */
-function decideLogin(vault, payload) {
-  const fields = pv().fields;
-  const rawOrigin = payload.origin || payload.url || '';
-  const origin = fields.loginOrigin(rawOrigin, null, true);
-  if (!origin) return { action: 'blocked', error: '无法确认当前网站地址' };
-  const clean = pv().vaultops.sanitizeText;
-  const username = clean(String(payload.username || '')).trim();
-  const password = clean(String(payload.password || ''));
-  if (!password) return { action: 'blocked', error: '密码为空' };
-  const matches = (vault.items || []).filter(
-    (i) =>
-      !i.deleted &&
-      i.type === 'password' &&
-      String((i.fields || {}).username || '').trim() === username &&
-      fields.loginOrigin((i.fields || {}).url, null, true) === origin,
-  );
-  if (matches.length === 0) return { action: 'create', origin, username };
-  if (matches.length > 1) return { action: 'ambiguous', origin, username, error: '存在多个同账号条目，无法确定更新对象' };
-  const item = matches[0];
-  if ((item.fields || {}).password === password) {
-    return { action: 'unchanged', origin, username, itemId: item.id, title: item.title };
-  }
-  return { action: 'update', origin, username, itemId: item.id, title: item.title };
-}
-
-/** 把一次登录保存到工作区条目；返回 { changed, itemId, created } */
-function applyLogin(vault, payload) {
-  const decision = decideLogin(vault, payload);
-  if (decision.action === 'blocked' || decision.action === 'ambiguous') {
-    return { changed: false, error: decision.error || '无法保存该登录' };
-  }
-  if (decision.action === 'unchanged') {
-    return { changed: false, itemId: decision.itemId };
-  }
-  const now = Date.now();
-  const username = decision.username;
-  const password = pv().vaultops.sanitizeText(String(payload.password || ''));
-  const origin = decision.origin;
-
-  if (decision.action === 'update') {
-    const item = vault.items.find((i) => i.id === decision.itemId);
-    if (!item) return { changed: false, error: '条目不存在' };
-    // 对齐 Android BrowserLogin.prepare / History.shouldRecordPasswordChange：旧密码为空（首次设置密码）不记历史
-    const oldPw = item.fields.password || '';
-    if (oldPw) pv().vaultops.recordPasswordHistory(item.fields, oldPw);
-    item.fields.password = password;
-    if (!item.fields.url) item.fields.url = origin;
-    item.updatedAt = Math.max(now, (item.updatedAt || 0) + 1);
-    vault.updatedAt = now;
-    return { changed: true, itemId: item.id };
-  }
-
-  const id = crypto.randomUUID();
-  const newItem = {
-    id,
-    type: 'password',
-    title: origin.replace(/^https?:\/\//, ''),
-    favorite: false,
-    tags: payload.browser ? [String(payload.browser)] : [],
-    deleted: false,
-    createdAt: now,
-    updatedAt: now,
-    fields: {
-      username,
-      password,
-      url: origin,
-    },
-    entries: [],
-  };
-  vault.items.push(newItem);
-  vault.updatedAt = now;
-  return { changed: true, itemId: id, created: true };
-}
-
 async function checkLogin(payload) {
   const session = await getSession();
   if (!session) return { ok: true, locked: true, action: 'locked' };
-  const decision = decideLogin(session.vault, payload);
+  const decision = pv().loginSave.decideLogin(session.vault, payload);
   return {
     ok: true,
     action: decision.action,
@@ -1311,7 +1232,7 @@ async function saveLoginInner(payload) {
       async (baseVault) => {
         const local = normalizeVault(JSON.parse(JSON.stringify(session.vault)));
         const vault = baseVault ? normalizeVault(await mergeVaults(local, baseVault, base)) : local;
-        const applied = applyLogin(vault, payload);
+        const applied = pv().loginSave.applyLogin(vault, payload);
         if (applied.error) return { error: applied.error };
         const mergedChanged = baseVault ? await vaultsDiffer(vault, baseVault) : false;
         return { ...applied, changed: !!applied.changed || mergedChanged, vault };
@@ -1364,7 +1285,7 @@ async function saveLoginInner(payload) {
 
   // 未配置 WebDAV 或关闭了自动同步：只写本地缓存（加密的 KDBX）
   const vault = normalizeVault(JSON.parse(JSON.stringify(session.vault)));
-  const applied = applyLogin(vault, payload);
+  const applied = pv().loginSave.applyLogin(vault, payload);
   if (applied.error) return { ok: false, error: applied.error };
   if (!applied.changed) return { ok: true, changed: false, itemId: applied.itemId };
   const cache = await getCache();

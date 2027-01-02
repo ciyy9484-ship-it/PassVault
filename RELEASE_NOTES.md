@@ -1,3 +1,31 @@
+# PassVault v1.17.92
+
+第 99 轮：登录保存提示决策与扩展对齐 —— 纯空白密码（含 NBSP / U+3000 / BOM 等 JS 空白）不再提供保存，与扩展同一判定。
+
+## 修复
+
+- **空白密码保存判定两端不一致（第 99 轮，A 跨端对比共享向量）**：`BrowserLogin.from` 用 Kotlin `isBlank()`（不认 NBSP / U+2007 / U+202F / BOM），扩展 `decideLogin` 只判空串（`if (!password)`）→ 同一串空白密码 Android 拒绝保存、扩展保存为密码；现两端统一按 JS trim 空白集判空（Android `JsText.isBlank`，扩展 `password.trim()`），清洗后纯空白视为空密码不保存；密码前后空白仍原样保留；共享向量 `interop/login-save-cases.json` 19 条两端同读。
+
+## 测试
+
+- 共享向量 `interop/login-save-cases.json` 19 条：Android `BrowserLoginTest.loginSave_sharedVectorsMatchExtension` 同读（create/update/unchanged/ambiguous/blocked 与保存后字段/标签/历史）；`testDebugUnitTest` 全量 529 → 530 项 0 失败。
+- 反向验证：修前 `BrowserLogin.from` 用 `isBlank()` → 共享向量 `create-blank-password-bom` 失败（1 failed）；改 `JsText.isBlank` 后 26 项通过、全量 530 通过。
+- 扩展 `vault-ops` 套件同读向量（415 项 0 失败，全量 1847 → 1867 项）；反向验证：修复前 10 例失败（7 空白密码 + 3 更新补标签）。
+
+# PassVault v0.4.68
+
+第 99 轮：浏览器登录保存决策抽成 `lib/login-save.js` 并与 Android 对齐 —— 纯空白密码不再弹保存条；更新已有条目时把来源浏览器补进标签。
+
+## 修复
+
+- **空白密码保存判定两端不一致（第 99 轮，A 跨端对比共享向量）**：`decideLogin` 只判空串（`if (!password)`），密码为空格 / 制表 / 全角空格 / NBSP / BOM 等纯空白时仍显示保存条并创建或更新条目；Android `BrowserLogin.from` 拒绝纯空白密码。现 `decideLogin` 按 JS trim 空白集判空（`!password || !password.trim()`），与 Android `JsText.isBlank` 同口径；密码前后空白仍原样保留。
+- **更新已有登录时未补来源浏览器标签（第 99 轮，A 跨端对比共享向量）**：Android `BrowserLogin.prepare` 更新时把 `browser` 追加到 `tags`（已存在不重复），扩展 `applyLogin` 更新分支不改 `tags` → 同一条目经 Android 更新后带 Chrome 标签、经扩展更新不带；现扩展更新分支同样补标签（保留原有标签顺序、已存在不重复）。
+
+## 测试
+
+- 共享向量 `interop/login-save-cases.json` 19 条：扩展 `vault-ops` 套件加载 `src/lib/login-save.js` 同读；`vault-ops` 395 → 415 项、全量 1847 → 1867 项 0 失败。
+- 反向验证：修复前 `decideLogin` / `applyLogin` 回退 → 10 例失败（7 空白密码 + 3 更新补标签）；恢复后 415 通过。
+
 # PassVault v1.17.91
 
 第 98 轮：自动填充字段配对对齐扩展 —— 同页多组登录表单（无 `<form>` 的 SPA）只填聚焦字段所在的那一组，不再把账号密码填进页面所有登录框。

@@ -19,6 +19,8 @@ const pwgen = require('../src/lib/pwgen.js');
 const md = require('../src/lib/markdown.js');
 const interop = require('../src/lib/interop.js');
 const vaultops = require('../src/lib/vaultops.js');
+require('../src/lib/fields.js');
+const loginSave = require('../src/lib/login-save.js');
 
 let passed = 0;
 let failed = 0;
@@ -486,6 +488,50 @@ async function main() {
     const got = { changed, left: v.items[0].tags };
     assert(got.changed === tc.expect.changed && JSON.stringify(got.left) === JSON.stringify(tc.expect.left),
       'tag-remove 共享 ' + tc.name + ' => ' + JSON.stringify(got));
+  }
+
+  // 浏览器登录保存决策（与 Android BrowserLoginTest 同读共享向量 interop/login-save-cases.json）
+  const loginCases = JSON.parse(readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/login-save-cases.json', 'utf8'));
+  assert(Array.isArray(loginCases.cases) && loginCases.cases.length >= 19, 'login-save 共享向量条数：' + (loginCases.cases && loginCases.cases.length));
+  for (const tc of loginCases.cases) {
+    const vault = {
+      items: (tc.items || []).map((i) => ({
+        id: i.id, type: 'password', title: i.title, deleted: false, updatedAt: 1,
+        tags: (i.tags || []).slice(), fields: { url: i.url, username: i.username, password: i.password },
+      })),
+    };
+    const payload = { origin: tc.origin, username: tc.username, password: tc.password };
+    if (tc.browser != null) payload.browser = tc.browser;
+    const decision = loginSave.decideLogin(vault, payload);
+    const got = { decision: decision.action };
+    if (decision.action === 'create' || decision.action === 'update') {
+      const applied = loginSave.applyLogin(vault, payload);
+      const saved = vault.items.find((i) => i.id === applied.itemId);
+      const history = saved ? vaultops.parseHistory(saved.fields.history) : [];
+      Object.assign(got, {
+        ok: !!applied.changed && !!saved,
+        itemId: saved && saved.id,
+        title: saved && saved.title,
+        url: saved && saved.fields.url,
+        username: saved && saved.fields.username,
+        password: saved && saved.fields.password,
+        tags: saved && saved.tags,
+        historyCount: history.length,
+        historyOld: history[0] && history[0].old,
+      });
+    }
+    const exp = tc.expect;
+    let same = got.decision === exp.decision;
+    if (same && (exp.decision === 'create' || exp.decision === 'update')) {
+      same = got.ok === true &&
+        (exp.itemId == null || got.itemId === exp.itemId) &&
+        (exp.title == null || got.title === exp.title) &&
+        got.url === exp.url && got.username === exp.username && got.password === exp.password &&
+        JSON.stringify(got.tags) === JSON.stringify(exp.tags) &&
+        got.historyCount === exp.historyCount &&
+        (exp.historyOld == null || got.historyOld === exp.historyOld);
+    }
+    assert(same, 'login-save 共享 ' + tc.name + ' => ' + JSON.stringify(got));
   }
 
   console.log(`\n${failed === 0 ? '✓' : '❌'} vault-ops: ${passed} 通过, ${failed} 失败`);
