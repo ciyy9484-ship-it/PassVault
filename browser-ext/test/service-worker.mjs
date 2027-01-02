@@ -1334,6 +1334,23 @@ async function main() {
       quotaFail = false;
     }
 
+    console.log('[12b] 旧配置/畸形 pvPrefs 字段类型容错（对齐 Android Prefs sStr/sBool/sInt 回退默认）');
+    {
+      const prevPrefs = store.local.get('pvPrefs');
+      store.local.set('pvPrefs', { theme: 123, autoLockMin: 'abc', autoSync: 'false', onlineIcons: 'false', keepUnlocked: 'false' });
+      const mal = await sendToSw({ type: 'pv:prefs-get' });
+      assert(mal && mal.ok && mal.prefs.theme === 'system', '畸形 theme(123) 回退 system：' + JSON.stringify(mal && mal.prefs));
+      assert(mal && mal.ok && mal.prefs.autoLockMin === 0, '畸形 autoLockMin("abc") 回退 0：' + JSON.stringify(mal && mal.prefs.autoLockMin));
+      assert(mal && mal.ok && mal.prefs.autoSync === true, '字符串 "false" autoSync 回退默认 true：' + JSON.stringify(mal && mal.prefs.autoSync));
+      assert(mal && mal.ok && mal.prefs.onlineIcons === false, '字符串 "false" onlineIcons 回退默认 false：' + JSON.stringify(mal && mal.prefs.onlineIcons));
+      assert(mal && mal.ok && mal.prefs.keepUnlocked === true, '字符串 "false" keepUnlocked 回退默认 true：' + JSON.stringify(mal && mal.prefs.keepUnlocked));
+      store.local.set('pvPrefs', ['x']);
+      const mal2 = await sendToSw({ type: 'pv:prefs-get' });
+      assert(mal2 && mal2.ok && mal2.prefs.theme === 'system' && mal2.prefs.autoSync === true && mal2.prefs.autoLockMin === 0, '非对象 pvPrefs 回退默认');
+      if (prevPrefs === undefined) store.local.delete('pvPrefs');
+      else store.local.set('pvPrefs', prevPrefs);
+    }
+
     console.log('[11] 受保护二进制（ProtectedValue）读取');
     {
       const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString('prot-pw'));

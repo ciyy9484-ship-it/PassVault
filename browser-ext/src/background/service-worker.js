@@ -170,7 +170,17 @@ async function setCache(cache) {
 
 async function getPrefs() {
   const r = await chrome.storage.local.get(PREFS_KEY);
-  return { ...DEFAULT_PREFS, ...(r[PREFS_KEY] && typeof r[PREFS_KEY] === 'object' ? r[PREFS_KEY] : {}) };
+  const raw = r[PREFS_KEY] && typeof r[PREFS_KEY] === 'object' && !Array.isArray(r[PREFS_KEY]) ? r[PREFS_KEY] : {};
+  // 旧配置/畸形字段类型容错（对齐 Android Prefs sStr/sBool/sInt 回退默认）：不采用错误类型的 truthy 值（如 "false" 字符串）
+  return {
+    theme: raw.theme === 'system' || raw.theme === 'light' || raw.theme === 'dark' ? raw.theme : DEFAULT_PREFS.theme,
+    autoLockMin: typeof raw.autoLockMin === 'number' && Number.isFinite(raw.autoLockMin) && raw.autoLockMin >= 0
+      ? Math.min(240, Math.floor(raw.autoLockMin))
+      : DEFAULT_PREFS.autoLockMin,
+    autoSync: typeof raw.autoSync === 'boolean' ? raw.autoSync : DEFAULT_PREFS.autoSync,
+    onlineIcons: typeof raw.onlineIcons === 'boolean' ? raw.onlineIcons : DEFAULT_PREFS.onlineIcons,
+    keepUnlocked: typeof raw.keepUnlocked === 'boolean' ? raw.keepUnlocked : DEFAULT_PREFS.keepUnlocked,
+  };
 }
 
 async function setPrefs(patch) {

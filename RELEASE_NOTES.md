@@ -1,3 +1,16 @@
+# PassVault v0.4.78
+
+第 121 轮：旧配置/畸形 pvPrefs 字段类型容错对齐 Android（错误类型回退默认值，不采用 truthy 误判）。
+
+## 修复
+
+- **畸形/旧配置 pvPrefs 字段类型未校验（第 121 轮，跨端对比发现）**：`getPrefs` 直接 `{...DEFAULT_PREFS, ...pvPrefs}`，字段类型错误时原样采用——`autoSync:"false"`/`onlineIcons:"false"`/`keepUnlocked:"false"` 字符串是 truthy 被当作开启，`theme:123`、`autoLockMin:"abc"` 也不回退默认；Android `Prefs.sStr/sBool/sInt` 捕获 ClassCastException 回退默认值（第 102 轮收口）。修复：`getPrefs` 逐字段校验类型——theme 仅接受 system/light/dark 否则 system；autoLockMin 非有限数字或负数回退 0（上限 240）；autoSync/onlineIcons/keepUnlocked 非布尔回退默认（true/false/true）；非对象/数组 pvPrefs 回退默认。
+
+## 测试
+
+- service-worker 328 → 334 项：新增 [12b] 6 条断言（theme 123、autoLockMin "abc"、autoSync/onlineIcons/keepUnlocked 字符串 "false"、非对象 pvPrefs）；修前红 5 失败（329 通过），修后 334 通过 0 失败；反向验证回退 getPrefs 再红 5。
+- 全量 2036 → 2042 项 0 失败。
+
 # PassVault v1.17.102
 
 第 120 轮：KDBX 正文损坏/篡改不再误报「主密码不正确」，改为解析失败提示（对齐扩展）。
