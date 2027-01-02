@@ -91,6 +91,9 @@ globalThis.chrome = {
       const found = alarmsCreated.find((a) => a.name === name) || null;
       if (typeof cb === 'function') cb(found);
     },
+    clear(name) {
+      for (let i = alarmsCreated.length - 1; i >= 0; i--) if (alarmsCreated[i].name === name) alarmsCreated.splice(i, 1);
+    },
     onAlarm: { addListener(fn) { alarmListeners.push(fn); } },
   },
   runtime: {
@@ -1028,6 +1031,8 @@ async function main() {
       assert(savedCfg.ok !== false, '并发前保存配置成功');
       const savedPrefs = await sendToSw({ type: 'pv:prefs-save', prefs: { theme: 'light' } });
       assert(savedPrefs.ok && savedPrefs.prefs.theme === 'light', '并发前保存偏好成功');
+      const clipSched = await sendToSw({ type: 'pv:clipboard-clear-later', text: 'wipe-clip-secret' });
+      assert(clipSched.ok && store.session.has('pvClipboardPending'), '并发前调度剪贴板清除');
       const [cfgRes, prefRes, clearRes] = await Promise.all([
         sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT + '/dav', davUser: 'u', davDir: 'passvault' } }),
         sendToSw({ type: 'pv:prefs-save', prefs: { theme: 'dark' } }),
@@ -1036,6 +1041,8 @@ async function main() {
       assert(clearRes && clearRes.ok, '并发清空返回成功');
       assert(!store.local.has('pvConfig'), '并发清空后不残留 pvConfig：' + JSON.stringify([...store.local.keys()]));
       assert(!store.local.has('pvPrefs'), '并发清空后不残留 pvPrefs：' + JSON.stringify([...store.local.keys()]));
+      assert(!store.session.has('pvClipboardPending'), '并发清空后不残留待清除剪贴板记录');
+      assert(!alarmsCreated.some((a) => a.name === 'pv-clipboard-clear'), '并发清空后取消剪贴板清除 alarm');
     }
 
     console.log('[8.7] 解锁中重复提交与解锁/锁定并发');

@@ -1,3 +1,31 @@
+# PassVault v1.17.94
+
+第 101 轮：清空本机数据与在途同步/偏好写入并发两端对齐 —— 清空后不再被在途同步/导入/改同步密码写回同步库密码，清空同步落盘且不残留剪贴板记录（Android 修复；扩展清空时取消剪贴板清除 alarm，行为对齐）。
+
+## 修复
+
+- **清空本机数据后仍被在途操作写回配置/偏好（第 101 轮，A 跨端对比 C 配置/偏好保存×清空并发）**：扩展 `pv:config-save`/`pv:prefs-save`/`pv:clear-local`/`pv:sync` 都经 `withVaultWriteLock` 串行，`clearLocalData` 递增 `sessionEpoch` 并 `await storage.local.clear()`/`storage.session.clear()`，在途同步经 `setSessionChecked` 核对代数后不写回（`service-worker.mjs` [8.5][8.6] 覆盖）；Android `App.wipeLocal()` 只加了 `stateGeneration++`/`bwSessionEpoch++` 与 `lock()`（`authGeneration++`），但 `syncNow`（旧版主密码迁移、远端无库初始化同步库密码两处）、`importRemoteWithPassword`、`changeSyncPassword`（三处）在会话检查之前就 `Prefs.setSyncPass(...)` → 慢 WebDAV 请求挂起期间点「清空本机数据」后，请求返回仍把同步库密码写回已清空的 `passvault_prefs.xml`（且 `KeystoreBox.wipe()` 之后 `wrap` 会重新生成 `pv_wrap_key` 密钥，同步库密码可被本机解出）。现新增 `wipeEpoch`（`wipeLocal()` 递增）与 `wipeMayWritePrefs(epoch, current)`，6 处写回前核对；锁定但未清空时仍记住远端新密码。
+- **清空落盘与残留（第 101 轮，同子项）**：`Prefs.wipe` 由 `clear().apply()` 改为 `clear().commit()`（清空返回即落盘，进程立刻被杀旧设置不复活）；`wipeLocal()` 把 `lock()` 移到 `Prefs.wipe()` 之前，`lock()` 里 `clearSensitiveClipboard` 写的 `clip_pending_until=0` 不会再留在清空后的 Prefs 里。
+- **扩展清空本机数据取消剪贴板清除 alarm（第 101 轮，同子项）**：`clearLocalData()` 增加 `chrome.alarms.clear(CLIPBOARD_ALARM)`，与 Android 清空后不残留剪贴板定时任务对称；[8.6] 增加「清空后不残留 `pvClipboardPending`、取消 `pv-clipboard-clear` alarm」断言。
+
+## 测试
+
+- 扩展 `service-worker` 313 → 316 项、全量 1879 → 1882 项 0 失败；Android `testDebugUnitTest` 531 → 532 项 0 失败。
+- 反向验证：Android `wipeMayWritePrefs` 临时改 `true` → `AppSyncTest` 11 项 1 失败（`late sync or import cannot write sync pass back after local wipe`）；扩展临时不取消 alarm → service-worker [8.6] 1 断言失败（`并发清空后取消剪贴板清除 alarm`）；恢复后全绿。
+
+# PassVault v0.4.70
+
+第 101 轮：清空本机数据时取消剪贴板清除 alarm（与 Android 清空后不残留剪贴板定时记录对称）。
+
+## 修复
+
+- **清空本机数据后残留剪贴板清除 alarm（第 101 轮，A 跨端对比 C 配置/偏好保存×清空并发）**：`clearLocalData()` 只清 `storage.local`/`storage.session`，之前调度的 `pv-clipboard-clear` alarm 仍保留并会到期唤醒 `clearPendingClipboard()`；现清空时一并 `chrome.alarms.clear(CLIPBOARD_ALARM)`。
+
+## 测试
+
+- `test/service-worker.mjs` [8.6] 增加：并发清空前调度剪贴板清除（`pv:clipboard-clear-later`）→ 清空后不残留 `pvClipboardPending`、`pv-clipboard-clear` alarm 已取消（mock `chrome.alarms` 增加 `clear`）；`service-worker` 313 → 316 项、全量 1879 → 1882 项 0 失败。
+- 反向验证：临时注释 alarm 清除 → [8.6] 1 断言失败；恢复后通过。
+
 # PassVault v1.17.93
 
 第 100 轮：WebDAV 上传后回读校验口径两端对齐（扩展 0.4.69 修复；Android 行为不变，新增共享向量回归）。

@@ -1944,6 +1944,9 @@ async function clearLocalData() {
   sessionEpoch++;
   await chrome.storage.local.clear();
   await chrome.storage.session.clear();
+  try {
+    if (chrome.alarms && chrome.alarms.clear) await chrome.alarms.clear(CLIPBOARD_ALARM);
+  } catch (_) {}
   invalidateBinariesCache();
   await clearOffscreenCache();
   faviconMem.clear();
