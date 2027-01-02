@@ -1286,6 +1286,51 @@ async function main() {
         item: { id: 'ffffffff-0000-4000-8000-333333333333', type: 'password', title: 'QuotaSite', fields: { username: 'a', password: 'b' }, entries: [], tags: [] },
       });
       assert(saved2.ok === true, '配额不足时保存条目仍成功（不抛错）：' + JSON.stringify(saved2).slice(0, 120));
+      // 本地模式（未配置 WebDAV）+ 配额不足：缓存没写进去，必须明确告知「本地保存失败」（对齐 Android LOCAL_SAVE_FAIL_PREFIX），
+      // 不能谎称「变更只保存在本地缓存」（实测浏览器重启后条目丢失）
+      await sendToSw({ type: 'pv:config-save', config: { davUrl: '' } });
+      const savedLocalQuota = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: { id: 'ffffffff-0000-4000-8000-444444444444', type: 'password', title: 'QuotaLocal', fields: { username: 'a', password: 'b' }, entries: [], tags: [] },
+      });
+      assert(
+        savedLocalQuota.ok === true && /本地保存失败/.test(savedLocalQuota.warning || '') && /未写入本机存储/.test(savedLocalQuota.warning || ''),
+        '本地模式配额不足保存：明确提示本地保存失败：' + JSON.stringify(savedLocalQuota).slice(0, 160),
+      );
+      const savedLoginQuota = await sendToSw({
+        type: 'pv:save-login',
+        payload: { origin: 'https://quota-local.example', username: 'qu', password: 'qp', browser: 'Chrome' },
+      });
+      assert(
+        savedLoginQuota.ok === true && /本地保存失败/.test(savedLoginQuota.warning || ''),
+        '本地模式配额不足保存登录：明确提示本地保存失败：' + JSON.stringify(savedLoginQuota).slice(0, 160),
+      );
+      // 关闭自动同步（仍配置 WebDAV）+ 配额不足：同样提示本地保存失败
+      await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' } });
+      await sendToSw({ type: 'pv:prefs-save', prefs: { autoSync: false } });
+      const savedNoAuto = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: { id: 'ffffffff-0000-4000-8000-555555555555', type: 'password', title: 'QuotaNoAuto', fields: { username: 'a', password: 'b' }, entries: [], tags: [] },
+      });
+      assert(
+        savedNoAuto.ok === true && /本地保存失败/.test(savedNoAuto.warning || ''),
+        '关闭自动同步配额不足保存：明确提示本地保存失败：' + JSON.stringify(savedNoAuto).slice(0, 160),
+      );
+      // 上传失败降级到本地缓存 + 配额不足：提示同时含上传失败与本地保存失败
+      await sendToSw({ type: 'pv:prefs-save', prefs: { autoSync: true } });
+      davFailMode = 'put503';
+      const savedPutQuota = await sendToSw({
+        type: 'pv:item-save',
+        isNew: true,
+        item: { id: 'ffffffff-0000-4000-8000-666666666666', type: 'password', title: 'QuotaPut', fields: { username: 'a', password: 'b' }, entries: [], tags: [] },
+      });
+      davFailMode = 'none';
+      assert(
+        savedPutQuota.ok === true && /上传失败/.test(savedPutQuota.warning || '') && /本地保存失败/.test(savedPutQuota.warning || ''),
+        '上传失败且本地缓存失败：提示上传失败+本地保存失败：' + JSON.stringify(savedPutQuota).slice(0, 160),
+      );
       quotaFail = false;
     }
 

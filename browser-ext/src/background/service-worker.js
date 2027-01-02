@@ -34,6 +34,8 @@ const UPDATE_AUTO_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 // 扩展偏好（主题 / 自动锁定 / 自动同步 / 在线网站图标）
 const PREFS_KEY = 'pvPrefs';
 const DEFAULT_PREFS = { theme: 'system', autoLockMin: 0, autoSync: true, onlineIcons: false, keepUnlocked: true };
+// 与 Android LOCAL_SAVE_FAIL_PREFIX（「本地保存失败：」）对齐：本地缓存写入失败时必须明确告知修改未落盘
+const LOCAL_SAVE_FAIL_MSG = '本地保存失败：修改未写入本机存储（存储空间不足或只读），重启后将丢失';
 // 解锁会话的本地加密副本：浏览器重启/扩展重载后 storage.session 清空时恢复解锁（可在设置里关闭）
 const PERSIST_KEY = 'pvSessionPersist';
 // 离线保存笔记时新增的图片/附件二进制（base64），等下次联网同步时写入远端 KDBX
@@ -1256,14 +1258,16 @@ async function saveLoginInner(payload) {
   if (!(await setSessionChecked(epoch, { ...session, vault, offline: true }))) {
     return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
   }
-  await setCache({ kdbx: enc.kdbx, etag: session.etag || null, lastModified: session.lastModified || null });
+  const cacheOk = await setCache({ kdbx: enc.kdbx, etag: session.etag || null, lastModified: session.lastModified || null });
   await savePendingBinaries(pending);
   return {
     ok: true,
     changed: true,
     itemId: applied.itemId,
     created: !!applied.created,
-    warning: '未配置 WebDAV 或已关闭自动同步，变更只保存在本地缓存',
+    warning: cacheOk
+      ? '未配置 WebDAV 或已关闭自动同步，变更只保存在本地缓存'
+      : LOCAL_SAVE_FAIL_MSG,
   };
 }
 
@@ -1476,7 +1480,9 @@ async function mutateVaultInner(buildFn, options) {
       if (!(await setSessionChecked(epoch, { ...session, vault: out.vault, offline: true }))) {
         return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
       }
-      if (enc.ok) await setCache({ kdbx: enc.kdbx, etag: session.etag || null, lastModified: session.lastModified || null });
+      const cacheOk = enc.ok
+        ? await setCache({ kdbx: enc.kdbx, etag: session.etag || null, lastModified: session.lastModified || null })
+        : false;
       await savePendingBinaries(binaryOps);
       return {
         ok: true,
@@ -1484,7 +1490,9 @@ async function mutateVaultInner(buildFn, options) {
         extra: out.extra,
         changed: true,
         offline: true,
-        warning: '上传失败（' + out.error + '），已保存到本地缓存，稍后点「立即同步」重试',
+        warning: cacheOk
+          ? '上传失败（' + out.error + '），已保存到本地缓存，稍后点「立即同步」重试'
+          : '上传失败（' + out.error + '）；' + LOCAL_SAVE_FAIL_MSG,
       };
     }
     return { ok: false, error: out.error };
@@ -1505,7 +1513,7 @@ async function mutateVaultInner(buildFn, options) {
   if (!(await setSessionChecked(epoch, { ...session, vault: local, offline: true }))) {
     return { ok: false, locked: true, error: '保险库已锁定，请先解锁' };
   }
-  await setCache({ kdbx: enc.kdbx, etag: session.etag || null, lastModified: session.lastModified || null });
+  const cacheOk = await setCache({ kdbx: enc.kdbx, etag: session.etag || null, lastModified: session.lastModified || null });
   await savePendingBinaries(binaryOps);
   return {
     ok: true,
@@ -1513,7 +1521,9 @@ async function mutateVaultInner(buildFn, options) {
     extra: built,
     changed: true,
     offline: true,
-    warning: cfg.davUrl ? '已关闭自动同步，变更只保存在本地缓存' : '未配置 WebDAV，变更只保存在本地缓存',
+    warning: cacheOk
+      ? (cfg.davUrl ? '已关闭自动同步，变更只保存在本地缓存' : '未配置 WebDAV，变更只保存在本地缓存')
+      : LOCAL_SAVE_FAIL_MSG,
   };
 }
 
