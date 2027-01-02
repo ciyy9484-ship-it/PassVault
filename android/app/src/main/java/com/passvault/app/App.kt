@@ -477,7 +477,7 @@ object App {
                 vault = remote
                 stateGeneration++
                 // 恢复成功后才保存 WebDAV 配置，失败不会把错误地址留在本机
-                davConfig?.let { Prefs.setDav(appContext, it.url, it.user, it.pass, it.dir) }
+                davConfig?.let { setDavConfig(it.url, it.user, it.pass, it.dir) }
                 Prefs.setSyncPass(appContext, remotePw)
                 writeUnlockCache(localPw, remote)
                 VaultStore.writeBaseHashes(appContext, baseHashes(remote))
@@ -1880,11 +1880,26 @@ object App {
         }
     }
 
-    /** 清除 WebDAV 配置回纯本地模式：停掉待触发的自动同步并清空连接信息与同步库密码 */
+    /**
+     * 保存 WebDAV 连接配置。连接目标（地址/账号/目录）变化时清空同步基线：
+     * 旧基线属于旧的远端库，换了服务器/目录后再拿它判「远端删除」会把本地未改条目整批删掉。
+     */
+    fun setDavConfig(url: String, user: String, pass: String, dir: String) {
+        val old = Prefs.davFields(Prefs.davUrl(appContext), Prefs.davUser(appContext), Prefs.davDir(appContext))
+        val next = Prefs.davFields(url, user, dir)
+        Prefs.setDav(appContext, url, user, pass, dir)
+        if (next != old) {
+            VaultStore.clearBaseHashes(appContext)
+            AppLog.log("dav", "WebDAV 连接配置已变更，已清空同步基线")
+        }
+    }
+
+    /** 清除 WebDAV 配置回纯本地模式：停掉待触发的自动同步并清空连接信息、同步库密码与同步基线 */
     fun clearDavConfig() {
         syncJob?.cancel()
         syncPending = false
         Prefs.clearDav(appContext)
+        VaultStore.clearBaseHashes(appContext)
         syncStatus = idleSyncStatus()
         AppLog.log("dav", "已清除 WebDAV 配置，回到本地模式")
     }

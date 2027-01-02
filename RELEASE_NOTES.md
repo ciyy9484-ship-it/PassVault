@@ -1,3 +1,29 @@
+# PassVault v1.17.98
+
+第 110 轮：WebDAV 连接配置变化/清除时同步基线未失效导致 P0 数据丢失修复（Android；扩展 0.4.73 同轮对齐）。
+
+## 修复
+
+- **清除/更换 WebDAV 配置后残留同步基线，重配指向另一个库时把本地未改条目整批删掉（第 110 轮，P0 数据丢失）**：`clearDavConfig()`（App.kt）只清 Prefs 不删 `sync_base.json`；设置页 `saveDav()` 直接覆盖 `Prefs.setDav` 也不清基线。重配到新库（与旧基线恰有 1 个同 id 条目）时 `mergeVaults` 沿用旧基线，本地未改条目因「远端没有」被判远端删除——真机 16384 v1.17.97 复现本地 1339 项清到 1 项。新增 `VaultStore.clearBaseHashes`；`App.setDavConfig` 在连接目标（地址/账号/目录）变化时清空基线，`clearDavConfig` 清除配置时清空基线；设置页保存配置与从 WebDAV 恢复统一走 `App.setDavConfig`。
+
+## 测试
+
+- 新增 `DavConfigBaselineTest`（4 项）：清除配置删基线、改地址删旧基线、相同目标重存保留基线、配置变更后同 id 远端按首次合并保留本地条目；Android 全量 540 → 544 项 0 失败。
+- 反向验证：临时去掉 `clearDavConfig`/`setDavConfig` 的清基线调用 → 3 项 FAILED（`AssertionError`），恢复后全绿。
+
+# PassVault v0.4.73
+
+第 110 轮：WebDAV 连接目标变化时清空同步基线（扩展与 Android v1.17.98 对齐）。
+
+## 修复
+
+- **保存 WebDAV 配置时连接目标变化未清空同步基线（第 110 轮，与 Android 对齐）**：`saveConfig`（service-worker.js）保存配置后，若地址/账号/目录与旧配置不同，调用 `clearBaseHashes()` 删除 `pvBaseHashes`；相同目标重存（如仅改密码）保留基线。与 Android `App.setDavConfig` 同一语义。
+
+## 测试
+
+- `service-worker` 套件新增 [16c]（4 断言）：相同目标保留基线、地址/目录/账号变化清空基线；service-worker 316 → 320，全量 1977 → 1981 项 0 失败。
+- 反向验证：临时去掉 `saveConfig` 的清基线调用 → [16c] 3 项 ❌（317 通过 3 失败），恢复后全绿。
+
 # PassVault v1.17.97
 
 第 107 轮：vault.bin 不可读（权限 000）时启动崩溃修复（Android，类别 6 存储与权限异常）。

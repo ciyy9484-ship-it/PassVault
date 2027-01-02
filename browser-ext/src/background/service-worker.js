@@ -814,7 +814,17 @@ async function saveConfig(msg) {
   }
   // 留空保持原值：已有密文保留密文；旧版明文（无密文）原样保留，等解锁后迁移
   const legacy = !newPass && !enc && raw.davPass ? raw.davPass : '';
-  await storeConfig(incoming, enc, legacy);
+  const clean = await storeConfig(incoming, enc, legacy);
+  // WebDAV 连接目标（地址/账号/目录）变化时清空同步基线：旧基线属于旧远端库，
+  // 换了服务器/目录后再拿它判「远端删除」会把本地未改条目整批删掉（与 Android App.setDavConfig 一致）
+  const prevTarget = {
+    davUrl: String(raw.davUrl || '').trim(),
+    davUser: String(raw.davUser || '').trim(),
+    davDir: String(raw.davDir || 'passvault').trim() || 'passvault',
+  };
+  if (clean.davUrl !== prevTarget.davUrl || clean.davUser !== prevTarget.davUser || clean.davDir !== prevTarget.davDir) {
+    await clearBaseHashes();
+  }
   const status = await getStatus();
   return { ...status, pendingPassEncrypt: !!newPass && !unlocked };
 }

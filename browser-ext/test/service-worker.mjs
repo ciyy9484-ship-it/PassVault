@@ -612,19 +612,14 @@ async function main() {
 
     console.log('[4e] 离线保存（WebDAV 不可达）→ 稍后同步冲突合并保留两边');
     {
-      await sendToSw({
-        type: 'pv:config-save',
-        config: { davUrl: 'http://127.0.0.1:1', davUser: '', davPass: '', davDir: 'passvault' },
-      });
+      // 用 davFailMode 模拟断网而不是改 davUrl：改连接目标会（正确地）清空同步基线
+      davFailMode = 'network';
       const off = await sendToSw({
         type: 'pv:save-login',
         payload: { origin: 'https://github.com', username: 'alice@example.com', password: 'offline-pass-2' },
       });
       assert(off.ok && off.changed && /本地缓存/.test(off.warning || ''), '离线保存成功并写入本地缓存：' + JSON.stringify(off));
-      await sendToSw({
-        type: 'pv:config-save',
-        config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' },
-      });
+      davFailMode = 'none';
 
       const cur = await dav.getKdbx();
       const rv = await kdbx.decode(toArrayBuffer(cur.bytes), PASSWORD);
@@ -651,19 +646,13 @@ async function main() {
 
     console.log('[4f] 离线保存后恢复在线：save-login / 无变化操作不丢本地未同步修改');
     {
-      await sendToSw({
-        type: 'pv:config-save',
-        config: { davUrl: 'http://127.0.0.1:1', davUser: '', davPass: '', davDir: 'passvault' },
-      });
+      davFailMode = 'network';
       const offA = await sendToSw({
         type: 'pv:save-login',
         payload: { origin: 'https://offline-keep.example.com', username: 'keep', password: 'keep-pw' },
       });
       assert(offA.ok && offA.changed && offA.created && /本地缓存/.test(offA.warning || ''), '离线保存新登录写入本地缓存');
-      await sendToSw({
-        type: 'pv:config-save',
-        config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' },
-      });
+      davFailMode = 'none';
       const onB = await sendToSw({
         type: 'pv:save-login',
         payload: { origin: 'https://online-second.example.com', username: 'on2', password: 'on2-pw' },
@@ -676,19 +665,13 @@ async function main() {
       assert(!!keepA && keepA.fields.password === 'keep-pw', 'save-login 合并后离线保存的条目仍保留并上传');
       assert(!!secondB, 'save-login 新条目已上传');
 
-      await sendToSw({
-        type: 'pv:config-save',
-        config: { davUrl: 'http://127.0.0.1:1', davUser: '', davPass: '', davDir: 'passvault' },
-      });
+      davFailMode = 'network';
       const offC = await sendToSw({
         type: 'pv:save-login',
         payload: { origin: 'https://offline-noop.example.com', username: 'noop', password: 'noop-pw' },
       });
       assert(offC.ok && offC.changed && offC.created, '离线保存第三条登录');
-      await sendToSw({
-        type: 'pv:config-save',
-        config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' },
-      });
+      davFailMode = 'none';
       const noop = await sendToSw({ type: 'pv:item-favorite', id: '00000000-0000-0000-0000-000000000000' });
       assert(noop.ok === true, '对不存在条目切换收藏返回 ok');
       const curG = await dav.getKdbx();
@@ -1775,6 +1758,28 @@ async function main() {
       assert(decoded.items.length === before + 1, `本地 ${before} 条全部保留 + 远端新库条目（合并后 ${decoded.items.length} 条）`);
       assert(decoded.items.some((i) => i.id === '99999999-aaaa-4bbb-8ccc-dddddddddddd'), '远端新库条目并入');
       assert(decoded.items.some((i) => i.id === '11111111-2222-4333-8444-555555555555'), '本地旧条目未被当作远端删除');
+    }
+
+    console.log('[16c] WebDAV 连接目标变化清空同步基线（与 Android setDavConfig 对齐）');
+    {
+      await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' } });
+      store.local.set('pvBaseHashes', { 'aaaaaaaa-0000-4000-8000-000000000001': 'hash' });
+      // 只重存相同连接目标：基线保留
+      await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' } });
+      assert(!!store.local.get('pvBaseHashes'), '相同连接目标保存配置保留同步基线');
+      // 地址变化 → 清基线
+      await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT + '/other', davUser: '', davPass: '', davDir: 'passvault' } });
+      assert(!store.local.has('pvBaseHashes'), 'WebDAV 地址变化清空同步基线');
+      // 目录变化 → 清基线
+      store.local.set('pvBaseHashes', { 'aaaaaaaa-0000-4000-8000-000000000001': 'hash' });
+      await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT + '/other', davUser: '', davPass: '', davDir: 'vault2' } });
+      assert(!store.local.has('pvBaseHashes'), 'WebDAV 目录变化清空同步基线');
+      // 账号变化 → 清基线
+      store.local.set('pvBaseHashes', { 'aaaaaaaa-0000-4000-8000-000000000001': 'hash' });
+      await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT + '/other', davUser: 'alice', davPass: '', davDir: 'vault2' } });
+      assert(!store.local.has('pvBaseHashes'), 'WebDAV 账号变化清空同步基线');
+      // 恢复原配置供后续测试
+      await sendToSw({ type: 'pv:config-save', config: { davUrl: 'http://127.0.0.1:' + PORT, davUser: '', davPass: '', davDir: 'passvault' } });
     }
 
     console.log('[17] 锁定/清空本机数据清除 offscreen 缓存（主密码与附件二进制不残留）');

@@ -72,6 +72,12 @@ object VaultStore {
         baseFile(ctx).delete()
     }
 
+    /** 删除同步基线：WebDAV 连接目标变更/清除配置时调用（旧基线属于旧远端库，不能再用来判定远端删除） */
+    fun clearBaseHashes(ctx: Context) = synchronized(cacheCommitLock) {
+        baseFile(ctx).delete()
+        File(ctx.filesDir, "sync_base.json.tmp").delete()
+    }
+
     /** 上次成功同步后的条目指纹（id → SHA-256），用于三方合并识别真正的冲突 */
     fun readBaseHashes(ctx: Context): Map<String, String> = try {
         val f = baseFile(ctx)

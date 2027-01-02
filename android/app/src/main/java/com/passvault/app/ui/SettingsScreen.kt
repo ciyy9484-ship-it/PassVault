@@ -307,7 +307,7 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
             App.toast(it)
             return false
         }
-        Prefs.setDav(ctx, com.passvault.app.data.UrlPolicy.normalize(davUrl), davUser, davPass, davDir)
+        App.setDavConfig(com.passvault.app.data.UrlPolicy.normalize(davUrl), davUser, davPass, davDir)
         if (App.davConfigured()) {
             App.syncStatus = if (App.unlocked) "WebDAV 已配置，点「同步」立即生效" else App.syncStatus
         }
