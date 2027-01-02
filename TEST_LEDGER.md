@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-02 16:22 (+08:00)
+更新时间：2027-01-02 16:54 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2027-01-02 16:23–16:54 | 第 107 轮 | A:I 横竖屏/小窗/DPI 布局两端对比（小窗 480x800@420 锁屏/主页 compact 品牌行隐藏同步内联；横屏 1600x900@320 不 compact 1339 项；键盘态 typing 仅 compact 触发；0 不一致）｜B:类别6 vault.bin 000 启动崩溃修复 + 类别5 输入法 xime↔搜狗切换/回车解锁/键盘弹出收起×3 | 修 1（v1.17.97）；round-20270102-1623/ |
 | 2027-01-02 15:38–16:22 | 第 106 轮 | A:I 自动填充空白凭据判空两端对比（统一 JS trim；向量 fill-value-cases 17，反向红 1/13+2；真机 R106-KBOM 修前填 BOM）｜B:类别4 KDF 极端 rounds-max/zero 2 样本（失败弹窗库 1339 项 0 FATAL）+ E 多版本连升 v1.17.24→40→60→80→95 每级 1339 项 0 FATAL | 修 1（ext-v0.4.72 + v1.17.96）；round-20270102-1538/ |
 | 2027-01-02 14:35–15:02 | 第 105 轮 | A:E 旧版数据/旧配置迁移两端读码（Prefs 兜底/unlock_until 墙钟迁移/PVLT v1 10k–2M/KdfLimits vs DEFAULT_PREFS 合并/theme 白名单/旧明文 davPass 迁移，0 不一致）｜B:类别4 KDBX 异常导入 4 样本（empty/trunc/random/badmagic 失败弹窗保持不崩）；用户换 1339 项真实规模库致 KDF 极端+类别5 blocked | 无新 bug（无发版）；round-20270102-1435/ |
 | 2027-01-02 14:05–14:25 | 第 104 轮 | A:F FLAG_SECURE 两端对比（Android 3 Activity 默认 true 即时生效持久化，16384 截图全黑/开关 4 轮 300ms/重启保持；扩展无等价 API 仅锁定清缓存）｜B:类别6 存储副本（vault.bin 熵 7.99 0 明文、sync_base 损坏、vault 截断、files 只读失败不崩）+ 类别5（解锁/编辑切后台、后台 68s 自动锁定、横屏旋转） | 无新 bug（无发版）；round-20270102-1405/ |
@@ -18,6 +19,7 @@
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| vault.bin 权限 000 时 App 启动即崩溃：真机 16384 v1.17.96 两次复现 chmod 000 后冷启动 FATAL（FileNotFoundException EACCES，VaultStore.readCache:23 ← hasLocalCache:339 ← LockScreen:57），弹「屡次停止运行」无法进入 | readCache 抽出 readCacheFile 捕获读异常返回 null（同 readBaseHashes）；VaultStoreTest 3 项；反向验证去 catch 红 | ba41cdc | v1.17.97 |
 | 自动填充空白凭据判定两端不一致：Android isNotBlank（BOM 填、U+001C 不填）vs 扩展 JS truthy（空格/NBSP/BOM 都填）；真机 v1.17.95 R106-KBOM 填 BOM「•」、扩展 0.4.71 填 NBSP/空格 | 两端统一 JS trim 判空（JsText.isBlank / fields.fillValue），非空原样填；共享向量 fill-value-cases 17 条；browser-e2e [4c] | 296c77c | ext-v0.4.72 / v1.17.96 |
 | 旧配置类型不匹配致启动闪退：pv_prefs.xml theme_color 存成 int 时 App.init→Prefs.themeColor getString 抛 ClassCastException（Prefs.kt:268←App.kt:208），16384 复现 2 次 | Prefs 读取层加 sStr/sStrOrNull/sBool/sInt/sLong 捕获 ClassCastException 回退默认，31 处 getXxx 收口；PrefsTypeSafeTest 2 项反向红 1 | 4c8fbcd | v1.17.95 |
 | 外部 KDBX 无 PV_Id 条目二进制在扩展丢失（collectBinariesFromDb base64 key vs item.id hex→重编码丢 img-/att-、readBinaries 取不到）；空白 PV_Id vs ifBlank；uuidForItemId vs UUID.fromString | 共用 entryId（kotlinBlank）；复刻 fromStringCurrentJava+UTF-8 MD5；kdbx-roundtrip 303→338 反向红 1 | 4c8fbcd | ext-v0.4.71 |
@@ -27,6 +29,9 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2027-01-02 | A | I 横竖屏/小窗/DPI 布局两端对比（0 不一致） | 读码：扩展 .pv-panel min(380,100vh-16) 8px clamp、width min(320,vw-16)；Android LockScreen compact<480dp、Home compact<420dp/typing、Detail sheet 82%；真机 16384 小窗 480x800@420 compact、横屏 1600x900@320 不 compact 1339 项、键盘态 typing 仅 compact；0 FATAL（r107-a*.log） |
+| 2027-01-02 | B | 类别5 输入法切换与软键盘（16384 v1.17.96） | xime 全屏键盘：锁屏输入 12 位→回车直接解锁 1339 项；切回搜狗解锁 1339 项、搜索框键盘弹出/收起 ×3 后输入 github→30 项；0 FATAL（r107-b5-ime.log） |
+| 2027-01-02 | B | 类别6 vault.bin 000 修复后恢复（16384 v1.17.96 修前/v1.17.97 修后） | 修前 chmod 000 冷启动 FATAL；恢复 600 后重启解锁 1339 项 0 FATAL（r107-b6a2.log、r107-b6a2-logcat.txt） |
 | 2027-01-02 | A | I 自动填充空白凭据判定两端对比（修复后一致） | 两端读码+共享向量 fill-value-cases 17 条（Android AutofillLogicTest 37 通过、扩展 edge-cases 342）；真机 16384 v1.17.95 Chromium R106-KBOM 修前填 BOM、v1.17.96 不填；JSON/KDBX 导入空白字段两端均删（Interop.kt:259）；r106-a-kbom-*、r106-e2e-green.log |
 | 2027-01-02 | B | 类别4 KDF 极端值 rounds-max/zero 真机导入（16384 v1.17.95，1339 项库） | 两样本导入失败弹窗保持 19.9s/20.3s、取消不崩、vault.bin cf6105df 940742B 未变、0 App FATAL；类别4 6/6 样本完成（r106-b4-max/zero.out.txt） |
 | 2027-01-02 | B | E 旧版数据目录多版本连续升级（16384 v1.17.24→95） | 数据目录备份 r106-datadir-backup.tar；install -r -d 24(102)→40(118)→60(138)→80(158)→95(173) 每级解锁 1339 项 0 FATAL（r106-upgrade3.log、r106-up*-*.xml） |
@@ -42,8 +47,8 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 106 轮后 → 第 107 轮 | 主线 A 按 --next 重排（I 低 API ⬜ 仍 blocked：MuMu 仅 Android 15；优先 D 输入法遮挡/软键盘切换、D 令牌过期/存储只读写满；I 真实自动填充 ◐ 本轮已补空白凭据判空对比） | 本轮 A 完成自动填充空白凭据判定对比并修复（296c77c）；下轮按 --next 前 2 项执行 |
-| 第 106 轮后 → 第 107 轮 | 主线 B 类别 6 存储与权限异常 / 类别 9 扩展专属暴力（轮换：类别 1/4/6/9 每 4 轮至少 1 次）；真实规模测试第 110 轮前再做 | 本轮类别 4 KDF 极端 2 样本（6/6）+ E 多版本连续升级 5 级完成；下轮按 --next 第 3–4 项 |
+| 第 107 轮后 → 第 108 轮 | 主线 A 按 --next 重排（I 低 API ⬜ blocked：MuMu 仅 Android 15；优先 F 导出文件权限与落盘位置、E KDBX 3.1/4.0 旧库读取；I 横竖屏/小窗 ◐ 本轮已补布局对比） | 本轮 A 横竖屏/小窗/DPI 布局对比 0 不一致；下轮按 --next 前 2 项 |
+| 第 107 轮后 → 第 108 轮 | 主线 B 类别 9 扩展专属暴力 / 类别 1 monkey（轮换：类别 1/4/6/9 每 4 轮至少 1 次）；真实规模测试第 110 轮前做 | 本轮类别 6 vault.bin 000 启动崩溃修复 + 类别 5 输入法切换通过；下轮按 --next 第 3–4 项 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -79,9 +84,9 @@
 | D | 未配置 WebDAV 点同步 | ✅ | 第 100 轮 | 第 100 轮 16384 v1.17.92 本地模式点同步横幅「同步失败：未配置 WebDAV」不崩（r100-d3-sync.xml）；第 1 轮 toast 不崩溃 |
 | D | SAF 导出权限（0 字节） | ✅ | 第 102 轮 | 第 102 轮 16384 v1.17.94：SAF 占位 0B（passvault-20270102 (10).json）→回退 MediaStore 40162B 96 items 可解析 0 FATAL（r102-b6e-export.json、r102-b6e2.out.txt）；第 5 轮 MediaStore 兜底 |
 | D | 断网/弱网/超时/远端 5xx | ◐ | 第 99 轮 | 第 99 轮 16384 v1.17.92 mock 代理：首次 GET 500→重试、慢响应 4s 成功、持续 502 失败提示不崩、恢复同步成功（r99-proxy.log、r99-b5c-*.xml）；第 96 轮 503 重试（r96-proxy-run1.log）；第 93 轮扩展 5xx 重试（dav-error 12 条）；第 81 轮 mock 停→恢复 PUT |
-| D | 令牌过期、存储只读/写满 | ◐ | 第 98 轮 | 第 98 轮类别6 只读变体：vault.bin 444 保存成功 81 项（rename 替换）、vault.bin.tmp 444 横幅 EACCES 不崩→删 tmp 重存成功、logs 555 正常（r98-b6*.py）；第 94 轮 chmod 555 files→EACCES→755 重存；第 91 轮 tmpfs 8K 写满；第 90 轮 files 写满 ENOSPC；令牌过期随全量 529 |
+| D | 令牌过期、存储只读/写满 | ◐ | 第 107 轮 | 第 107 轮 vault.bin 000 冷启动崩溃修 v1.17.97（VaultStoreTest 3，修前真机 FATAL 修后不崩）；第 98 轮 只读变体（vault.bin 444 保存成功、tmp 444 EACCES 不崩、logs 555 正常）；第 94 轮 files 555→EACCES→755 重存；第 91 轮 tmpfs 8K 写满；第 90 轮 ENOSPC；令牌过期随全量 |
 | D | 系统时间跳变、跨时区 | ✅ | 第 51 轮 | 回归 16384 v1.17.57：输错 5 次冷却→改时间 +1h 仍「请 18 秒后再试」→auto_time 恢复后到期解锁 63 项（r51-40..42）；第 41 轮 ±1h 不绕过/不延长 |
-| D | 输入法遮挡、软键盘切换 | ✅ | 第 42 轮 | 回归 16384 v1.17.50：搜狗键盘 mInputShown=true 解锁按钮上移 1046 可点解锁 48 项（r42-21..23）；第 32 轮；xime 全屏键盘回车解锁第 16 轮；仅模拟器两种输入法 |
+| D | 输入法遮挡、软键盘切换 | ✅ | 第 107 轮 | 第 107 轮 16384 v1.17.96：xime 全屏键盘回车解锁 1339 项、搜狗键盘弹出/收起 ×3 + 搜索 github 30 项、小窗键盘按钮可点；第 42 轮 搜狗键盘按钮上移 1046 可点；第 32/16 轮；仅模拟器两种输入法 |
 | E 升级与迁移 | KDBX 3.1/4.0 旧库两端读取 | ✅ | 第 48 轮 | 回归：扩展 kdbx.decode kdbx31/kdbx40/kdbx31-external 与 Android CrossEndInteropTest 期望逐项一致（r48-oldlib-pwgen-search.txt ALL OK）；全量 464 通过；第 24 轮 |
 | E | 外部 KeePass 库 id 对齐 | ✅ | 第 102 轮 | 第 102 轮修 3 项：无 PV_Id 二进制映射 entryId（readBinaries/encode 保留 img-/att-）、空白 PV_Id 回退 hex（kotlinBlank）、uuidForItemId 复刻 Java UUID.fromString 严格/宽松；共享向量 kdbx-id-* 21+3+2 两端同读（kdbx-roundtrip 338、CrossEndKdbxIdTest 2）；带空格 PV_Id kotpass trim 阻塞（未修候选） |
 | E | 旧配置字段缺失默认值 | ✅ | 第 102 轮 | 第 102 轮真机 16384：删 prefs/非法值/类型错误/只读 4 变体；theme_color int 启动闪退修复（Prefs sStr/sBool/sInt/sLong 31 处收口，PrefsTypeSafeTest 2 反向红 1）；r102-b6*.out.txt |
@@ -113,9 +118,9 @@
 | I | 真实 Edge/Chrome/雨见自动填充（iframe/多表单/动态渲染） | ◐ | 第 98 轮 | 第 98 轮 两端读码+16384 Chromium 真机：无form多组修前 4 框全填→v1.17.91 只填第二组；两 form/单表单/验证码页回归通过；iframe all_frames 平台差异；动态渲染两端等价；雨见真机仍未点测（r98-nf*-filled.xml、r98-v91-*.xml）；第 92 轮 normalizeDomain 端口边界（向量+9） |
 | I | 保存提示条、密码生成器插入 | ✅ | 第 99 轮 | 第 99 轮 登录保存决策跨端对比：空白密码（NBSP/U+2007/U+202F/BOM）两端统一 JS trim 判空、更新补浏览器标签对齐（login-save 19 条，反向红 10/1）；第 98 轮 多表单配对（[5c]）；第 52 轮 fill-e2e 保存提示条/生成器插入；第 10 轮 [5b] |
 | I | 深色模式、字体放大、TalkBack | ◐ | 第 96 轮 | 第 96 轮 fontScale 1.5/2.0 真机：锁屏解锁按钮首屏可见、主页 79 项/搜索/详情/编辑无溢出，0 不一致（sp vs 固定 px 平台差异，r96-font*-lock.xml/r96-f20-*.xml）；TalkBack 模拟器无 app 未测；第 91 轮深色主题修 ext-v0.4.60 |
-| I | 横竖屏/分屏/小窗、不同 DPI | ◐ | 第 95 轮 | 第 95 轮跨端对比：扩展窄视口 320x600 浮层溢出修 0.4.65（[4b] 反向红）；Android 480x800@420 锁屏首屏无解锁按钮修 v1.17.89（真机 True）；900x1600@480/480x800@320 对照；第 90 轮 1600x900 横屏（r90-rot-land）；分屏 blocked 第 21 轮 |
+| I | 横竖屏/分屏/小窗、不同 DPI | ◐ | 第 107 轮 | 第 107 轮 跨端对比+真机：小窗 480x800@420 compact（品牌行隐藏/同步内联/排序仅图标）、横屏 1600x900@320 不 compact 1339 项、键盘态 typing 仅 compact（r107-a*.log）；第 95 轮窄视口浮层溢出修 0.4.65 / 小窗锁屏修 v1.17.89；分屏 blocked |
 | I | 真实 Chrome/短信/微信触发自动填充 | ◐ | 第 106 轮 | 第 106 轮 Chromium 真机自动填充空白凭据（R106-KBOM 修前填 BOM「•」→v1.17.96 不填；候选/picker 正常）与扩展对比；第 94 轮 阈值对齐（content.js 100→80，[6c] 反向红 1）；第 98 轮 多表单配对；v1.17.85 otp 框只弹带 TOTP 条目；短信/微信缺 App |
-| I | 低 API 级别模拟器抽查 | ⬜ | — | blocked：第 106 轮复核 MuMuManager VM0/VM1 均 Android 15.0，无低 API 模拟器（第 26/91/94/103/106 轮复核）；第 92 轮 offline |
+| I | 低 API 级别模拟器抽查 | ⬜ | — | blocked：第 106 轮复核 MuMuManager VM0/VM1 均 Android 15.0，无低 API 模拟器（第 26/91/94/103/106/107 轮复核）；第 92 轮 offline |
 | J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 101 轮 | ext-v0.4.70 zip 257033B c67f0309… = Release digest；v1.17.94 APK 10476035B 6811bf24… = Release digest、签名 a071dacd…；CI 53249110853/53249110673 success；16384 171→172 保留 79 项 |
 | J | 解压清单无多余文件、雨见目录与 dist 字节一致 | ✅ | 第 101 轮 | 雨见 0.4.70：发布包 16 文件覆盖后 16/16 非 manifest 字节一致、manifest 0.4.70 保留 exclude_matches/key(392)、crx-shim.js/.crx_storage_patch 保留、runtime 0.4.70（备份 0.4.69）、解压 vs dist 17/17（rainsee-0.4.70.txt） |
 
@@ -149,6 +154,7 @@
 | 第 104 轮 | 无 flaky（扩展 1917 首跑即绿、Android 536 全绿） | — |
 | 第 105 轮 | 无 flaky（扩展 1917 首跑即绿、Android 536 全绿） | — |
 | 第 106 轮 | 无 flaky（扩展 1977 首跑即绿、Android 537 全绿） | — |
+| 第 107 轮 | 无 flaky（Android 540 全绿；扩展 1977 基线首跑全绿） | — |
 
 ## 性能基线
 | 指标 | 值 | 设备/版本 | 日期 |
@@ -169,12 +175,13 @@
 
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 537 | 2027-01-02 | v1.17.96 / versionCode 174（AutofillLogicTest 新增 credentialFieldPlan_sharedFillValueVectors；537 全绿） |
+| Android 单测 | 540 | 2027-01-02 | v1.17.97 / versionCode 175（新增 VaultStoreTest 3 项；540 全绿） |
 | 浏览器扩展 | 1977（9 套件：fields 196 / vault-ops 415 / favicon 66 / update 32 / kdbx-roundtrip 338 / webdav 157 / edge-cases 342 / service-worker 316 / browser-e2e 115） | 2027-01-02 | ext-v0.4.72（edge-cases 288→342 共享向量 fill-value-cases；browser-e2e 109→115 [4c]） |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2027-01-02 | ba41cdc(A) | v1.17.97 | release 53273148429 ✓ | APK 10476039 4b34b088… = Release digest、签名 a071dacd…；16384 174→175 install -r 保留 1339 项；chmod 000 vault.bin 冷启动不崩（修前 FATAL）→ 恢复 600 解锁 1339 项 0 FATAL；Android 540 全绿；扩展 1977 |
 | 2027-01-02 | 296c77c(E) | ext-v0.4.72 | release 53269416889 ✓ | zip 258026B 779e0776… = Release digest；雨见 0.4.72 覆盖 16 文件 16/16 与 dist 字节一致、exclude_matches/key(392)/crx-shim/.crx_storage_patch 保留、runtime 0.4.72（备份 0.4.71）；扩展 1977 全绿（edge-cases 342、browser-e2e 115）；Android 537 全绿 |
 | 2027-01-02 | 296c77c(A) | v1.17.96 | release 53269867680 ✓ | APK 10476039B 6374e614… = Release digest、签名 a071dacd…；16384 173→174 install -r 保留 1345 项；复测 R106-KBOM 不填 BOM（修前填 •）；Android 537 全绿；扩展 1977 全绿 |
 | 2027-01-02 | 无（无代码改动） | 无发版 | — | 基线扩展 1917 全绿 / Android 536 全绿；A E 旧数据/旧配置迁移两端读码 0 不一致；B 类别4 KDBX 异常导入 4 样本（empty/trunc/random/badmagic 失败弹窗保持不崩库不变 1339 项 0 App FATAL）；设备被用户占用（rv2000 导入 79→1339 项）致 KDF 极端 2 样本+类别5 blocked；16384 v1.17.95 |
