@@ -796,6 +796,7 @@ async function main() {
   await step20_shared_decode_meta_vector();
   await step21_shared_id_vector();
   await step22_shared_corrupt_vector();
+  await step23_shared_kdbx3_kdf_vector();
   console.log('\n全部交叉验证通过 ✅');
 }
 
@@ -976,6 +977,38 @@ async function step22_shared_corrupt_vector() {
     pwMsg = (e && e.message) || String(e);
   }
   assert(pwMsg === '保险库密码错误', '错密码提示保险库密码错误：' + pwMsg);
+}
+
+async function step23_shared_kdbx3_kdf_vector() {
+  console.log('\n[23] 共享向量：KDBX 3.1 TransformRounds 上限（interop/corrupt-kdbx3.json，两端同读）');
+  const fs = await import('node:fs');
+  const vec = JSON.parse(fs.readFileSync('../PassVault-v1.14.2/android/app/src/test/resources/interop/corrupt-kdbx3.json', 'utf8'));
+  assert(vec.samples.length >= 4, 'KDBX3 共享样本 >= 4 条');
+  for (const s of vec.samples) {
+    const bytes = Buffer.from(s.b64 || '', 'base64');
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    let rejected = false;
+    let msg = '';
+    let items = -1;
+    const t0 = Date.now();
+    try {
+      const v = await kdbx.decode(ab, vec.password);
+      items = (v.items || []).length;
+    } catch (e) {
+      rejected = true;
+      msg = (e && e.message) || String(e);
+    }
+    const ms = Date.now() - t0;
+    if (s.expect === 'ok') {
+      assert(!rejected && items === 1, s.name + ' 正常 KDBX3.1 应成功（items=' + items + '）：' + msg.slice(0, 60));
+    } else {
+      assert(rejected, s.name + ' 必须被拒绝');
+      assert(ms < 2000, s.name + ' 快速拒绝（' + ms + 'ms）');
+      if (s.expect === 'kdf-limit') {
+        assert(msg.includes('KDF 参数超出安全上限'), s.name + ' 应给出 KDF 上限提示：' + msg.slice(0, 80));
+      }
+    }
+  }
 }
 
 main().catch((e) => {
