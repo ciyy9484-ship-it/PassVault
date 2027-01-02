@@ -1,3 +1,29 @@
+# PassVault v1.17.93
+
+第 100 轮：WebDAV 上传后回读校验口径两端对齐（扩展 0.4.69 修复；Android 行为不变，新增共享向量回归）。
+
+## 修复
+
+- **上传后回读校验两端判定不一致（第 100 轮，A 跨端对比共享向量）**：`verifyUploaded` 在 Android 为 `KdbxVault.isKdbx(bytes) && bytes.size > 64`（>64 字节且前 4 字节为 KDBX 魔数 03 D9 A2 9A），扩展 `isKdbx` 只要求 ≥64 字节且额外接受 gzip 头（1f 8b，注释称 KDBX4 可能 gzip 压缩——实际 KDBX4 压缩在加密层内，文件头仍是 KDBX 魔数）→ 远端校验响应恰好 64 字节或为 gzip 头（≥64 字节）时扩展判上传成功不回滚、Android 判校验失败并回滚（`上传后校验失败，已回滚…`）；现扩展统一为 `> 64 字节 + 仅认 KDBX 魔数`（`readPrefix` 读前 65 字节，`isKdbx` 去 gzip 分支），与 Android 同口径。
+
+## 测试
+
+- 共享向量 `interop/upload-verify-cases.json` 11 条（合法 65/128 字节、64/63/8/4 字节边界、gzip 64/80、全零、错魔数）：扩展 `webdav` 套件（真实 HTTP 服务模拟校验响应）与 Android `WebDavClientTest.uploadVerify_sharedVectorsMatchExtension` 同读；扩展 `webdav` 145 → 157 项、全量 1867 → 1879 项 0 失败；Android `testDebugUnitTest` 全量 530 → 531 项 0 失败。
+- 反向验证：修前扩展 `isKdbx`（≥64 + gzip 接受）→ `upload-verify 共享 kdbx-64-exact => pass` 失败（gzip-80/gzip-64 同）；修复后 11/11 通过。
+
+# PassVault v0.4.69
+
+第 100 轮：WebDAV 上传后回读校验口径对齐 Android —— 校验响应必须 > 64 字节且前 4 字节为 KDBX 魔数，不再接受 64 字节边界与 gzip 头。
+
+## 修复
+
+- **上传后回读校验两端判定不一致（第 100 轮，A 跨端对比共享向量）**：`webdav.js verifyUploaded` 用 `isKdbx(readPrefix(resp, 64))`，`isKdbx` 要求 `length >= 64` 且把 gzip 头（1f 8b）当作正常 KDBX 头放行；Android `WebDavClient.verifyUploaded` 要求 `KdbxVault.isKdbx(bytes) && bytes.size > 64`（只认 KDBX 魔数）。→ 校验响应恰好 64 字节或为 gzip 头（≥64 字节）时扩展不回滚、Android 回滚。现 `isKdbx` 改为 `length > 64` 且只认 KDBX 魔数（删除 gzip 分支），`verifyUploaded` 读前 65 字节（不下载整个 KDBX）。
+
+## 测试
+
+- 共享向量 `interop/upload-verify-cases.json` 11 条：扩展 `test/webdav.mjs` [15]（自造 HTTP 服务返回各向量字节，`putKdbx` 校验 pass/fail）与 Android `WebDavClientTest` 同读；`webdav` 145 → 157 项、全量 1867 → 1879 项 0 失败。
+- 反向验证：修前 `isKdbx` 回退 → `kdbx-64-exact`、`gzip-80`、`gzip-64` 失败（r100-red-ext-webdav.log）；修复后 11/11 通过（r100-green-ext-webdav.log）。
+
 # PassVault v1.17.92
 
 第 99 轮：登录保存提示决策与扩展对齐 —— 纯空白密码（含 NBSP / U+3000 / BOM 等 JS 空白）不再提供保存，与扩展同一判定。

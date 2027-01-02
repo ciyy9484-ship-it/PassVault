@@ -22,7 +22,6 @@
   }
 
   const KDBX_MAGIC = [0x03, 0xd9, 0xa2, 0x9a];
-  const GZIP_MAGIC = [0x1f, 0x8b];
   // 已确认存在（MKCOL 成功或已存在）的同步目录缓存：避免每次保存都重复 MKCOL 每个目录段
   const dirReady = new Set();
   // 单请求总超时（对齐 Android WebDavClient 的 readTimeout 60s / callTimeout 120s）：服务器挂起时不能无限等
@@ -32,13 +31,15 @@
     return ms >= 1000 ? Math.round(ms / 1000) + ' 秒' : ms + ' 毫秒';
   }
 
+  /**
+   * 上传后校验判定（对齐 Android WebDavClient.verifyUploaded 的 KdbxVault.isKdbx && size > 64，
+   * 共享向量 interop/upload-verify-cases.json）：字节数必须 > 64 且前 4 字节为 KDBX 魔数；
+   * gzip 头（1f 8b）不是合法 KDBX 文件头（KDBX4 压缩在加密层内，文件头仍是 KDBX 魔数），一律拒绝。
+   */
   function isKdbx(bytes) {
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    if (b.length < 64) return false;
-    // KDBX4 文件可能是 gzip 压缩的（kdbxweb 保存默认会压缩）
-    const magic = b[0] === GZIP_MAGIC[0] && b[1] === GZIP_MAGIC[1] ? null : KDBX_MAGIC;
-    if (magic === null) return true; // gzip 头看起来正常，进一步校验交给解码环节
-    return magic.every((v, i) => b[i] === v);
+    if (b.length <= 64) return false;
+    return KDBX_MAGIC.every((v, i) => b[i] === v);
   }
 
   function toUint8(value) {
@@ -436,8 +437,8 @@
         let resp = await this.request(this.kdbxUrl(), 'GET', null, { Accept: 'application/x-kdbx' });
         resp = await this.follow(resp, '校验上传');
         if (resp.ok) {
-          // 只读文件头校验（isKdbx 只需要开头几字节），不把整个 KDBX 再下载一遍
-          const bytes = await this.readPrefix(resp, 64);
+          // 只读前 65 字节即可判断 > 64 字节 + 文件头（不把整个 KDBX 再下载一遍）
+          const bytes = await this.readPrefix(resp, 65);
           ok = isKdbx(bytes);
           if (ok) {
             const target = new URL(this.kdbxUrl());

@@ -451,6 +451,45 @@ async function main() {
     }
   }
 
+  console.log('');
+  console.log('[15] 上传后回读校验（共享向量 upload-verify-cases，Android WebDavClientTest 同读）');
+  {
+    const verifyCases = JSON.parse(readFileSync(path.join(REPO, 'android/app/src/test/resources/interop/upload-verify-cases.json'), 'utf8'));
+    assert(Array.isArray(verifyCases.cases) && verifyCases.cases.length >= 11, 'upload-verify 共享向量条数：' + (verifyCases.cases && verifyCases.cases.length));
+    let curBytes = null;
+    const srv = http.createServer((req, res) => {
+      const m = req.method;
+      if (m === 'MKCOL') { res.writeHead(405); res.end(); return; }
+      if (m === 'COPY' || m === 'PUT' || m === 'DELETE') { res.writeHead(201); res.end(); return; }
+      if (m === 'MOVE') { res.writeHead(204); res.end(); return; }
+      if (m === 'PROPFIND') {
+        res.writeHead(207, { 'Content-Type': 'application/xml' });
+        res.end('<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>/dav/passvault.kdbx</D:href><D:propstat><D:prop></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>');
+        return;
+      }
+      if (m === 'GET') { res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); res.end(Buffer.from(curBytes)); return; }
+      res.writeHead(404); res.end();
+    });
+    await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    const port = srv.address().port;
+    try {
+      const c = new WebDavClient({ url: 'http://127.0.0.1:' + port, dir: 'dav' });
+      for (const tc of verifyCases.cases) {
+        curBytes = Uint8Array.from(Buffer.from(tc.hex, 'hex'));
+        let got;
+        try {
+          await c.putKdbx(fakeKdbx('v'), {});
+          got = 'pass';
+        } catch (e) {
+          got = /上传后校验失败/.test(String(e && e.message)) ? 'fail' : 'error:' + (e && e.message);
+        }
+        assert(got === tc.expect, 'upload-verify 共享 ' + tc.name + ' => ' + got);
+      }
+    } finally {
+      srv.close();
+    }
+  }
+
   console.log('\n全部 WebDAV 测试通过 ✅');
 }
 
