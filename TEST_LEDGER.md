@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-02 13:50 (+08:00)
+更新时间：2027-01-02 14:25 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2027-01-02 14:05–14:25 | 第 104 轮 | A:F FLAG_SECURE 两端对比（Android 3 Activity 默认 true 即时生效持久化，16384 截图全黑/开关 4 轮 300ms/重启保持；扩展无等价 API 仅锁定清缓存）｜B:类别6 存储副本（vault.bin 熵 7.99 0 明文、sync_base 损坏、vault 截断、files 只读失败不崩）+ 类别5（解锁/编辑切后台、后台 68s 自动锁定、横屏旋转） | 无新 bug（无发版）；round-20270102-1405/ |
 | 2027-01-02 13:35–13:50 | 第 103 轮 | A:F 日志/崩溃不吐明文密钥（两端读码 57 处 AppLog+扩展 0 console；16384 敏感操作 logcat 416KB/app.log 160KB/crash.log 0 命中；Edge 探针 0 事件）｜B:类别4 异常输入（910 字符标题、异常 JSON 3 条导入 emoji/零宽/RTL/BOM/NBSP/SQL/script/10K 备注）+ 类别8 回归（v1.17.89 小窗解锁按钮、v1.17.95 配置类型） | 无新 bug（无发版）；round-20270102-1335/ |
 | 2027-01-02 12:57–13:34 | 第 102 轮 | A:E 外部 KeePass 库 id 对齐（无 PV_Id 二进制映射 base64→hex 丢图片附件、空白 PV_Id、uuidForItemId vs Android UUID.fromString，向量 kdbx-id-*）｜B:类别6 prefs 缺失/非法/类型错误→闪退修/只读 + SAF 0B 导出回退 + 类别1 monkey 2000 | 修 2（ext-v0.4.71+v1.17.95）；round-20270102-1257/ |
 | 2027-01-02 12:25–12:55 | 第 101 轮 | A:C 配置/偏好保存×清空并发跨端对比（扩展写锁+sessionEpoch+await clear vs Android 6 处 setSyncPass 在会话检查前写回、wipe apply 未落盘、lock 后残留 clip_pending；反向红 1/1）｜B:类别7 真实 WebDAV 同条目改标题/改密码（冲突副本 1 数据不丢）+ 类别9 扩展暴力 7/7 + 类别8 E2E | 修 2（ext-v0.4.70+v1.17.94）；round-20270102-1225/ |
@@ -41,6 +42,10 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2027-01-02 | A | F FLAG_SECURE 生效两端对比+真机（0 不一致，平台差异） | Android 3 Activity onCreate applyCaptureProtection，blockCapture 默认 true，开关先 apply 再写 prefs，wipe 后加回；16384 截图全黑 9087B，开关 4 轮 300ms 生效，重启保持，解锁 79 项 0 FATAL；扩展无 FLAG_SECURE API（锁定清 clearOffscreenCache）；r104-a-*.png |
+| 2027-01-02 | B | 类别6 解锁会话/持久化副本安全（16384 v1.17.95） | 数据目录全扫：vault.bin 32146B 头 PVLT 01 熵 7.99 0 明文命中、sync_base.json 仅 id→hash、pv_prefs 无主密码/davPass/bioBlob、app.log 161KB/crash.log 0 命中；files 目录权限 755→恢复 700；r104-b6-scan.out.txt |
+| 2027-01-02 | B | 类别6 存储损坏/权限异常（16384 v1.17.95） | sync_base.json 写坏→解锁 79 项不崩；vault.bin 截断 100B→提示「主密码错误」锁屏 0 FATAL，恢复后 79 项；files chmod 555→新建保存横幅「本地保存失败…EACCES」内存 80 项 vault.bin 未变 0 FATAL，恢复 700 后落盘重启 80 项清理回 79；r104-b6-corrupt/ro.out.txt |
+| 2027-01-02 | B | 类别5 生命周期打断（16384 v1.17.95） | 解锁输入中途 Home 回前台保留 12 位掩码解锁 79 项；编辑草稿 Home 回前台保留保存 80 项；lock_min=1 后台 68s 回前台自动锁定解锁 80 项草稿丢弃；锁屏横屏解锁 79 项恢复竖屏；均 0 FATAL；r104-b5a/b/c/d.out.txt |
 | 2027-01-02 | A | F 日志/崩溃不吐明文密钥两端对比+真机（0 不一致） | 扩展 src 无 console/log，Edge 探针 4 步敏感操作 0 事件 0 命中；Android 57 处 AppLog 仅计数/域名/id/错误，16384 敏感操作（显示/复制/编辑/删除/恢复/清空+异常导入）后 logcat 416KB/app.log 160KB/crash.log 780B 搜主密码/条目密码/TOTP/备注全 0；r103-a*.txt、r103-ext-console.out.json |
 | 2027-01-02 | B | 类别4 异常输入：超长标题 910 字符（16384 v1.17.95） | 新建标题 910 字符 + 保存/搜索/详情完整显示 910 字符、0 FATAL；删除清空回收站回 79 项；r103-b4a.out.txt |
 | 2027-01-02 | B | 类别4 异常输入：异常 Bitwarden JSON 导入（16384 v1.17.95） | 3 条（emoji+RLO+ZWSP / SQL+<script>+RTL+NBSP+BOM / 10000 字符笔记 + 空条目）全导入：密码 79→81、笔记 +R103-LONG10K（详情截断 2006 字符）、详情逐字符保留、0 FATAL、日志 0 敏感；清理回 79 项；r103-b4b*.out.txt |
@@ -64,15 +69,15 @@
 ## 未修候选
 | 日期 | 现象 | 复现脚本 | 状态 |
 |---|---|---|---|
-| 2027-01-02 | KDBX 外部库字段值前后空白 Android 被裁剪：kotpass 0.13.0 解析 XML 对字段值 Kotlin trim（Title/Notes/UserName/自定义/明文密码/PV_Id customData）；扩展 kdbxweb 保留（第 102 轮带空格 PV_Id Android 丢空格） | r87-probe-kdbx.mjs；r102 CrossEndKdbxIdTest | P2，阻塞：上游 kotpass 0.13.0 无修复、换解析器超单轮（第 89–103 轮评估仍不可修）；最早可修轮次：待上游发版 |
+| 2027-01-02 | KDBX 外部库字段值前后空白 Android 被裁剪：kotpass 0.13.0 解析 XML 对字段值 Kotlin trim（Title/Notes/UserName/自定义/明文密码/PV_Id customData）；扩展 kdbxweb 保留（第 102 轮带空格 PV_Id Android 丢空格） | r87-probe-kdbx.mjs；r102 CrossEndKdbxIdTest | P2，阻塞：上游 kotpass 0.13.0 无修复、换解析器超单轮（第 89–104 轮评估仍不可修）；最早可修轮次：待上游发版 |
 
 ## 下轮建议（每轮开场必看，最新在最上面）
 > 每轮结束把「下轮建议主攻维度 + 具体候选」写在这里，并删掉上一轮那行（只保留最近 1~2 条建议，避免堆积）。
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 103 轮后 → 第 104 轮 | 主线 A：按 --next 重排（I 低 API ⬜ 仍 blocked；优先超期子项：F FLAG_SECURE 生效、E 旧版数据目录多版本连续升级、F 导出文件权限与落盘位置） | 本轮 F 日志/崩溃不吐明文密钥已做（0 不一致）；FLAG_SECURE 本轮未做（主线 B 选了 B 维度），下轮补 |
-| 第 103 轮后 → 第 104 轮 | 类别 5 生命周期打断或类别 9 扩展专属暴力轮换（本轮类别 4+类别 8） | 本轮类别 4 异常输入 + 类别 8 回归；下轮建议类别 5（后台/杀进程/旋转/锁屏）或类别 9（扩展重载/断网） |
+| 第 104 轮后 → 第 105 轮 | 主线 A：按 --next 重排（I 低 API ⬜ 仍 blocked；优先超期子项：E 旧版数据目录多版本连续升级、B 损坏/截断 KDBX KDF 极端值、D 输入法遮挡软键盘切换） | 本轮 F FLAG_SECURE + F 持久化副本已做；E 多版本连升本轮未做（主线 B 选了类别 6+类别 5），下轮补 |
+| 第 104 轮后 → 第 105 轮 | 类别 2 连点/并发或类别 7 真实 WebDAV 双端并发（本轮类别 6+类别 5） | 本轮类别 6 存储副本 + 类别 5 生命周期；下轮建议类别 2（连点保存/同步）或类别 7（真实 WebDAV 同条目双端并发） |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -125,9 +130,9 @@
 | F | 锁定后自动填充立即失效 | ✅ | 第 67 轮 | 回归 16384 v1.17.72：force-stop 后 Chromium 点密码框仅「解锁 PassVault/点击解锁」→ 点击进解锁页（r67-autofill-locked/unlock-auth.xml）；第 50 轮 |
 | F | 日志/崩溃不吐明文密钥 | ✅ | 第 103 轮 | 第 103 轮两端读码+真机：扩展 src 无 console/log、Edge 探针 4 步敏感操作 0 事件 0 命中；Android 57 处 AppLog 仅计数/域名/id/错误，16384 敏感操作后 logcat 416KB/app.log 160KB/crash.log 780B 0 命中（r103-a*.txt、r103-ext-console.out.json）；第 5 轮 AppLog 扫描 |
 | F | 导出文件权限与落盘位置 | ◐ | 第 98 轮 | 第 98 轮导出 Bitwarden JSON 40674B/41114B 落 /sdcard/Download 777（r98-b4-export.json、r98-e2e-export.json，特殊字符逐字符一致）；第 94 轮 40162B 96 items 777 root:root（0B SAF 占位）；写满时明确错误 toast 不崩；第 77 轮 SAF；权限位不可深测 |
-| F | FLAG_SECURE 生效 | ✅ | 第 5 轮 | MainActivity/两个 Activity 按 blockCapture 设置 |
+| F | FLAG_SECURE 生效 | ✅ | 第 104 轮 | 第 104 轮两端对比+16384 真机：MainActivity/AutofillAuthActivity/BrowserSaveActivity onCreate applyCaptureProtection 默认 true，设置开关 4 轮 300ms 内生效、重启保持（截图全黑 9087B / 可见 231846B）；扩展无等价 API 仅锁定清缓存；r104-a-*.png；第 5 轮 |
 | F | 内存残留密钥、TOTP 窗口容错 | ✅ | 第 90 轮 | 第 90 轮 TOTP 两端对比：code/remaining/normalize 共享向量 162+15+13 一致；hasTotp 空白口径两端对齐（totp-blank-cases 14 条，反向红 2/1）；OTP 聚焦过滤/徽标映射对齐（browser-e2e [6b]，反向红 7）；16384 动态码 830580→939907；内存残留密钥：JS/JVM 字符串不可清零（第 33 轮已知限制） |
-| F | 解锁会话持久化副本安全（加密/清除） | ✅ | 第 7 轮 | [8.8]：副本加密不含明文、锁定/超时/清空/关闭均清除、损坏不崩溃 |
+| F | 解锁会话持久化副本安全（加密/清除） | ✅ | 第 104 轮 | 第 104 轮 16384 全扫：vault.bin 熵 7.99 头 PVLT 01 0 明文、sync_base 仅 hash、prefs 无敏感、logs 0 命中；sync_base 损坏/vault 截断/files 只读均不崩，恢复后 79 项；锁定不持久化（force-stop 需重解锁）；r104-b6-*.out.txt；第 7 轮 [8.8] |
 | G | 导出→导入→再导出字段一致 | ✅ | 第 88 轮 | 第 88 轮 KDBX 导出→扩展 decode/encode→导入→再导出 DIFF=0 96 items（round-20270102-0156/）；第 79 轮 Bitwarden JSON 整秒时间戳 .000Z+空串 tag 对齐（bw-export-cases.json）；第 73 轮 94 items 往返 fieldsDiffs=0；第 69 轮；第 66 轮 |
 | G | 畸形数据两端解析一致 | ✅ | 第 84 轮 | 第 84 轮 Bitwarden JSON 导入两端对比（interop.js 129–257 vs Interop.kt 142–266）一致：BOM/encrypted/items 非数组拒绝、type 1–4 字段与 secret 映射、parseIsoMillis、skipped（round-20270101-2342/）；第 78 轮 entries-validate 11 条+dialog-title 7 条共享向量；第 71 轮 pvault-weird |
 | G | 两端同时改不同条目后合并 | ✅ | 第 88 轮 | 第 88 轮真实 WebDAV 双端并发新增不同条目：Android r88-android-new × 扩展 r88-ext-new→合并 local=98 remote=97 merged=98 PUT 17725B 远端 98 items 无冲突副本（round-20270102-0156/）；第 84 轮 412 并发 PUT；第 77 轮；第 67 轮；第 60 轮 |
@@ -175,6 +180,7 @@
 | 第 101 轮 | 扩展 postfix 全量 browser-e2e 失败「等待超时：设置页显示版本」：bump manifest 0.4.69→0.4.70 与后台全量并发（dist 0.4.69 vs manifest 0.4.70）；重建 dist 后最终全量 1882 全绿（r101-final-ext.log）；非产品 flaky | — |
 | 第 102 轮 | 无 flaky（扩展全量 1917 首跑即绿、Android 536 全绿） | — |
 | 第 103 轮 | 无 flaky（扩展 1917 首跑即绿、Android 536 全绿） | — |
+| 第 104 轮 | 无 flaky（扩展 1917 首跑即绿、Android 536 全绿） | — |
 
 ## 性能基线
 | 指标 | 值 | 设备/版本 | 日期 |
@@ -199,6 +205,7 @@
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2027-01-02 | 无（无代码改动） | 无发版 | — | 基线扩展 1917 全绿 / Android 536 全绿；A F FLAG_SECURE 两端对比 0 不一致（16384 截图全黑/开关 300ms 生效/重启保持，扩展无等价 API）；B 类别6 存储副本安全（vault.bin 熵 7.99 0 明文、损坏/截断/只读不崩）+ 类别5 生命周期（切后台保留、后台 68s 自动锁定、横屏旋转）；16384 v1.17.95 79 项 0 FATAL |
 | 2027-01-02 | 无（无代码改动） | 无发版 | — | 基线扩展 1917 全绿 / Android 536 全绿；A F 日志不吐密钥两端 0 命中（16384 logcat 416KB/app.log 160KB/crash.log + Edge 探针 0 事件）；B 类别4 异常输入（910 字符标题、异常 JSON 3 条导入逐字符保留）+ 类别8 回归（小窗 480x800@420 解锁按钮、配置类型不匹配、超长截断）；16384 v1.17.95 79 项 0 FATAL |
 | 2027-01-02 | 4c8fbcd(E) | ext-v0.4.71 | release 53253306702 ✓ | zip 257904B 29f06dcd… = Release digest；雨见 0.4.71 覆盖 16 文件 16/16 非 manifest 字节一致、exclude_matches/key(392)/crx-shim/.crx_storage_patch 保留、runtime 0.4.71（备份 0.4.70）、解压 vs dist 17/17；扩展 1917 全绿（kdbx-roundtrip 338）；Android 536 全绿 |
 | 2027-01-02 | 4c8fbcd(A) | v1.17.95 | release 53253577371 ✓ | APK 10476039B 65da9115… = Release digest、签名 a071dacd…；16384 172→173 install -r 保留 79 项；6c 复测 theme_color int 冷启动正常到锁屏解锁 79 项 0 FATAL；Android 536 全绿；扩展 1917 全绿 |
