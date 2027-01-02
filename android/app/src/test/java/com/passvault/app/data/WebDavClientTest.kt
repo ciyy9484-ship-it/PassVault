@@ -898,4 +898,28 @@ class WebDavClientTest {
             assertEquals("friendly($code, $action)", expected, c.friendly(code, action))
         }
     }
+
+    @Test
+    fun uploadVerify_sharedVectorsMatchExtension() {
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/upload-verify-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/upload-verify-cases.json")
+        val root = Json.parseToJsonElement(raw).jsonObject
+        for (entry in root.getValue("cases").jsonArray) {
+            val obj = entry.jsonObject
+            val name = obj.getValue("name").jsonPrimitive.content
+            val hex = obj.getValue("hex").jsonPrimitive.content
+            val expected = obj.getValue("expect").jsonPrimitive.content
+            val bytes = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            val d = recording(get = { _ -> MockResponse().setResponseCode(200).setBody(Buffer().write(bytes)) })
+            server.dispatcher = d
+            var got = "pass"
+            try {
+                client().putKdbx(byteArrayOf(1), ifMatch = "\"v1\"")
+            } catch (e: Exception) {
+                got = if (e.message.orEmpty().contains("上传后校验失败")) "fail" else "error:" + e.message
+            }
+            assertEquals("upload-verify 共享 $name", expected, got)
+        }
+    }
+
 }
