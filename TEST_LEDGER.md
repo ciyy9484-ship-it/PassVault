@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-02 19:28 (+08:00)
+更新时间：2027-01-02 20:02 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2027-01-02 19:39–20:00 | 第 113 轮 | A:I 深色模式/字体放大/TalkBack（字体单位 px vs sp、fontScale 1.5/2.0 真机 1339 项、Edge 字号/缩放/TalkBack aria 0/emoji 7）｜B:类别4 异常 URL/300 字符密码自动填充匹配（EVIL/JS 不匹配、LONGPW 300 字符填充）+ 类别5/6 输入法切换/软键盘（按 --next #2/#3/#4，上轮建议 E 外部库未做） | 无新 bug（无发版）；R4,R6,R8；U2；round-20270102-1940/ |
 | 2027-01-02 19:09–19:24 | 第 112 轮 | A:H UI 卡顿（jank）观察两端读码+测量（Android 524 帧 janky 1.34%/搜索 2.71s/冷启动/PSS 113.9MB；扩展 1206 项渲染 787ms/开关 ×15/搜索 151ms）｜B:类别9 扩展专属暴力（popup×15/主题×4/DPI 1-3/搜索边界 7 种）+ 类别5/6 D 500/502/slow8/slow20/恢复/清除配置 | 无新 bug（无发版）；R4,R6,R7；U1,U4；round-20270102-1910/ |
 | 2027-01-02 18:35–19:06 | 第 111 轮 | A:I 真实 Chrome/短信/微信触发自动填充两端读码+真机 Chromium（候选/填充/TOTP；保存提示默认开关差异=设计；缺短信微信 App）｜B:类别1 monkey 2000 + 类别8 回归（vault.bin 000/theme_color int）+ 端到端（新建→编辑→TOTP→自动填充→删除→回收站恢复→导出） | 无新 bug（无发版）；R5,R7,R8；U1,U3；round-20270102-1836/ |
 | 2027-01-02 17:54–18:33 | 第 110 轮 | A:E KDBX 3.1/4.0 旧库两端读取（0 不一致）｜B:类别9 扩展专属暴力 + 类别5/6 500/502/慢4s/sync_base 损坏/000/切后台；P0 修复 v1.17.98+0.4.73 | R1,R4,R5,R7,R8；U1,U4；round-20270102-1754/ |
@@ -35,6 +36,8 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2027-01-02 | A | I 深色模式/字体放大/TalkBack 两端读码+测量（0 不一致） | 字体单位：扩展 popup.css 93 处 px 固定+setFontSizes24 不变+缩放1.5 视口649/974 无错乱 vs Android sp 随 fontScale；真机 fontScale 1.5/2.0 锁屏/主页 1339 项/编辑页完整 0 FATAL；TalkBack 扩展 buttons84/aria0/role0/emoji7 vs Android contentDescription HomeScreen7 处；深色第 108 轮一致 |
+| 2027-01-02 | B | 类别4 异常 URL/超长密码自动填充 + 类别5/6 输入法软键盘（16384 v1.17.98） | 6 条异常（PATH/UPPER/EVIL/JS/LONG/LONGPW，300 字符密码）：Chromium 127.0.0.1:18381 候选 r21-login+R113-LONGPW+R113-URL-LONG、EVIL/JS 不匹配（baseDomain）、pick LONGPW 填 u6/300 字符 0 FATAL；搜狗回车不解锁→按钮解锁 1339、xime 回车解锁 1339、编辑页键盘 0 FATAL（r113-b4/b56）|
 | 2027-01-02 | A | H UI 卡顿（jank）观察两端读码+测量（0 不一致） | 读码：扩展 renderPasswordList 全量 DOM 重建（7372 节点）+120ms debounce+字母分组+favicon 批量；Android LazyColumn key=id 虚拟化+filtered 内存派生+AlphabetIndex；真机 900x1600：滚动 524 帧 janky 1.34%、搜索 2.71s、冷启动 401–1060ms、PSS 113.9MB；扩展渲染 787ms/搜索 151ms/开关 ×15 253–421ms；无退化 |
 | 2027-01-02 | B | 类别9 扩展专属暴力 + 类别5/6 D 断网弱网5xx（16384 v1.17.98） | 扩展 18/18 过（popup×15/主题×4/DPI 1-3/搜索边界 7 种无注入/1339 项渲染 787ms）；真机 mock 代理 18594→18593：首次同步 2854ms 上传 311789B、500/502 失败不崩 0 FATAL、slow8 10357ms、slow20 22349ms、恢复 2391ms、清除配置 sync_base 删除 1339 项（r112-b-*.out.txt）|
 | 2027-01-02 | A | I 真实 Chrome/短信/微信触发自动填充两端读码+真机 Chromium（0 不一致） | 触发/可填充/评分/排序/自动填充条件/OTP/锁定态读码一致；保存提示默认开关差异（Android 关 vs 扩展开无开关）=设计差异；真机候选 r21-login/bob@example.com/R111-E2E-ED→填 r111e2e/9 位 input u=1 logcat autofilled；browser_save 开 offer save 提交不弹保存（atLeastOneChanged=false）；缺短信/微信 App |
@@ -66,7 +69,7 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 112 轮后 → 第 113 轮 | 按 --next 重排（H UI 卡顿已复测至第 112 轮；I 横竖屏/DPI 扩展侧已做；I 低 API 仍 blocked）→ 主线 A 选 E 外部库或 I 保存提示/密码生成器；主线 B 类别 4 异常输入真机 / 类别 1 monkey（轮换） | 本轮 jank/扩展暴力/断网弱网全绿无新 bug；下轮建议类别 4 异常输入 + E 外部库 |
+| 第 113 轮后 → 第 114 轮 | 按 --next 重排（I 深色/字体/TalkBack 已补至第 113 轮；A 自动填充匹配规则已做；I 低 API 仍 blocked）→ 主线 A 选 E 外部库或 I 保存提示/密码生成器；主线 B 类别 1 monkey / 类别 6 存储权限（轮换） | 本轮 U2 降级/升级 1339 项通过（U2/U5/U6 冷门项已开张）；下轮建议类别 1 monkey + E 外部库 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -79,7 +82,7 @@
 |---|---|---|---|---|
 | A 功能正确性与边界 | 条目/分组 CRUD、回收站恢复 | ✅ | 第 78 轮 | 第 78 轮 删除确认框超长标题截断（5000→40+…按钮可见）、连点保存 20 次不重复、删除入回收站（round-20270101-2009/）；16384 v1.17.80：r21-login 绑定 Chromium 同名同账号弹合并→79 项不变字段保留；不同标题/账号不弹窗；导出 androidPackage+androidAppName 保留（round-20270101-1805/）；第 70 轮绑定应用图标+名称；第 63 轮 CRUD/回收站 |
 | A | 搜索排序、密码生成器 | ✅ | 第 82 轮 | 第 82 轮排序/手动排序/pwgen/audit 两端对比一致（moveNote 原位 guard 差异 UI 不可达）；第 62 轮搜索关键词 JS trim 口径对齐（0e4c8ab v1.17.67，search-cases 19 条）；PwGen gen(0) 第 51 轮 |
-| A | 自动填充匹配规则 | ✅ | 第 106 轮 | 第 106 轮 填充值判空两端对齐（JsText.isBlank vs fields.fillValue，向量 fill-value-cases 17 条，反向红 1/13+2，真机 R106-KBOM 修前填 BOM 修后不填）；第 99 轮 login-save 19 条；第 98 轮 autofill-pairing 20 条；第 94 轮 shouldAutoFill 阈值（[6c]）；第 76/75/74/59 轮 login-account/loginOrigin/classifyField/match-cases |
+| A | 自动填充匹配规则 | ✅ | 第 113 轮 | 第 113 轮 16384 v1.17.98 异常输入：6 条异常 URL/300 字符密码（PATH/UPPER/EVIL/JS/LONG/LONGPW）→ Chromium 127.0.0.1:18381 候选 r21-login+R113-LONGPW+R113-URL-LONG、matches=5、EVIL/JS 不匹配（baseDomain）、pick 300 字符密码填 65537 300_chars 0 FATAL（r113-b4-*.out.txt）；第 106 轮填充值判空两端对齐；第 99/98/94 轮 |
 | A | TOTP 生成与倒计时 | ✅ | 第 58 轮 | 回归 479 全量：CrossEndTotpTest 162 条+normalized 13 条；16384 v1.17.64 解锁首页 78 项（r58 3 条带空格 secret 入库）；第 57 轮；第 55 轮 |
 | A | 导入导出（KDBX/JSON/CSV） | ✅ | 第 87 轮 | 第 87 轮 KDBX 解码 updatedAt 外部时间/PV 时间解析对齐 Android（kdbx-decode-meta 共享向量 6 条 step20，ext-v0.4.58）；第 82 轮 CSV 导入 14 检查点两端对比一致；第 79 轮 Bitwarden JSON 导出整秒时间戳/空串 tag 对齐（v1.17.83）；第 73 轮往返；第 70 轮 |
 | A | Bitwarden 登录/两步验证/拉取/推送/退出 | ✅ | 第 77 轮 | 第 77 轮 API 拉取字段清洗对齐 JSON 导入/扩展（BwImport JsText.isBlank + 文件夹非空串，BwImportMappingTest 双路径一致，反向红 1）；超期回归 BwTokenExpiryTest 随全量 512 通过；第 55 轮；folderId 第 47 轮 |
@@ -104,14 +107,14 @@
 | D | 断网/弱网/超时/远端 5xx | ◐ | 第 112 轮 | 第 112 轮 16384 v1.17.98 mock 代理 18594→18593：500/502 失败不崩 0 FATAL、slow8 10357ms、slow20 22349ms、恢复 2391ms、清除配置 sync_base 删除（r112-b-*.out.txt）；第 110 轮 slow 4s/Home 后台；第 108 轮；第 99 轮；第 96 轮 503；第 93 轮扩展 5xx |
 | D | 令牌过期、存储只读/写满 | ◐ | 第 111 轮 | 第 111 轮 16384 v1.17.98：vault.bin chmod 000 冷启动锁屏不崩→chmod 600 重启解锁 1339 项 0 FATAL（r111-b-v000-*）；第 110 轮 sync_base 损坏/chmod 000 不崩；第 109 轮 401/403；第 107 轮 vault.bin 000 崩溃修；第 98 轮只读；第 94 轮 files 555；第 91/90 轮写满 |
 | D | 系统时间跳变、跨时区 | ✅ | 第 51 轮 | 回归 16384 v1.17.57：输错 5 次冷却→改时间 +1h 仍「请 18 秒后再试」→auto_time 恢复后到期解锁 63 项（r51-40..42）；第 41 轮 ±1h 不绕过/不延长 |
-| D | 输入法遮挡、软键盘切换 | ✅ | 第 107 轮 | 第 107 轮 16384 v1.17.96：xime 全屏键盘回车解锁 1339 项、搜狗键盘弹出/收起 ×3 + 搜索 github 30 项、小窗键盘按钮可点；第 42 轮 搜狗键盘按钮上移 1046 可点；第 32/16 轮；仅模拟器两种输入法 |
+| D | 输入法遮挡、软键盘切换 | ✅ | 第 113 轮 | 第 113 轮 16384 v1.17.98：搜狗锁屏回车不解锁→按钮解锁 1339、ime set xime 回车解锁 1339、切回搜狗编辑页键盘输入 R113-IME 保存可达→back 退出 1339 0 FATAL（r113-b56.out.txt）；xime 下主页搜索输入未进搜索框（疑似全屏键盘/脚本交互，观察）；第 107 轮 xime 回车/搜狗键盘×3；第 42/32/16 轮 |
 | E 升级与迁移 | KDBX 3.1/4.0 旧库两端读取 | ✅ | 第 110 轮 | 第 110 轮两端读码 12 检查点 0 不一致 + 共享样本 kdbx31/kdbx40/kdbx31-external 扩展 r110-kdbx-oldlib 与 Android CrossEndInteropTest 逐字段一致；第 48 轮回归；第 24 轮 |
 | E | 外部 KeePass 库 id 对齐 | ✅ | 第 102 轮 | 第 102 轮修 3 项：无 PV_Id 二进制映射 entryId（readBinaries/encode 保留 img-/att-）、空白 PV_Id 回退 hex（kotlinBlank）、uuidForItemId 复刻 Java UUID.fromString 严格/宽松；共享向量 kdbx-id-* 21+3+2 两端同读（kdbx-roundtrip 338、CrossEndKdbxIdTest 2）；带空格 PV_Id kotpass trim 阻塞（未修候选） |
 | E | 旧配置字段缺失默认值 | ✅ | 第 102 轮 | 第 102 轮真机 16384：删 prefs/非法值/类型错误/只读 4 变体；theme_color int 启动闪退修复（Prefs sStr/sBool/sInt/sLong 31 处收口，PrefsTypeSafeTest 2 反向红 1）；r102-b6*.out.txt |
-| E | 覆盖安装保留数据（install -r） | ✅ | 第 101 轮 | 第 101 轮回归 16384：v1.17.93/171→v1.17.94/172 install -r 保留 79 项解锁 0 FATAL；第 67 轮；第 66 轮 |
+| E | 覆盖安装保留数据（install -r） | ✅ | 第 113 轮 | 第 113 轮 16384 v1.17.98：install -r -d v1.17.97（175）解锁 1339 项 prefs 保留 0 FATAL → install -r v1.17.98（176）解锁 1339 项 0 FATAL（r113-u2.out.txt）；第 101 轮 v1.17.93→94 保留 79 项；第 67/66 轮 |
 | E | 扩展目录原地热覆盖后状态不丢 | ✅ | 第 61 轮 | 雨见 0.4.51→0.4.52 覆盖 16 文件 cmp 一致（备份 0.4.51，exclude_matches/crx-shim/.crx_storage_patch 保留，runtime 0.4.52）；第 56 轮；第 55 轮 |
 | E | 卸载重装清数据后首启 | ✅ | 第 60 轮 | 16384 v1.17.65：主密码未知→pm clear→首启建库(<主密码>)→导入 r56 备份 90 items（73 密码）；基线变更：丢失 r57-r59 12 条测试条目；第 57 轮；第 49 轮 |
-| E | 降级安装行为 | ✅ | 第 52 轮 | 回归 16384：v1.17.58/136 → install -d v1.17.57/135 成功→解锁保留 67 项本地模式 0 FATAL（r52-30）→install -r 升回 v1.17.58/136；第 19 轮 v1.17.34→33 |
+| E | 降级安装行为 | ✅ | 第 113 轮 | 第 113 轮 16384：v1.17.98/176 → install -r -d v1.17.97/175 成功→解锁保留 1339 项按名称本地模式、prefs（theme_color/browser_save/password_sort/autofill_enabled）保留 0 FATAL→install -r 升回 v1.17.98/176 1339 项（r113-u2.out.txt）；第 52 轮 v1.17.58→57 保留 67 项；第 19 轮 |
 | E | 旧版数据目录多版本连续升级 | ✅ | 第 106 轮 | 第 106 轮 16384 v1.17.24(102)→40→60→80→95(173) 每级解锁 1339 项 0 FATAL（r106-upgrade3.log）；第 20 轮 v1.17.24→36 每步 1 项 fatal 0（r20-v117*-home.xml） |
 | F | 清空数据后会话不复活 | ✅ | 第 101 轮 | 第 101 轮回归：wipeLocal 加 wipeEpoch+先 lock 再 wipe+Prefs.wipe commit（c391be9），扩展 [8.5] 并发清空 316 通过；第 97 轮两端读码 0 不一致；第 2 轮并发清空 |
 | F | 剪贴板定时清除 | ✅ | 第 70 轮 | 16384 v1.17.73：默认不打敏感标记（prefs 无 clip_sensitive_tag）复制 r70pass 粘贴成功（ClipSensitiveTagTest 2）；第 65 轮 59s 清空；force-stop 第 48 轮 |
@@ -135,7 +138,7 @@
 | I 兼容性与手工 | Android 自动填充服务识别 | ✅ | 第 100 轮 | 第 100 轮 dumpsys autofill defaultService=com.passvault.app/.autofill.PassVaultAutofillService、Service Label=PassVault 自动填充；第 1 轮 dumpsys autofill |
 | I | 真实 Edge/Chrome/雨见自动填充（iframe/多表单/动态渲染） | ◐ | 第 109 轮 | 第 109 轮 真机 Chromium 预填值覆盖+input/change（prefill-user→bob@example.com、prefill-old→8 位、input=2 change=2）与扩展 0 不一致；雨见 Electron 156 扩展 SW+内容脚本注入（closed shadow），窗口 hidden/无会话填充 blocked（r109-rainsee.log）；第 98 轮 无form多组/两form/iframe/动态渲染 |
 | I | 保存提示条、密码生成器插入 | ✅ | 第 99 轮 | 第 99 轮 登录保存决策跨端对比：空白密码（NBSP/U+2007/U+202F/BOM）两端统一 JS trim 判空、更新补浏览器标签对齐（login-save 19 条，反向红 10/1）；第 98 轮 多表单配对（[5c]）；第 52 轮 fill-e2e 保存提示条/生成器插入；第 10 轮 [5b] |
-| I | 深色模式、字体放大、TalkBack | ◐ | 第 108 轮 | 第 108 轮 深色模式两端对比+真机 16384：强制深色重启保留、跟随系统 night yes/no 0 FATAL，扩展 popup/options/content 三处 prefs.theme 跟随，0 不一致（a108-*.xml）；TalkBack 语义 Android 主页 clickable 全覆盖/扩展 emoji 命名观察项；第 96 轮 fontScale 1.5/2.0 真机 0 不一致；第 91 轮深色主题修 ext-v0.4.60 |
+| I | 深色模式、字体放大、TalkBack | ◐ | 第 113 轮 | 第 113 轮 字体单位扩展 popup.css 93 处 px 固定 vs Android sp；fontScale 1.5/2.0 真机锁屏/主页 1339 项/编辑页字段完整 0 FATAL；Edge setPageScaleFactor 1.5 视口 649/974 无错乱；TalkBack 扩展 buttons84/aria0/role0/emoji7 vs Android contentDescription HomeScreen7 处；第 108 轮深色一致；第 96 轮 fontScale |
 | I | 横竖屏/分屏/小窗、不同 DPI | ◐ | 第 112 轮 | 第 112 轮扩展侧（Edge headless）：tablet 判定 maxTouchPoints>0 && min(screen)≥600 → 440x600、DPI 1/2/3 渲染 1206 项正常、emulatedMedia dark/light ×4 跟随（r112-ext-popup.out.txt）；第 107 轮 Android 小窗 480x800@420 compact、横屏 1600x900@320 1339 项；第 95 轮窄视口修 0.4.65；分屏 blocked |
 | I | 真实 Chrome/短信/微信触发自动填充 | ◐ | 第 111 轮 | 第 111 轮两端读码对照 0 不一致（触发/可填充/评分/排序/自动填充条件/OTP/锁定态；保存提示默认 Android 关 vs 扩展开=设计差异）+真机 Chromium 候选 r21-login/bob@example.com/R111-E2E-ED→填 r111e2e/9 位/input u=1/logcat autofilled；browser_save 开 offer save 提交不弹保存（平台观察）；缺短信/微信 App；第 106 轮空白凭据；第 94 轮阈值；第 98 轮多表单 |
 | I | 低 API 级别模拟器抽查 | ⬜ | — | blocked：第 112 轮复核 MuMuManager VM0/VM1 均 Android 15.0、sdk 35，无低 API 模拟器（第 26/91/94/103/106/107/108/109/110/111/112 轮复核）；第 92 轮 offline |
@@ -204,6 +207,7 @@
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2027-01-02 | 无（无代码改动） | 无发版 | — | 基线扩展 1981 全绿 / Android 544 全绿；A I 深色/字体放大/TalkBack 两端读码+测量（fontScale 1.5/2.0 真机 1339 项、扩展 px 固定/aria 0/emoji 7）；B 类别4 异常 URL/300 字符密码自动填充 + 类别5/6 输入法切换；U2 降级 1.17.97→升回 1.17.98 保留 1339 项；0 FATAL |
 | 2027-01-02 | 无（无代码改动） | 无发版 | — | 基线扩展 1981 全绿 / Android 544 全绿；A H UI 卡顿（jank）两端读码+测量（Android 524 帧 janky 1.34%/搜索 2.71s/冷启动 401–1060ms/PSS 113.9MB；扩展 1206 项渲染 787ms/搜索 151ms）；B 类别9 扩展暴力 + 类别5/6 真机 500/502/slow8/slow20/恢复/清除；0 FATAL |
 | 2027-01-02 | 无（无代码改动） | 无发版 | — | 基线扩展 1981 全绿 / Android 544 全绿；A I 真实 Chrome 自动填充读码+真机 Chromium（候选/填充/TOTP；保存提示设计差异）；B 类别1 monkey 2000（0 CRASH/ANR/FATAL）+ 类别8 回归（vault.bin 000/theme_color int）+ 端到端（新建→编辑→TOTP→自动填充→删除→回收站恢复→导出）；16384 v1.17.98 1339 项 0 FATAL |
 | 2027-01-02 | 5b43e21(A) | v1.17.98 | release 53282783327 ✓ | APK 10476035B 380e1ed5… = Release digest、签名 a071dacd…；16384 175→176 install -r 保留 1339 项；清除配置 sync_base 删除、重配同 id 远端 1340 项不删本地（修前 1339→1）、0 FATAL；Android 544 全绿；扩展 1981 |
