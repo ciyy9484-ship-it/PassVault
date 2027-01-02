@@ -1351,6 +1351,56 @@ async function main() {
       else store.local.set('pvPrefs', prevPrefs);
     }
 
+    console.log('[12c] 解锁失败冷却（对齐 Android UnlockCooldown：5 次失败冷却 30 秒）');
+    {
+      store.local.delete('pvUnlockFails');
+      store.local.delete('pvUnlockUntil');
+      await sendToSw({ type: 'pv:lock' });
+      for (let i = 1; i <= 4; i++) {
+        const r = await sendToSw({ type: 'pv:unlock', password: 'wrong-cooldown-' + i });
+        assert(r && r.ok === false && r.error === '保险库密码错误', `第 ${i} 次错误密码只返回密码错误（未冷却）`);
+      }
+      assert(store.local.get('pvUnlockFails') === 4, '前 4 次失败累计 pvUnlockFails=4：' + store.local.get('pvUnlockFails'));
+      assert(!store.local.has('pvUnlockUntil'), '前 4 次失败未进入冷却');
+      const empty = await sendToSw({ type: 'pv:unlock', password: '' });
+      assert(
+        empty && empty.ok === false && empty.error === '请输入保险库密码' && store.local.get('pvUnlockFails') === 4,
+        '空密码不计入失败次数：' + JSON.stringify(empty),
+      );
+      const fifth = await sendToSw({ type: 'pv:unlock', password: 'wrong-cooldown-5' });
+      assert(
+        fifth && fifth.ok === false && fifth.error === '密码错误次数过多，已冷却 30 秒',
+        '第 5 次失败提示已冷却 30 秒：' + JSON.stringify(fifth),
+      );
+      const until = store.local.get('pvUnlockUntil');
+      assert(typeof until === 'number' && until > Date.now() && until <= Date.now() + 30000, '冷却截止时间在 30 秒内：' + until);
+      assert(store.local.get('pvUnlockFails') === 0, '进入冷却时失败计数清零');
+      const during = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(
+        during && during.ok === false && /^尝试次数过多，请 \d+ 秒后再试$/.test(during.error || ''),
+        '冷却期间正确密码也被拒：' + JSON.stringify(during),
+      );
+      const stLocked = await sendToSw({ type: 'pv:status' });
+      assert(stLocked && stLocked.locked === true, '冷却期间仍未解锁');
+      // 冷却持久化在 storage.local：session 清空（扩展重载）后仍拒绝
+      store.session.clear();
+      const duringReload = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(duringReload && duringReload.ok === false && /尝试次数过多/.test(duringReload.error || ''), '扩展重载后冷却仍生效');
+      // 损坏的超长冷却值（> now+60s）丢弃，不永久锁死
+      store.local.set('pvUnlockUntil', Date.now() + 3600 * 1000);
+      const brokenGuard = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(brokenGuard && brokenGuard.ok === true, '损坏的超长冷却值被丢弃，正确密码可解锁：' + JSON.stringify(brokenGuard));
+      assert(!store.local.has('pvUnlockUntil') && !store.local.has('pvUnlockFails'), '解锁成功后清除冷却与失败计数');
+      // 再次触发冷却并模拟到期：解锁成功并清零
+      await sendToSw({ type: 'pv:lock' });
+      for (let i = 1; i <= 5; i++) await sendToSw({ type: 'pv:unlock', password: 'wrong-cooldown-again-' + i });
+      assert(store.local.has('pvUnlockUntil'), '再次 5 次失败进入冷却');
+      store.local.set('pvUnlockUntil', Date.now() - 1);
+      const okAfter = await sendToSw({ type: 'pv:unlock', password: PASSWORD });
+      assert(okAfter && okAfter.ok === true, '冷却到期后正确密码解锁成功：' + JSON.stringify(okAfter));
+      assert(!store.local.has('pvUnlockUntil') && !store.local.has('pvUnlockFails'), '到期解锁后清除冷却与失败计数');
+    }
+
     console.log('[11] 受保护二进制（ProtectedValue）读取');
     {
       const creds = new kdbxweb.KdbxCredentials(kdbxweb.ProtectedValue.fromString('prot-pw'));

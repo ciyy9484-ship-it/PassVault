@@ -51,6 +51,12 @@ const PENDING_DAV_PASS_KEY = 'pvPendingDavPass';
 const CLIPBOARD_PENDING_KEY = 'pvClipboardPending';
 const CLIPBOARD_ALARM = 'pv-clipboard-clear';
 const CLIPBOARD_CLEAR_DELAY_MS = 30 * 1000;
+// 解锁失败冷却（对齐 Android UnlockCooldown：第 5 次失败起冷却 30 秒，解锁成功清零）
+const UNLOCK_FAILS_KEY = 'pvUnlockFails';
+const UNLOCK_UNTIL_KEY = 'pvUnlockUntil';
+const UNLOCK_MAX_FAILS = 5;
+const UNLOCK_COOLDOWN_MS = 30 * 1000;
+const UNLOCK_COOLDOWN_MAX_MS = 60 * 1000;
 
 function pv() {
   return globalThis.PV;
@@ -880,7 +886,59 @@ async function finishUnlock(password, davPass, passSource, raw) {
   if (passSource === 'pending') await chrome.storage.session.remove(PENDING_DAV_PASS_KEY);
 }
 
+// ---------- 解锁失败冷却（对齐 Android UnlockCooldown：第 5 次失败起冷却 30 秒，解锁成功清零） ----------
+// 扩展 SW 没有跨重启的单调时钟，冷却截止时间用墙钟存 storage.local（Android 用 SystemClock.elapsedRealtime）
+async function getUnlockGuard() {
+  try {
+    const r = await chrome.storage.local.get([UNLOCK_FAILS_KEY, UNLOCK_UNTIL_KEY]);
+    const fails = Number(r[UNLOCK_FAILS_KEY]) || 0;
+    const until = Number(r[UNLOCK_UNTIL_KEY]) || 0;
+    return { fails: fails > 0 ? Math.min(fails, UNLOCK_MAX_FAILS) : 0, until: until > 0 ? until : 0 };
+  } catch (_) {
+    return { fails: 0, until: 0 };
+  }
+}
+
+async function clearUnlockGuard() {
+  try {
+    await chrome.storage.local.remove([UNLOCK_FAILS_KEY, UNLOCK_UNTIL_KEY]);
+  } catch (_) {}
+}
+
 async function unlock(password) {
+  const guard = await getUnlockGuard();
+  const now = Date.now();
+  if (guard.until > now) {
+    if (guard.until > now + UNLOCK_COOLDOWN_MAX_MS) {
+      // 损坏的超长冷却值丢弃（对齐 Android Prefs.unlockUntil：剩余超过 MAX_MS 的非法值一律作废）
+      await clearUnlockGuard();
+      guard.fails = 0;
+      guard.until = 0;
+    } else {
+      const remain = guard.until - now;
+      return { ok: false, error: '尝试次数过多，请 ' + (Math.floor(remain / 1000) + 1) + ' 秒后再试' };
+    }
+  }
+  const res = await unlockInner(password);
+  if (res && res.ok) {
+    if (guard.fails || guard.until) await clearUnlockGuard();
+    return res;
+  }
+  // 只对主密码错误计数（对齐 Android：仅 VaultCrypto.BadPasswordException 计数），网络失败/文件损坏/空密码不计
+  if (/保险库密码错误|主密码错误/.test(String((res && res.error) || ''))) {
+    const fails = guard.fails + 1;
+    try {
+      if (fails >= UNLOCK_MAX_FAILS) {
+        await chrome.storage.local.set({ [UNLOCK_FAILS_KEY]: 0, [UNLOCK_UNTIL_KEY]: Date.now() + UNLOCK_COOLDOWN_MS });
+        return { ok: false, error: '密码错误次数过多，已冷却 30 秒' };
+      }
+      await chrome.storage.local.set({ [UNLOCK_FAILS_KEY]: fails });
+    } catch (_) {}
+  }
+  return res;
+}
+
+async function unlockInner(password) {
   if (!password) return { ok: false, error: '请输入保险库密码' };
   const raw = await getRawConfig();
   const pendingR = await chrome.storage.session.get(PENDING_DAV_PASS_KEY);
