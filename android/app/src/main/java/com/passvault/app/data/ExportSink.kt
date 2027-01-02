@@ -28,8 +28,10 @@ object ExportSink {
      * 先调 [primary]（写 SAF 目标，返回实际落盘字节数；失败抛异常）；返回的字节数与 [bytes] 长度不一致
      * （例如只创建了 0 字节文件）也算失败。失败时若给了 [fallback] 则调用它（写系统下载目录）并返回 false；
      * 没给 fallback 或 fallback 也抛异常时把错误抛出去。返回 true 表示主目标写入成功。
+     * [cleanup] 在主目标失败后调用（无论 fallback 成败），用于删掉 SAF 选择器留下的 0 字节占位文档；
+     * 它自己的异常会被吞掉，不影响导出结果与错误传播。
      */
-    fun write(bytes: ByteArray, primary: () -> Int, fallback: (() -> Unit)?): Boolean {
+    fun write(bytes: ByteArray, primary: () -> Int, fallback: (() -> Unit)?, cleanup: (() -> Unit)? = null): Boolean {
         val primaryError: Exception = try {
             val written = primary()
             if (written == bytes.size) return true
@@ -38,7 +40,11 @@ object ExportSink {
             e
         }
         if (fallback == null) throw primaryError
-        fallback()
+        try {
+            fallback()
+        } finally {
+            cleanup?.let { runCatching { it() } }
+        }
         return false
     }
 }

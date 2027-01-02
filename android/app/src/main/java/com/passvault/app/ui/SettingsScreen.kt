@@ -223,6 +223,10 @@ fun SettingsContent(padding: androidx.compose.foundation.layout.PaddingValues) {
                         fallback = {
                             if (!writeToDownloads(ctx, kind, name, bytes)) throw Exception("所选位置不可写，回退下载目录也失败")
                         },
+                        cleanup = {
+                            // 部分 ROM 的 DocumentsUI 先创建 0 字节文档再拒绝写入：回退下载目录后删掉这个占位文件
+                            ctx.contentResolver.delete(uri, null, null)
+                        },
                     )
                 }
                 if (wrotePrimary) App.toast(done) else App.toast("$done（所选位置不可写，已改存到下载目录：$name）")

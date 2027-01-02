@@ -1,3 +1,16 @@
+# PassVault v1.17.100
+
+第 117 轮：SAF 导出回退下载目录后删除 0 字节占位文档。
+
+## 修复
+
+- **SAF 导出在 Download 目录残留 0 字节占位文件（第 117 轮）**：部分 ROM（MuMu Android 15）的 DocumentsUI 在 CreateDocument 后先创建 0 字节文档，App 打开输出流失败或写入不完整时回退 MediaStore.Downloads 写正式文件，但 SAF 留下的 0 字节占位文件仍留在 Download 目录（`passvault-*.pvault/.json/.csv` 各一份）。`ExportSink.write` 新增可选 `cleanup` 回调（主目标失败后无论回退成败都调用，回调异常吞掉不影响结果），`runExport` 传入 `contentResolver.delete(uri, null, null)` 删除占位文档；主目标写成功时不清理。
+
+## 测试
+
+- 新增 `ExportSinkTest` 3 项：回退后清理占位文档、主目标成功不清理、cleanup 异常不掩盖回退失败；Android 全量 545 → 548 项 0 失败。
+- 反向验证：先加 `cleanup` 参数不调用 → 2 项 FAILED（`AssertionError`），补上调用后全绿。
+
 # PassVault v1.17.99
 
 第 114 轮：WebDAV retry=false 调用点网络异常不再重试（与扩展对齐）。
