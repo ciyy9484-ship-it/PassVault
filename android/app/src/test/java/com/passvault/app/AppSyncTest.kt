@@ -118,4 +118,12 @@ class AppSyncTest {
         assertNotEquals(App.comparableItems(remote), App.comparableItems(bom))
     }
 
+
+    @Test
+    fun `late sync or import cannot write sync pass back after local wipe`() {
+        assertEquals(true, wipeMayWritePrefs(4, 4))
+        // wipeLocal advances the wipe epoch: a late sync/import/change-sync-password response must not write Prefs back
+        assertEquals(false, wipeMayWritePrefs(4, 5))
+        assertEquals(false, wipeMayWritePrefs(0, 1))
+    }
 }

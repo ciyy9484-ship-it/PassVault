@@ -342,6 +342,7 @@ object Prefs {
     }
 
     fun wipe(ctx: Context) {
-        sp(ctx).edit().clear().apply()
+        // 同步落盘：清空本机数据返回后即使进程立刻被杀，磁盘上的旧设置也不会复活
+        sp(ctx).edit().clear().commit()
     }
 }

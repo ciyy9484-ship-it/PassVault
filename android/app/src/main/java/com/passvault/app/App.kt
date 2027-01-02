@@ -71,6 +71,10 @@ internal fun bwShouldPersistRefreshToken(saveSession: Boolean, refreshToken: Str
 internal fun bwSessionMayBeWritten(requestEpoch: Long, currentEpoch: Long): Boolean =
     requestEpoch == currentEpoch
 
+/** 清空本机数据后，在途同步/导入/改同步密码完成后不得再把同步库密码写回已清空的 Prefs（锁定但未清空时仍要记住远端密码） */
+internal fun wipeMayWritePrefs(requestEpoch: Long, currentEpoch: Long): Boolean =
+    requestEpoch == currentEpoch
+
 /** 清掉 cache/notes_share 下打开附件时写出的解密明文副本（锁定/回前台/启动/清空数据都调用） */
 internal fun clearShareCacheDir(cacheDir: File) {
     runCatching { File(cacheDir, "notes_share").deleteRecursively() }
@@ -192,6 +196,8 @@ object App {
     /** 缓存代次：只有最新代次允许写盘，避免异步写回旧快照 */
     @Volatile private var stateGeneration = 0L
     @Volatile private var authGeneration = 0L
+    /** 清空本机数据的代次：清空后作废在途同步/导入/改同步密码的 Prefs 写回 */
+    @Volatile private var wipeEpoch = 0L
 
     fun init(ctx: Context) {
         // Activity 重建/多入口都会调用，必须幂等
@@ -1172,6 +1178,7 @@ object App {
         // 同步库密码：加密 WebDAV 上的 KDBX，和本机主密码分开；未设置时先沿用主密码（老版本兼容）
         var dbPw = Prefs.syncPass(appContext)
         val session = authGeneration
+        val wipe = wipeEpoch
         lastSyncAttemptAt = System.currentTimeMillis()
         syncing = true
         syncStatus = "同步中…"
@@ -1198,7 +1205,7 @@ object App {
                         remote = decoded.vault
                         remoteSkippedIds = decoded.skippedIds
                         dbPw = pw
-                        Prefs.setSyncPass(appContext, pw)
+                        if (wipeMayWritePrefs(wipe, wipeEpoch)) Prefs.setSyncPass(appContext, pw)
                     } else {
                         val decoded = try {
                             withContext(Dispatchers.IO) { KdbxVault.decodeResult(remoteBytes, dbPw!!) }
@@ -1224,7 +1231,7 @@ object App {
                 if (dbPw.isNullOrBlank()) {
                     // 远端还没有数据库：用主密码初始化同步库密码，之后可在设置里改成所有设备共用的固定密码
                     dbPw = pw
-                    Prefs.setSyncPass(appContext, pw)
+                    if (wipeMayWritePrefs(wipe, wipeEpoch)) Prefs.setSyncPass(appContext, pw)
                 }
                 // 期间已锁定或换了会话：这次同步结果作废，不能写回内存/缓存
                 if (session != authGeneration) return@launch
@@ -1760,6 +1767,7 @@ object App {
     fun importRemoteWithPassword(remotePw: String, onDone: (String?) -> Unit) {
         val localPw = masterPassword ?: run { onDone("未解锁"); return }
         val session = authGeneration
+        val wipe = wipeEpoch
         scope.launch {
             try {
                 val dav = davClient() ?: throw Exception("未配置 WebDAV")
@@ -1785,8 +1793,8 @@ object App {
                         ifUnmodifiedSince = remoteFile.lastModified,
                     )
                 }
-                // 上传已成功：远端现在就是 dbPw 加密的，无论会话是否还有效都要记住这个密码
-                Prefs.setSyncPass(appContext, dbPw)
+                // 上传已成功：远端现在就是 dbPw 加密的，锁定但未清空时仍要记住这个密码；清空后不再写回
+                if (wipeMayWritePrefs(wipe, wipeEpoch)) Prefs.setSyncPass(appContext, dbPw)
                 if (session != authGeneration) { onDone("会话已变更，操作已取消"); return@launch }
                 VaultStore.writeBaseHashes(appContext, baseHashes(snapshot))
                 dataVersion++
@@ -1809,6 +1817,7 @@ object App {
         if (newPw.length < 6) { onDone("同步库密码至少 6 位"); return }
         val localPw = masterPassword ?: run { onDone("未解锁"); return }
         val session = authGeneration
+        val wipe = wipeEpoch
         scope.launch {
             try {
                 val dav = davClient() ?: throw Exception("未配置 WebDAV")
@@ -1837,7 +1846,7 @@ object App {
                     val merged = mergeVaults(local, remote, VaultStore.readBaseHashes(appContext)).first
                     if (opener == newPw && comparableItems(merged) == comparableItems(remote)) {
                         // 远端已经是这个密码且无需合并：直接保存，不重传
-                        Prefs.setSyncPass(appContext, newPw)
+                        if (wipeMayWritePrefs(wipe, wipeEpoch)) Prefs.setSyncPass(appContext, newPw)
                         onDone(null)
                         return@launch
                     }
@@ -1856,14 +1865,14 @@ object App {
                             ifUnmodifiedSince = remoteFile.lastModified,
                         )
                     }
-                    // 上传已成功：远端现在就是 newPw 加密的，无论会话是否还有效都要记住这个密码
-                    Prefs.setSyncPass(appContext, newPw)
+                    // 上传已成功：远端现在就是 newPw 加密的，锁定但未清空时仍要记住这个密码；清空后不再写回
+                    if (wipeMayWritePrefs(wipe, wipeEpoch)) Prefs.setSyncPass(appContext, newPw)
                     if (session != authGeneration) { onDone("会话已变更，操作已取消"); return@launch }
                     VaultStore.writeBaseHashes(appContext, baseHashes(snapshot))
                     onDone(null)
                     return@launch
                 }
-                Prefs.setSyncPass(appContext, newPw)
+                if (wipeMayWritePrefs(wipe, wipeEpoch)) Prefs.setSyncPass(appContext, newPw)
                 onDone(null)
             } catch (e: Exception) {
                 onDone(e.message ?: "保存失败")
@@ -1885,6 +1894,10 @@ object App {
         stateGeneration++
         // 清空数据同样作废在途 Bitwarden 请求：完成后不能再把 refresh token / userKey 写回已清空的 Prefs
         bwSessionEpoch++
+        // 作废在途同步/导入/改同步密码的偏好写回：完成后不能再把同步库密码写回已清空的 Prefs
+        wipeEpoch++
+        // 先锁定（清剪贴板定时器/会话/内存），再清 Prefs：lock() 会写剪贴板待清除记录，放在清空之前才不会留在清空后的设置里
+        lock()
         VaultStore.clearCache(appContext)
         Prefs.wipe(appContext)
         bwSessionCache = null
@@ -1901,7 +1914,6 @@ object App {
         runCatching { File(appContext.cacheDir, "favicons").deleteRecursively() }
         clearShareCache()
         com.passvault.app.data.NoteImages.clearMemory()
-        lock()
     }
 
     // ---------- Bitwarden 登录拉取 ----------
