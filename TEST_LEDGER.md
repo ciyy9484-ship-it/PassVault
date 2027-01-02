@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-03 02:58 (+08:00)
+更新时间：2027-01-03 03:28 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,18 +10,18 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2027-01-03 03:06–03:28 | 第 125 轮 | A:B 损坏/截断 KDBX、KDF 极端值（KDBX3.1 TransformRounds 上限漏检两端同修 ext-v0.4.80/v1.17.104；共享向量 corrupt-kdbx3.json 4 样本）｜B:类别8 回归暴力（KDBX3.1 超限导入 Toast + FLAG_SECURE 开关截图）+ 类别5 生命周期打断（旋转/后台/force-stop） | 修 2（ext-v0.4.80, v1.17.104）；R1,R4,R7；U1,U4；round-20270103-0306/ |
 | 2027-01-03 02:35–02:58 | 第 124 轮 | A:A 自动填充匹配规则（normalizeDomain 14 差异修 11 条 IPv4 简写/反斜杠/控制字符 v1.17.103；IDN 3 条留候选）｜B:类别1 monkey 2000（0 FATAL 1339 项）+ 类别9 扩展暴力 20/20 | 修 1（v1.17.103）；R1,R4,R7；U1,U6；round-20270103-0235/ |
-| 2027-01-03 02:05–02:12 | 第 123 轮 | A:I 真实 Chrome/短信/微信自动填充收口（Chromium 18382 复验候选+填充 autofilled；短信/微信 blocked 平台限制）｜B:类别8 E 覆盖安装保留数据 + E 降级安装行为（102→99→102 每级 1339 项）+ 类别9 扩展暴力（20/20） | 无新 bug（无发版）；R4,R5,R7；U1,U2；round-20270103-0204/ |
 ## 已修问题
 | 现象 | 根因 | commit | 版本 |
 |---|---|---|---|
+| 扩展 KDBX 3.1 TransformRounds 无上限检查：rounds=10,000,001 不被拒绝实际迭代 443ms 报密码错误，极大值卡死 | assertSafeKdf KDBX3 分支只匹配 fb66/fb65 且按字段 5（TransformSeed）读 rounds；改匹配 0xb54bfb67 && major 2..3 并按字段 6 读 TransformRounds | d6751fa | ext-v0.4.80 |
+| Android KDBX 3.1 TransformRounds 无上限检查：rounds=10,000,001 实际迭代 777ms 报主密码不正确 | KdbxVault.assertSafeKdf 同步修复（字段 6 TransformRounds）+ CorruptKdbxTest +1 用例 + 共享向量 corrupt-kdbx3.json | 1175199 | v1.17.104 |
 | Android normalizeDomain 与浏览器/扩展不一致：IPv4 简写（127.1 等 6 条）/反斜杠前导 2 条/控制字符 3 条；URL=127.1 条目在 Chromium 127.0.0.1 不匹配 | 手写解析未复刻 WHATWG IPv4/反斜杠/控制符；复刻 WHATWG IPv4 parser+两次 ends-in-number+控制符拒绝（AutofillMatcher.kt） | 48c2a64 | v1.17.103 |
-| 扩展解锁无失败次数限制/冷却（10 次错误密码均立即返回「保险库密码错误」），Android 5 次失败冷却 30 秒 | unlock() 无失败计数；加 pvUnlockFails/pvUnlockUntil(storage.local) 只计主密码错误，第 5 次冷却 30 秒并清零，冷却期拒解锁，成功清零，>60s 损坏值作废；service-worker [12c] +18（修前红 10/反向再红 10），全量 2060 | 72aecbb | ext-v0.4.79 |
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
-| 2027-01-03 | B | 类别1 monkey 2000 + 类别9 扩展暴力（16384 v1.17.103） | monkey 2000 事件 0 FATAL/ANR、1339 项不变、prefs 不变（vault.bin 947802→947803B 随机点写入数据未丢）；扩展暴力 20/20（popup 解锁/搜索/开关×20/深浅/DPI/并发3标签/重载×2）（r124-b1-*、r124-b9-ext.out.txt） |
-| 2027-01-03 | A | I 真实 Chrome/短信/微信触发自动填充收口（Chromium 真机复验 + 触发机制对照） | Chromium 18382 候选 r21-login/bob@example.com → B-USER 15 字符/B-PASS 8 字符 autofilled 131074/131075、A 组空、0 FATAL（r123-a-*）；pm list 无短信/微信 App（仅 chromium/brave）→ blocked 平台限制；第 111/115/117 轮 |
+| 2027-01-03 | B | 类别5 生命周期打断 + 类别8 回归暴力（16384 v1.17.104） | 锁屏/解锁态旋转横竖屏 1340 项、HOME 后台返回 1340 项、force-stop 重开解锁 1340 项 0 FATAL（r125-b5-*）；FLAG_SECURE 开 13642B 全黑/关 238298B 恢复（r125-fs-*）；KDBX3.1 超限导入 Toast KDF 上限（r125-b8-huge-events.txt） |
 ## 未修候选
 | 日期 | 现象 | 复现脚本 | 状态 |
 |---|---|---|---|
@@ -40,7 +40,7 @@
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 124 轮后 → 第 125 轮 | 按 --next 重排 → 主线 A 选 F 导出文件权限与落盘位置 或 A 自动填充匹配规则；主线 B 类别 4 异常输入 / 类别 5 旋转 DPI（本轮类别 1+9） | 候选：会话副本加密强度差异（P1 待定）；默认值差异（P2 待定）；IDN UTS46（P2）；changePassword 缓存失败（P2）；扩展 aria-label（P2） |
+| 第 125 轮后 → 第 126 轮 | 按 --next 重排 → 主线 A 选 D 令牌过期、存储只读/写满 或 F 导出文件权限与落盘位置；主线 B 类别 2 连点 / 类别 4 异常输入（本轮类别 8+5） | 候选：会话副本加密强度差异（P1 待定）；默认值差异（P2 待定）；IDN UTS46（P2）；changePassword 缓存失败（P2）；扩展 aria-label（P2） |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -62,7 +62,7 @@
 | A | 设置项生效与持久化 | ✅ | 第 70 轮 | 16384 v1.17.73：安全页显示「复制时标记为敏感内容」开关默认关（prefs 无 clip_sensitive_tag）；第 67 轮 dav_url 清洗；第 66 轮；第 52 轮 |
 | B 畸形与恶意输入 | 畸形 JSON / Bitwarden 导入 | ✅ | 第 56 轮 | .pvault item 级畸形类型 28 条共享向量两端同读（扩展 vault-ops 203 + sw 300、Android InteropPvaultTest 7）；顶层类型第 55 轮；原型键第 54 轮 |
 | B | Markdown/图片引用 O(n²) fuzz | ✅ | 第 64 轮 | 回归 488 全量：MarkdownTest O(n²) 线性用例过；共享向量 note-markdown 10→25 条（BOM/NBSP/全角空格/U+001C/U+2028）两端同读，Md.plain/build 空白口径对齐扩展；第 3 轮 |
-| B | 损坏/截断 KDBX、KDF 极端值 | ✅ | 第 120 轮 | 第 120 轮两端对比 12 样本共享向量（扩展 mapLoadError 中文损坏提示 ext-v0.4.77、Android FormatError 不再误报主密码 v1.17.102，修前红/反向红 r120-a-*）；第 115 轮真机 6/6；第 106/105 轮 6/6；CorruptKdbxTest |
+| B | 损坏/截断 KDBX、KDF 极端值 | ✅ | 第 125 轮 | 第 125 轮 KDBX3.1 TransformRounds 上限漏检（字段 5 误读+签名不匹配）两端同修 ext-v0.4.80/v1.17.104；共享向量 corrupt-kdbx3.json 4 样本（修前红/反向红，扩展 2106/Android 550）；真机 16384 导入超限样本 Toast KDF 上限（r125-b8-huge-events.txt）；第 120 轮 12 样本；第 115/106 轮 |
 | B | 压缩炸弹、重复 UUID、超长字符串 | ✅ | 第 103 轮 | 第 103 轮真机 16384 v1.17.95：标题 910 字符保存/搜索/详情完整、异常 JSON 10000 字符笔记导入详情截断 2006 字符 0 FATAL（r103-b4a/b4b2）；dup-uuid/压缩炸弹随全量单测通过（CrossEndDupUuidTest、CorruptKdbxTest）；第 18 轮 |
 | B | emoji/零宽/RTL/组合字符 | ✅ | 第 103 轮 | 第 103 轮异常 JSON 导入（emoji+U+202E+U+200B 标题、SQL+<script>、RTL+NBSP+BOM 备注、自定义字段 x\u200B）16384 详情逐字符保留 0 FATAL（r103-b4b3-weirddetail.txt）；第 34 轮 audit 弱密码 |
 | B | 畸形 TOTP secret / base32 填充 | ✅ | 第 58 轮 | 带空格普通 secret 归一化两端同规则（normalized 13 条共享向量两端同读，反向红 3）；Steam Base64 无 padding 10 条两端一致；%FF/负时间第 57 轮；第 37 轮 |
@@ -93,7 +93,7 @@
 | F | 锁定后自动填充立即失效 | ✅ | 第 67 轮 | 回归 16384 v1.17.72：force-stop 后 Chromium 点密码框仅「解锁 PassVault/点击解锁」→ 点击进解锁页（r67-autofill-locked/unlock-auth.xml）；第 50 轮 |
 | F | 日志/崩溃不吐明文密钥 | ✅ | 第 103 轮 | 第 103 轮两端读码+真机：扩展 src 无 console/log、Edge 探针 4 步敏感操作 0 事件 0 命中；Android 57 处 AppLog 仅计数/域名/id/错误，16384 敏感操作后 logcat 416KB/app.log 160KB/crash.log 780B 0 命中（r103-a*.txt、r103-ext-console.out.json）；第 5 轮 AppLog 扫描 |
 | F | 导出文件权限与落盘位置 | ✅ | 第 119 轮 | 第 119 轮 16384 v1.17.101 三格式导出落 Download 777 root:root：.pvault 946393B PVLT v1、JSON 1089077B 2086 items、CSV 470336B 9790 行、无新增 0B 占位 0 FATAL（r119-b-export.out.txt）；第 114/108/111 轮 |
-| F | FLAG_SECURE 生效 | ✅ | 第 116 轮 | 第 116 轮真机回归：关 截图 236251B→开开关 11661B 全黑→重启 11974B 全黑（r116-b-fs*）；第 104 轮两端对比+开关 300ms 生效+重启保持；第 5 轮 |
+| F | FLAG_SECURE 生效 | ✅ | 第 125 轮 | 第 125 轮真机 16384 v1.17.104 回归：开 13642B 全黑/关 238298B 恢复 prefs blockCapture 还原（r125-fs-*）；第 116 轮 236251→11661 全黑→重启；第 104 轮两端对比；第 5 轮 |
 | F | 内存残留密钥、TOTP 窗口容错 | ✅ | 第 90 轮 | 第 90 轮 TOTP 两端对比：code/remaining/normalize 共享向量 162+15+13 一致；hasTotp 空白口径两端对齐（totp-blank-cases 14 条，反向红 2/1）；OTP 聚焦过滤/徽标映射对齐（browser-e2e [6b]，反向红 7）；16384 动态码 830580→939907；内存残留密钥：JS/JVM 字符串不可清零（第 33 轮已知限制） |
 | F | 解锁会话持久化副本安全（加密/清除） | ✅ | 第 122 轮 | 第 122 轮两端对比+探针：扩展解锁 10 次无冷却→修对齐 Android 5 次/30 秒（[12c] 18 断言 r122-a-*）；锁定/清空/关开关清副本、副本加密强度差异记候选（r122-a-ext-probe）；第 117 轮 vault.bin 熵 8.00/0 明文 |
 | G | 导出→导入→再导出字段一致 | ✅ | 第 88 轮 | 第 88 轮 KDBX 导出→扩展 decode/encode→导入→再导出 DIFF=0 96 items（round-20270102-0156/）；第 79 轮 Bitwarden JSON 整秒时间戳 .000Z+空串 tag 对齐（bw-export-cases.json）；第 73 轮 94 items 往返 fieldsDiffs=0；第 69 轮；第 66 轮 |
@@ -110,7 +110,7 @@
 | I | 真实 Edge/Chrome/雨见自动填充（iframe/多表单/动态渲染） | ✅ | 第 115 轮 | 第 115 轮两端读码+真机 16384 Chromium 18382：无form多表单 B-PASS 填 65538/65539、动态渲染 D-PASS 填 131076/131077、iframe F-PASS 填 196608/196609 均只填配对组 0 不一致（r115-a-*）；第 109 轮预填值覆盖+事件；第 98 轮；雨见 hidden/无会话 blocked |
 | I | 保存提示条、密码生成器插入 | ✅ | 第 99 轮 | 第 99 轮 登录保存决策跨端对比：空白密码（NBSP/U+2007/U+202F/BOM）两端统一 JS trim 判空、更新补浏览器标签对齐（login-save 19 条，反向红 10/1）；第 98 轮 多表单配对（[5c]）；第 52 轮 fill-e2e 保存提示条/生成器插入；第 10 轮 [5b] |
 | I | 深色模式、字体放大、TalkBack | ✅ | 第 116 轮 | 第 116 轮真机：深色 theme_mode=dark 持久化重启 1339 项 0 FATAL、font_scale 2.0 1339 项、Android content-desc 11 处 vs 扩展 aria/role 0（缺陷记候选）；第 113 轮字体 px vs sp/fontScale 1.5/2.0；第 108 轮深色一致；第 96 轮 |
-| I | 横竖屏/分屏/小窗、不同 DPI | ✅ | 第 121 轮 | 第 121 轮真机 16384 v1.17.102：横屏 rot1 1339 项+详情+回竖屏 1339、DPI 240 1339、size 720x1280 1339 均 0 FATAL（r121-b5*）；第 116 轮横屏/分屏/DPI 480；第 112 轮扩展 DPI 1-3/440x600；第 107 轮小窗 480x800@420；第 95 轮 |
+| I | 横竖屏/分屏/小窗、不同 DPI | ✅ | 第 125 轮 | 第 125 轮真机 16384 v1.17.104 旋转横屏/竖屏 1340 项、HOME 后台返回 1340 项（r125-b5-*）；第 121 轮横屏/DPI 240/size 720x1280；第 116/112/107/95 轮 |
 | I | 真实 Chrome/短信/微信触发自动填充 | ✅ | 第 123 轮 | 第 123 轮真机 16384 v1.17.102 Chromium 18382 复验：候选 r21-login/bob@example.com → B-USER 15 字符/B-PASS 8 字符 autofilled 131074/131075、A 组空 0 FATAL（r123-a-*）；pm list 无短信/微信 App（仅 chromium/brave）blocked 平台限制；第 111 轮两端读码 0 不一致；第 117 轮 |
 | I | 低 API 级别模拟器抽查 | ⬜ | — | blocked: 第 114 轮复核 MuMu VM0/VM1 均 Android 15.0、sdk 35，无低 API 模拟器（第 26/91/94/103/106/107/108/109/110/111/112/113/114 轮复核）；第 92 轮 offline |
 | J 发布产物验收 | zip/apk digest + 签名 + 版本号 | ✅ | 第 101 轮 | ext-v0.4.70 zip 257033B c67f0309… = Release digest；v1.17.94 APK 10476035B 6811bf24… = Release digest、签名 a071dacd…；CI 53249110853/53249110673 success；16384 171→172 保留 79 项 |
@@ -186,12 +186,14 @@
 
 | 端 | 总数 | 日期 | 版本 |
 |---|---|---|---|
-| Android 单测 | 549 | 2027-01-03 | v1.17.103 / versionCode 181（549 全量） |
-| 浏览器扩展 | 2096（9 套件：fields 196/vault-ops 415/favicon 66/update 32/kdbx-roundtrip 376/webdav 157/edge-cases 383/service-worker 352/browser-e2e 119） | 2027-01-03 | ext-v0.4.79（2096 全量） |
+| Android 单测 | 550 | 2027-01-03 | v1.17.104 / versionCode 182（550 全量） |
+| 浏览器扩展 | 2106（9 套件：fields 196/vault-ops 415/favicon 66/update 32/kdbx-roundtrip 386/webdav 157/edge-cases 383/service-worker 352/browser-e2e 119） | 2027-01-03 | ext-v0.4.80（2106 全量） |
 
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2027-01-03 | d6751fa fix(browser-ext) | ext-v0.4.80 | release.yml 53345017597 success | 基线扩展 2060/Android 549；A B 损坏 KDBX/KDF 极端值（KDBX3.1 TransformRounds 上限漏检两端同修；corrupt-kdbx3.json 4 样本；修前红/反向红；kdbx-roundtrip 376→386 全量 2106）；zip 259621B sha256 4dcba7d7… 雨见 0.4.80 16/16 一致 |
+| 2027-01-03 | 1175199 fix(android) | v1.17.104 | release.yml 53345329093 success | Android 同修 + CorruptKdbxTest +1（550 全绿）；APK 10476031B sha256 0dace736… 签名 a071dacd… 16384 已装 182/1.17.104；B 类别8 导入 KDBX3.1 超限 Toast KDF 上限 + FLAG_SECURE 回归 + 类别5 旋转/后台/force-stop 1340 项 0 FATAL |
 | 2027-01-03 | 48c2a64 fix(android) | v1.17.103 | release.yml 53341802440 success | 基线扩展 2060/Android 549；A 自动填充匹配（normalize 14→3 差异修 11 条 IPv4/反斜杠/控制符，向量 78→114，修前红/反向红）；B 类别1 monkey 2000 + 类别9 扩展暴力 20/20；APK 10476035B 7426bc6f… 签名 a071dacd… 16384 实测 R124-IPV4(127.1) 候选+填 r124ipv4 |
 | 2027-01-03 | 无发版（无新 bug） | — | — | 基线扩展 2060 / Android 549 全绿；A I 真实 Chrome/短信/微信收口（Chromium 复验候选/填充 autofilled，短信/微信 blocked 平台限制）；B 类别8 E 覆盖安装 102→99→102 每级 1339 项 sha 不变 prefs 保留 + 类别9 扩展暴力 20/20；r123-* |
 | 2027-01-03 | 72aecbb fix(browser-ext) | ext-v0.4.79 | release.yml 53334381546 success | 解锁失败冷却对齐 Android（5 次/30 秒，[12c]+18，修前红 10/反向红 10），扩展 2042→2060 / Android 549 全绿；A F 会话副本安全对比（修 1+加密强度差异记候选）；B 类别3 1339 项性能 + 类别4 异常输入；zip 259604B 4d6916c5… 雨见 0.4.79 16/16 |
