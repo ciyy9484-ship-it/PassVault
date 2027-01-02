@@ -539,6 +539,39 @@ def check_commits(text):
     return problems
 
 
+def check_realistic_scale(text):
+    """真实规模测试：每 5 轮至少做 1 次，且要留性能基线证据。
+
+    背景：之前 89 轮设备库始终只有 79 项，性能退化/深层文件夹/分页边界永远测不到。
+    2027-01-02 起 16384 已换成 ~1339 项真实规模库。这条校验防止「换了库但还是不测」。
+    """
+    problems = []
+    CUR = 0
+    for line, cells in section_rows(text, "覆盖记录"):
+        m = re.match(r"第\s*(\d+)\s*轮", cells[1] if len(cells) > 1 else "")
+        if m:
+            CUR = max(CUR, int(m.group(1)))
+    if CUR < 104:  # 从第 104 轮开始要求（题库换库是第 103 轮之后）
+        return problems
+
+    # 找最近一次「真实规模」记录：覆盖记录或已排查无问题里出现规模关键词
+    scale_kw = re.compile(r"1339|2000 条|真实规模|大库")
+    last = 0
+    for sec in ("覆盖记录", "已排查无问题", "性能基线"):
+        for line, cells in section_rows(text, sec):
+            if scale_kw.search(line):
+                m = re.search(r"第\s*(\d+)\s*轮", line)
+                if m:
+                    last = max(last, int(m.group(1)))
+    if last == 0:
+        problems.append("从未做过「真实规模测试」（1339 项大库 / 2000 条），"
+                        "或做了但没写进台账——请按提示词「三之二」节执行并记录")
+    elif CUR - last > 5:
+        problems.append("距上次真实规模测试已 %d 轮（第 %d 轮），超过 5 轮上限"
+                        % (CUR - last, last))
+    return problems
+
+
 def check_fix_count(text):
     """覆盖记录写「修 N」的：已修问题表里必须有 N 行能对上。
     优先按结果列里的版本号匹配；结果列没写版本号时，按「已修问题表里该轮次相邻的版本」退化为
@@ -708,6 +741,8 @@ def main():
         problems.extend(check_commits(text))
         # 12. 修复数量自洽
         problems.extend(check_fix_count(text))
+        # 12b. 真实规模测试时效
+        problems.extend(check_realistic_scale(text))
 
     # 13. 轮次记录 vs git tag
     m = re.search(r"## 轮次记录[^\n]*\n(.*?)(?=\n## |\Z)", text, re.S)

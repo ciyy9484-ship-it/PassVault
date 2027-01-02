@@ -1,6 +1,6 @@
 # PassVault 测试台账
 
-更新时间：2027-01-02 14:25 (+08:00)
+更新时间：2027-01-02 15:02 (+08:00)
 
 > 说明：2026-12-30 19:20 建立。此前轮次没有台账，历史修复见 RELEASE_NOTES.md。
 > **本台账是累积记录**：每轮在对应表里追加新行，不删除、不覆盖历史行。
@@ -10,6 +10,7 @@
 ## 覆盖记录（最近在前）
 | 日期时间 | 轮次 | 覆盖维度 | 结果 |
 |---|---|---|---|
+| 2027-01-02 14:35–15:02 | 第 105 轮 | A:E 旧版数据/旧配置迁移两端读码（Prefs 兜底/unlock_until 墙钟迁移/PVLT v1 10k–2M/KdfLimits vs DEFAULT_PREFS 合并/theme 白名单/旧明文 davPass 迁移，0 不一致）｜B:类别4 KDBX 异常导入 4 样本（empty/trunc/random/badmagic 失败弹窗保持不崩）；用户换 1339 项真实规模库致 KDF 极端+类别5 blocked | 无新 bug（无发版）；round-20270102-1435/ |
 | 2027-01-02 14:05–14:25 | 第 104 轮 | A:F FLAG_SECURE 两端对比（Android 3 Activity 默认 true 即时生效持久化，16384 截图全黑/开关 4 轮 300ms/重启保持；扩展无等价 API 仅锁定清缓存）｜B:类别6 存储副本（vault.bin 熵 7.99 0 明文、sync_base 损坏、vault 截断、files 只读失败不崩）+ 类别5（解锁/编辑切后台、后台 68s 自动锁定、横屏旋转） | 无新 bug（无发版）；round-20270102-1405/ |
 | 2027-01-02 13:35–13:50 | 第 103 轮 | A:F 日志/崩溃不吐明文密钥（两端读码 57 处 AppLog+扩展 0 console；16384 敏感操作 logcat 416KB/app.log 160KB/crash.log 0 命中；Edge 探针 0 事件）｜B:类别4 异常输入（910 字符标题、异常 JSON 3 条导入 emoji/零宽/RTL/BOM/NBSP/SQL/script/10K 备注）+ 类别8 回归（v1.17.89 小窗解锁按钮、v1.17.95 配置类型） | 无新 bug（无发版）；round-20270102-1335/ |
 | 2027-01-02 12:57–13:34 | 第 102 轮 | A:E 外部 KeePass 库 id 对齐（无 PV_Id 二进制映射 base64→hex 丢图片附件、空白 PV_Id、uuidForItemId vs Android UUID.fromString，向量 kdbx-id-*）｜B:类别6 prefs 缺失/非法/类型错误→闪退修/只读 + SAF 0B 导出回退 + 类别1 monkey 2000 | 修 2（ext-v0.4.71+v1.17.95）；round-20270102-1257/ |
@@ -42,6 +43,9 @@
 ## 已排查无问题
 | 日期 | 维度 | 方向 | 方法/证据 |
 |---|---|---|---|
+| 2027-01-02 | A | E 旧版数据/旧配置迁移两端读码对比（0 不一致） | Android：Prefs sBool/sInt/sLong try-catch 默认、unlockUntil 墙钟→单调时钟迁移、主题/模式未知回退、VaultCrypto PVLT v1（非 v1 拒绝/迭代 10k–2M）、KdfLimits 拒恶意 KDF；扩展：getPrefs DEFAULT_PREFS 合并、theme 白名单、autoLockMin 0–240 夹取、旧明文 davPass 解锁迁移密文、pvlt.js 同 PVLT v1/10k–2M；r105 读码 |
+| 2027-01-02 | B | 类别4 损坏/截断 KDBX 真机导入 4 样本（16384 v1.17.95，1339 项库） | empty 0B / trunc 800B / random 500B / badmagic 全部导入失败弹窗保持（19–20s）、点取消不崩、库不变 1339 项、vault.bin 940742B 未变、0 App FATAL；rounds-max/rounds-zero 因设备被占用未跑（blocked）；r105-b4-*.out.txt |
+| 2027-01-02 | B | 设备被用户自动化占用记录（外部干扰，非 bug） | 14:32–15:00 logcat：CREATE_DOCUMENT 导出 KDBX、OPEN_DOCUMENT 导入、uiautomator 每 2–3s 密集调用、rv2000.json 800KB 推送、vault.bin 32146B→940742B（79→1339 项）；8 次 FATAL 均为 UiAutomationService 冲突（非 App），Process: com.passvault.app 计数 0；r105-final-logcat.txt |
 | 2027-01-02 | A | F FLAG_SECURE 生效两端对比+真机（0 不一致，平台差异） | Android 3 Activity onCreate applyCaptureProtection，blockCapture 默认 true，开关先 apply 再写 prefs，wipe 后加回；16384 截图全黑 9087B，开关 4 轮 300ms 生效，重启保持，解锁 79 项 0 FATAL；扩展无 FLAG_SECURE API（锁定清 clearOffscreenCache）；r104-a-*.png |
 | 2027-01-02 | B | 类别6 解锁会话/持久化副本安全（16384 v1.17.95） | 数据目录全扫：vault.bin 32146B 头 PVLT 01 熵 7.99 0 明文命中、sync_base.json 仅 id→hash、pv_prefs 无主密码/davPass/bioBlob、app.log 161KB/crash.log 0 命中；files 目录权限 755→恢复 700；r104-b6-scan.out.txt |
 | 2027-01-02 | B | 类别6 存储损坏/权限异常（16384 v1.17.95） | sync_base.json 写坏→解锁 79 项不崩；vault.bin 截断 100B→提示「主密码错误」锁屏 0 FATAL，恢复后 79 项；files chmod 555→新建保存横幅「本地保存失败…EACCES」内存 80 项 vault.bin 未变 0 FATAL，恢复 700 后落盘重启 80 项清理回 79；r104-b6-corrupt/ro.out.txt |
@@ -69,15 +73,15 @@
 ## 未修候选
 | 日期 | 现象 | 复现脚本 | 状态 |
 |---|---|---|---|
-| 2027-01-02 | KDBX 外部库字段值前后空白 Android 被裁剪：kotpass 0.13.0 解析 XML 对字段值 Kotlin trim（Title/Notes/UserName/自定义/明文密码/PV_Id customData）；扩展 kdbxweb 保留（第 102 轮带空格 PV_Id Android 丢空格） | r87-probe-kdbx.mjs；r102 CrossEndKdbxIdTest | P2，阻塞：上游 kotpass 0.13.0 无修复、换解析器超单轮（第 89–104 轮评估仍不可修）；最早可修轮次：待上游发版 |
+| 2027-01-02 | KDBX 外部库字段值前后空白 Android 被裁剪：kotpass 0.13.0 解析 XML 对字段值 Kotlin trim（Title/Notes/UserName/自定义/明文密码/PV_Id customData）；扩展 kdbxweb 保留（第 102 轮带空格 PV_Id Android 丢空格） | r87-probe-kdbx.mjs；r102 CrossEndKdbxIdTest | P2，阻塞：上游 kotpass 0.13.0 无修复、换解析器超单轮（第 89–105 轮评估仍不可修）；最早可修轮次：待上游发版 |
 
 ## 下轮建议（每轮开场必看，最新在最上面）
 > 每轮结束把「下轮建议主攻维度 + 具体候选」写在这里，并删掉上一轮那行（只保留最近 1~2 条建议，避免堆积）。
 > **开场第 1 步除了读台账，必须读这一节并优先按它执行**；如果本轮换了方向，要在覆盖记录里写明原因。
 | 轮次 | 建议主攻 | 具体候选 / 理由 |
 |---|---|---|
-| 第 104 轮后 → 第 105 轮 | 主线 A：按 --next 重排（I 低 API ⬜ 仍 blocked；优先超期子项：E 旧版数据目录多版本连续升级、B 损坏/截断 KDBX KDF 极端值、D 输入法遮挡软键盘切换） | 本轮 F FLAG_SECURE + F 持久化副本已做；E 多版本连升本轮未做（主线 B 选了类别 6+类别 5），下轮补 |
-| 第 104 轮后 → 第 105 轮 | 类别 2 连点/并发或类别 7 真实 WebDAV 双端并发（本轮类别 6+类别 5） | 本轮类别 6 存储副本 + 类别 5 生命周期；下轮建议类别 2（连点保存/同步）或类别 7（真实 WebDAV 同条目双端并发） |
+| 第 105 轮后 → 第 106 轮 | 主线 A：按 --next 重排（I 低 API ⬜ 仍 blocked；优先 E 旧版数据目录多版本连续升级、D 输入法遮挡/软键盘切换、B 损坏/截断 KDBX KDF 极端值） | 本轮 E 旧数据/旧配置迁移读码对比完成（0 不一致）；真机迁移/升级未做（设备被占用），下轮补 |
+| 第 105 轮后 → 第 106 轮 | 类别 4 KDF 极端值（rounds-max/rounds-zero）+ 类别 5/D 输入法遮挡（本轮 blocked 续），设备空闲时先做 | 本轮类别 4 完成 4/6 样本；KDF 极端 2 样本 + 类别 5 因设备被用户占用未跑 |
 
 ## 索引（子项级覆盖地图；永不归档）
 > 这张表**永不归档**，是判断「哪些做过、哪些没做」的唯一依据。
@@ -181,10 +185,13 @@
 | 第 102 轮 | 无 flaky（扩展全量 1917 首跑即绿、Android 536 全绿） | — |
 | 第 103 轮 | 无 flaky（扩展 1917 首跑即绿、Android 536 全绿） | — |
 | 第 104 轮 | 无 flaky（扩展 1917 首跑即绿、Android 536 全绿） | — |
+| 第 105 轮 | 无 flaky（扩展 1917 首跑即绿、Android 536 全绿） | — |
 
 ## 性能基线
 | 指标 | 值 | 设备/版本 | 日期 |
 |---|---|---|---|
+| **1339 项真实规模库基线（2027-01-02 首次建立）** | 冷启动 413ms（锁屏态）/ 解锁后 PSS 98.5MB（Java 11.0MB / Native 23.8MB）/ 搜索 github 2.63s→30 项 / 滚动 15 次 322 帧 janky 0（0.00%，legacy 49%）；库结构 30 文件夹三层嵌套，60% login/25% note/8% card/4% identity/3% custom | v1.17.95 / 16384 | 2027-01-02 |
+| 2000 条导入耗时 | 6.9 秒（rv2000.json 782KB，79→1339 项，同名条目合并） | v1.17.95 / 16384 | 2027-01-02 |
 | 1079 项库（第 86 轮 1000 条批量导入后） | 导入 4.05s / 主页 1079 项 / 搜索 1 项正常 / 体检弹窗 1079 密码正常 / 滚动 15 次 6s / PSS 80.9→129.1MB（Native 14.3→35.5MB） | v1.17.84 / 16384 | 2027-01-02 |
 | 1MB 备注条目详情（第 82 轮） | 修复前 Native Heap 10MB→546MB / PSS 612MB + ANR（v1.17.83）；修复后 Native 10.4MB / PSS 87.4MB（v1.17.84） | v1.17.83→v1.17.84 / 16384 | 2027-01-01 |
 | Android PSS 第 78 轮超长条目 | 基线 82.7MB → 5000 字符标题+2000 字符备注条目 124.8MB（RSS 218.8MB） | v1.17.81 / 16384 | 2027-01-01 |
@@ -205,6 +212,7 @@
 ## 轮次记录
 | 日期 | commit | tag | CI | 产物验收 / 实测 |
 |---|---|---|---|---|
+| 2027-01-02 | 无（无代码改动） | 无发版 | — | 基线扩展 1917 全绿 / Android 536 全绿；A E 旧数据/旧配置迁移两端读码 0 不一致；B 类别4 KDBX 异常导入 4 样本（empty/trunc/random/badmagic 失败弹窗保持不崩库不变 1339 项 0 App FATAL）；设备被用户占用（rv2000 导入 79→1339 项）致 KDF 极端 2 样本+类别5 blocked；16384 v1.17.95 |
 | 2027-01-02 | 无（无代码改动） | 无发版 | — | 基线扩展 1917 全绿 / Android 536 全绿；A F FLAG_SECURE 两端对比 0 不一致（16384 截图全黑/开关 300ms 生效/重启保持，扩展无等价 API）；B 类别6 存储副本安全（vault.bin 熵 7.99 0 明文、损坏/截断/只读不崩）+ 类别5 生命周期（切后台保留、后台 68s 自动锁定、横屏旋转）；16384 v1.17.95 79 项 0 FATAL |
 | 2027-01-02 | 无（无代码改动） | 无发版 | — | 基线扩展 1917 全绿 / Android 536 全绿；A F 日志不吐密钥两端 0 命中（16384 logcat 416KB/app.log 160KB/crash.log + Edge 探针 0 事件）；B 类别4 异常输入（910 字符标题、异常 JSON 3 条导入逐字符保留）+ 类别8 回归（小窗 480x800@420 解锁按钮、配置类型不匹配、超长截断）；16384 v1.17.95 79 项 0 FATAL |
 | 2027-01-02 | 4c8fbcd(E) | ext-v0.4.71 | release 53253306702 ✓ | zip 257904B 29f06dcd… = Release digest；雨见 0.4.71 覆盖 16 文件 16/16 非 manifest 字节一致、exclude_matches/key(392)/crx-shim/.crx_storage_patch 保留、runtime 0.4.71（备份 0.4.70）、解压 vs dist 17/17；扩展 1917 全绿（kdbx-roundtrip 338）；Android 536 全绿 |
