@@ -1,0 +1,121 @@
+[
+  {
+    "name": "normal",
+    "username": "alice",
+    "password": "pw123",
+    "otpCode": "123456",
+    "expect": { "username": "alice", "password": "pw123", "otp": "123456" }
+  },
+  {
+    "name": "username-only",
+    "username": "alice",
+    "password": "",
+    "otpCode": null,
+    "expect": { "username": "alice", "password": null, "otp": null }
+  },
+  {
+    "name": "password-only",
+    "username": "",
+    "password": "pw",
+    "otpCode": null,
+    "expect": { "username": null, "password": "pw", "otp": null }
+  },
+  {
+    "name": "space-password",
+    "username": "",
+    "password": "   ",
+    "otpCode": null,
+    "expect": { "username": null, "password": null, "otp": null }
+  },
+  {
+    "name": "space-username",
+    "username": " \t ",
+    "password": "pw",
+    "otpCode": null,
+    "expect": { "username": null, "password": "pw", "otp": null }
+  },
+  {
+    "name": "nbsp-password",
+    "username": "",
+    "password": "\u00A0",
+    "otpCode": null,
+    "expect": { "username": null, "password": null, "otp": null }
+  },
+  {
+    "name": "bom-password",
+    "username": "\uFEFF",
+    "password": "",
+    "otpCode": null,
+    "expect": { "username": null, "password": null, "otp": null }
+  },
+  {
+    "name": "u202f-username",
+    "username": "\u202F",
+    "password": "pw",
+    "otpCode": null,
+    "expect": { "username": null, "password": "pw", "otp": null }
+  },
+  {
+    "name": "u3000-password",
+    "username": "",
+    "password": "\u3000",
+    "otpCode": null,
+    "expect": { "username": null, "password": null, "otp": null }
+  },
+  {
+    "name": "u001c-username",
+    "username": "\u001C",
+    "password": "pw",
+    "otpCode": null,
+    "expect": { "username": "\u001C", "password": "pw", "otp": null }
+  },
+  {
+    "name": "keep-inner-space",
+    "username": " alice ",
+    "password": " p w ",
+    "otpCode": null,
+    "expect": { "username": " alice ", "password": " p w ", "otp": null }
+  },
+  {
+    "name": "otp-blank",
+    "username": "u",
+    "password": "p",
+    "otpCode": "  ",
+    "expect": { "username": "u", "password": "p", "otp": null }
+  },
+  {
+    "name": "otp-nbsp",
+    "username": "u",
+    "password": "p",
+    "otpCode": "\u00A0",
+    "expect": { "username": "u", "password": "p", "otp": null }
+  },
+  {
+    "name": "otp-only",
+    "username": "",
+    "password": "",
+    "otpCode": "654321",
+    "expect": { "username": null, "password": null, "otp": "654321" }
+  },
+  {
+    "name": "all-blank",
+    "username": " ",
+    "password": "\u00A0",
+    "otpCode": "\uFEFF",
+    "expect": { "username": null, "password": null, "otp": null }
+  },
+  {
+    "name": "newline-username",
+    "username": "\n",
+    "password": "pw",
+    "otpCode": null,
+    "expect": { "username": null, "password": "pw", "otp": null }
+  },
+  {
+    "name": "crlf-password",
+    "username": "",
+    "password": "\r\n",
+    "otpCode": null,
+    "expect": { "username": null, "password": null, "otp": null }
+  }
+]

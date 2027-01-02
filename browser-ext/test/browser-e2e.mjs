@@ -989,6 +989,81 @@ async function main() {
       subPage.close();
     }
 
+    console.log('[4c] 空白密码条目不填（对齐 Android CredentialFieldPlan JsText.isBlank，共享向量 fill-value-cases）');
+    {
+      const pop = await openTab('chrome-extension://' + extId + '/popup/popup.html');
+      await waitFor(async () => (await pop.eval(`document.getElementById('view-unlocked').hidden === false`)), 8000, 'popup 已解锁');
+      const setAutoSync = (v) =>
+        pop.eval(`new Promise((resolve) => chrome.runtime.sendMessage({ type: 'pv:prefs-save', prefs: { autoSync: ${v} } }, resolve))`);
+      await setAutoSync(false);
+      const saveItemViaSw = (item) =>
+        pop.eval(`new Promise((resolve) => {
+          chrome.runtime.sendMessage({ type: 'pv:item-save', isNew: true, item: ${JSON.stringify(item)} }, resolve);
+        })`);
+      const siteUrl = 'http://127.0.0.1:' + SITE_PORT;
+      const s1 = await saveItemViaSw({
+        id: 'e2e00000-0000-4000-8000-0000000000c1',
+        type: 'password',
+        title: 'Blank NBSP Pw',
+        favorite: false,
+        tags: [],
+        fields: { username: 'nbspuser', password: '\u00A0', url: siteUrl },
+        entries: [],
+      });
+      assert(!!(s1 && s1.ok), '新建 NBSP 密码条目：' + JSON.stringify(s1 && s1.error));
+      const s2 = await saveItemViaSw({
+        id: 'e2e00000-0000-4000-8000-0000000000c2',
+        type: 'password',
+        title: 'Blank Space Pw',
+        favorite: false,
+        tags: [],
+        fields: { username: 'spaceuser', password: '   ', url: siteUrl },
+        entries: [],
+      });
+      assert(!!(s2 && s2.ok), '新建空格密码条目：' + JSON.stringify(s2 && s2.error));
+      await setAutoSync(true);
+      pop.close();
+      const pickBlank = async (title) => {
+        const pg = await openTab('http://127.0.0.1:' + SITE_PORT + '/');
+        await sleep(700);
+        const r = JSON.parse(
+          await pg.eval(
+            `(() => { const e = document.getElementById('password'); const r = e.getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`,
+          ),
+        );
+        await pg.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+        await pg.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', clickCount: 1 });
+        await waitFor(async () => {
+          const root = await pierceDoc(pg);
+          return !!findNode(root, (n) => hasClass(n, 'pv-panel'));
+        }, 8000, '空白密码场景候选面板出现');
+        const root = await pierceDoc(pg);
+        const items = findAllNodes(root, (n) => hasClass(n, 'pv-item'));
+        let target = null;
+        for (const it of items) {
+          const t = await nodeText(pg, it);
+          if (t.includes(title)) {
+            target = it;
+            break;
+          }
+        }
+        assert(!!target, '候选面板包含条目 ' + title);
+        if (target) {
+          await clickNode(pg, target);
+          await sleep(900);
+        }
+        const vals = JSON.parse(
+          await pg.eval(`JSON.stringify({ u: document.getElementById('username').value, p: document.getElementById('password').value })`),
+        );
+        pg.close();
+        return vals;
+      };
+      const nbspVals = await pickBlank('Blank NBSP Pw');
+      assert(nbspVals.u === 'nbspuser' && nbspVals.p === '', 'NBSP 密码不填（账号照填）：' + JSON.stringify(nbspVals));
+      const spaceVals = await pickBlank('Blank Space Pw');
+      assert(spaceVals.u === 'spaceuser' && spaceVals.p === '', '纯空格密码不填（账号照填）：' + JSON.stringify(spaceVals));
+    }
+
     console.log('[7] 三 tab 界面：密码 / 笔记 / 设置');
     {
       const p = await openTab('chrome-extension://' + extId + '/popup/popup.html');

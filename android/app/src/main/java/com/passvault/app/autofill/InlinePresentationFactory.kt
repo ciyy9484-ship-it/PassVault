@@ -22,6 +22,7 @@ import com.passvault.app.MainActivity
 import com.passvault.app.R
 import com.passvault.app.crypto.Totp
 import com.passvault.app.data.AppLog
+import com.passvault.app.data.JsText
 
 /** 纯 Kotlin 槽位计算，便于 JVM 单测验证 */
 internal object InlineSlotBudget {
@@ -63,7 +64,11 @@ internal object MenuSubtitle {
     }
 }
 
-/** 把凭据值分配到解析出的字段；纯 Kotlin 便于 JVM 单测 */
+/**
+ * 把凭据值分配到解析出的字段；纯 Kotlin 便于 JVM 单测。
+ * 判空统一走 JsText.isBlank（等价 JS String.prototype.trim() === ''，与扩展 fields.fillValue 同口径，
+ * 共享向量 interop/fill-value-cases.json）：纯空白（含 NBSP/BOM/U+3000）不填，非空值原样填（不 trim）。
+ */
 internal object CredentialFieldPlan {
     /** 把凭据值分配到解析出的字段。没有任何可填值时返回 null（调用方丢弃 dataset）。 */
     fun <T> build(
@@ -75,9 +80,9 @@ internal object CredentialFieldPlan {
         otpCode: String?,
     ): Map<T, String>? {
         val out = LinkedHashMap<T, String>()
-        if (username.isNotBlank()) usernameIds.forEach { out[it] = username }
-        if (password.isNotBlank()) passwordIds.forEach { out[it] = password }
-        if (!otpCode.isNullOrBlank()) otpIds.forEach { out[it] = otpCode }
+        if (!JsText.isBlank(username)) usernameIds.forEach { out[it] = username }
+        if (!JsText.isBlank(password)) passwordIds.forEach { out[it] = password }
+        if (otpCode != null && !JsText.isBlank(otpCode)) otpIds.forEach { out[it] = otpCode }
         return out.takeIf { it.isNotEmpty() }
     }
 }

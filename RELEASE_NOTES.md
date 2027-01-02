@@ -1,3 +1,31 @@
+# PassVault v1.17.96
+
+第 106 轮：自动填充空白凭据判定两端对齐（Android 修复；扩展 0.4.72 同轮对齐，新增共享向量回归）。
+
+## 修复
+
+- **自动填充：空白用户名/密码/TOTP 的判空口径两端不一致（第 106 轮，A 跨端对比 I 真实自动填充触发）**：Android `CredentialFieldPlan.build` 用 Kotlin `isNotBlank()`（不把 BOM 当空白、却把 U+001C–1F 当空白），扩展 `content.js` 用 JS truthy（只把空串当空）→ 纯空格密码扩展会填入空格、Android 不填；BOM-only 密码 Android 会填入 BOM；U+001C-only 密码 Android 不填而扩展填。两端统一按 JS `String.prototype.trim() === ''` 判空（Android `JsText.isBlank`、扩展新增 `fields.fillValue`），非空值原样填入（不 trim）。
+
+## 测试
+
+- 新增共享向量 `interop/fill-value-cases.json`（17 条：普通空格/NBSP/BOM/U+202F/U+3000/U+001C/CRLF/空白 TOTP 等）；扩展 `edge-cases` 与 Android `AutofillLogicTest.credentialFieldPlan_sharedFillValueVectors` 同读。
+- Android 全量 536 → 537 项 0 失败；扩展全量 1917 → 1977 项 0 失败（edge-cases 288→342、browser-e2e 109→115）。
+- 反向验证：临时回退 `InlinePresentationFactory.kt` 到 `isNotBlank` → `credentialFieldPlan_sharedFillValueVectors` 失败（37 tests, 1 failed）；恢复后全绿。
+- 真机 16384 v1.17.95：Chromium 登录页候选含 R106-NBSP/R106-SPACEPW/R106-NORMAL，选空白密码条目只填账号、密码框空（Android 不填）；扩展 0.4.71（修前，Edge headless 真实扩展）选同条目把 NBSP/空格填入密码框（`{"u":"nbspuser","p":" "}`、`{"u":"spaceuser","p":"   "}`），修后两端均不填。
+
+# PassVault v0.4.72
+
+第 106 轮：自动填充空白凭据判定与 Android 对齐（纯空格/NBSP/BOM 不填，共享向量 fill-value-cases 17 条）。
+
+## 修复
+
+- **自动填充：空白用户名/密码/TOTP 判定与 Android 不一致（第 106 轮，A 跨端对比 I 真实自动填充触发）**：`content.js fillFromItem/fillTotp` 用 JS truthy（`cred.password` 非空串即填），纯空格密码（`"   "`）会被填入密码框，Android `CredentialFieldPlan.build` 判空不填 → 两端行为不一致。新增 `fields.fillValue`（按 JS `String.prototype.trim()` 判空，非空原样返回），`fillFromItem` 用户名/密码与 `fillTotp` 验证码均经它判空；TOTP 码为空白时报「获取 TOTP 失败」不填。
+
+## 测试
+
+- 新增共享向量 `interop/fill-value-cases.json`（17 条，与 Android `AutofillLogicTest` 同读）：`edge-cases` 288 → 342；`browser-e2e` 新增 [4c] 空白密码条目不填（109 → 115）；全量 1917 → 1977 项 0 失败。
+- 反向验证：临时回退 `fillValue` 为旧 truthy 语义 → `edge-cases` 13 失败、`browser-e2e` [4c] 2 失败（`{"u":"nbspuser","p":" "}`、`{"u":"spaceuser","p":"   "}`）；恢复后全绿。
+
 # PassVault v1.17.95
 
 第 102 轮：旧配置类型异常不再导致 App 启动闪退（Android 修复）＋ 外部 KDBX 条目 id 跨端对齐（扩展 0.4.71 修复，新增共享向量回归）。

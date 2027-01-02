@@ -410,6 +410,38 @@ class AutofillLogicTest {
     }
 
     @Test
+    fun credentialFieldPlan_sharedFillValueVectors() {
+        // 共享向量（扩展 edge-cases.mjs 同读）：填充值判空按 JS trim 空白集（NBSP/BOM/U+3000/普通空白不填，非空原样填）
+        val raw = javaClass.classLoader!!.getResourceAsStream("interop/fill-value-cases.json")
+            ?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("missing resource interop/fill-value-cases.json")
+        val cases = Json.parseToJsonElement(raw).jsonArray
+        assertTrue("cases=" + cases.size, cases.size >= 12)
+        fun text(el: JsonElement?): String? =
+            if (el == null || el is JsonNull) null else el.jsonPrimitive.content
+        for (entry in cases) {
+            val obj = entry.jsonObject
+            val name = obj.getValue("name").jsonPrimitive.content
+            val expect = obj.getValue("expect").jsonObject
+            val expUser = text(expect["username"])
+            val expPass = text(expect["password"])
+            val expOtp = text(expect["otp"])
+            val want = LinkedHashMap<String, String>()
+            if (expUser != null) want["u"] = expUser
+            if (expPass != null) want["p"] = expPass
+            if (expOtp != null) want["o"] = expOtp
+            val plan = CredentialFieldPlan.build(
+                usernameIds = listOf("u"),
+                passwordIds = listOf("p"),
+                otpIds = listOf("o"),
+                username = text(obj["username"]) ?: "",
+                password = text(obj["password"]) ?: "",
+                otpCode = text(obj["otpCode"]),
+            )
+            assertEquals("fillValue $name", want.takeIf { it.isNotEmpty() }, plan)
+        }
+    }
+
+    @Test
     fun classifyField_recognizesSpacedCamelCaseAndPrefixedPasswordSignals() {
         listOf("密 码", "登录密码", "Pass word", "userPwd").forEach { signal ->
             assertEquals(

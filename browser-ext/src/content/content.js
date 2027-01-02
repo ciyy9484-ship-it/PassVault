@@ -223,8 +223,10 @@ import '../lib/pwgen.js';
       toast('当前页面没有可填充的登录框');
       return { ok: false };
     }
-    if (userEl && cred.username) setNativeValue(userEl, cred.username);
-    if (passEl && cred.password) setNativeValue(passEl, cred.password);
+    const username = F.fillValue(cred.username);
+    const password = F.fillValue(cred.password);
+    if (userEl && username != null) setNativeValue(userEl, username);
+    if (passEl && password != null) setNativeValue(passEl, password);
     hidePanel();
     if (passEl) passEl.focus();
     return { ok: true };
@@ -246,7 +248,12 @@ import '../lib/pwgen.js';
       toast('当前页面没有验证码输入框');
       return { ok: false };
     }
-    setNativeValue(otpEl, res.code);
+    const code = F.fillValue(res.code);
+    if (code == null) {
+      toast('获取 TOTP 失败');
+      return { ok: false };
+    }
+    setNativeValue(otpEl, code);
     hidePanel();
     return { ok: true };
   }

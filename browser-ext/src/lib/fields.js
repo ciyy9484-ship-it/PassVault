@@ -261,6 +261,16 @@
     };
   }
 
+  /**
+   * 自动填充时单个凭据值是否可填：按 JS String.prototype.trim() 判空（与 Android CredentialFieldPlan.build 的
+   * JsText.isBlank 同一口径，共享向量 interop/fill-value-cases.json）。空白值返回 null（不填），非空原样返回（不 trim）。
+   */
+  function fillValue(v) {
+    if (v == null) return null;
+    const s = String(v);
+    return s.trim() === '' ? null : s;
+  }
+
   const api = {
     PASSWORD_HINTS,
     USERNAME_HINTS,
@@ -276,6 +286,7 @@
     loginOrigin,
     selectPasswordFields,
     planFillFields,
+    fillValue,
     isLoopback,
   };
 

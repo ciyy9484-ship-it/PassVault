@@ -150,6 +150,27 @@ async function main() {
       }
     }
   }
+  // 共享跨端自动填充值判空向量（Android AutofillLogicTest 读同一份）
+  {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const candidates = [
+      path.resolve('..', 'PassVault-v1.14.2', 'android/app/src/test/resources/interop/fill-value-cases.json'),
+      path.resolve('android/app/src/test/resources/interop/fill-value-cases.json'),
+    ];
+    const samplePath = candidates.find((p) => fs.existsSync(p));
+    assert(!!samplePath, '找到共享填充值判空向量 fill-value-cases.json');
+    if (samplePath) {
+      const raw = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+      assert(raw.length >= 12, '共享填充值向量至少 12 条：' + raw.length);
+      for (const c of raw) {
+        assert(fields.fillValue(c.username) === c.expect.username, '共享样本 fillValue username ' + c.name + ' → ' + JSON.stringify(c.expect.username));
+        assert(fields.fillValue(c.password) === c.expect.password, '共享样本 fillValue password ' + c.name + ' → ' + JSON.stringify(c.expect.password));
+        assert(fields.fillValue(c.otpCode) === c.expect.otp, '共享样本 fillValue otp ' + c.name + ' → ' + JSON.stringify(c.expect.otp));
+      }
+      assert(fields.fillValue(null) === null && fields.fillValue(undefined) === null, 'fillValue null/undefined → null');
+    }
+  }
   // 共享跨端详情显示截断向量（Android DetailDisplayTest 读同一份）
   {
     const fs = require('node:fs');
